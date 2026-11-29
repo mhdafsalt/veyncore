@@ -250,6 +250,7 @@ function ObjectsAllDropsContent() {
   const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`;
 
   const [productsList, setProductsList] = useState([]);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -275,12 +276,76 @@ function ObjectsAllDropsContent() {
   const [mounted, setMounted] = useState(false);
   const [desktopColumns, setDesktopColumns] = useState('4');
   const [mobileColumns, setMobileColumns] = useState('2');
+  const [displayCount, setDisplayCount] = useState(60);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const dropdownRef = useRef(null);
+  const sentinelRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Fetch dynamic subcategories from backend to ensure all configured categories are available in filters
+  useEffect(() => {
+    let isMounted = true;
+    const controller = new AbortController();
+
+    const fetchSubcategories = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
+          setDynamicSubcategories(data.data);
+        }
+      } catch (err) {
+        // Silently preserve state on network glitch
+      }
+    };
+
+    fetchSubcategories();
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, []);
+
+  // Automated Infinite Scroll / Lazy Loading via IntersectionObserver matching AllDrops
+  useEffect(() => {
+    if (displayCount >= filteredProducts.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const firstEntry = entries[0];
+        if (firstEntry && firstEntry.isIntersecting && !isLoadingMore) {
+          setIsLoadingMore(true);
+          setTimeout(() => {
+            setDisplayCount((prev) => Math.min(prev + 12, filteredProducts.length));
+            setIsLoadingMore(false);
+          }, 250);
+        }
+      },
+      {
+        root: null,
+        rootMargin: '250px',
+        threshold: 0.05,
+      }
+    );
+
+    const currentSentinel = sentinelRef.current;
+    if (currentSentinel) {
+      observer.observe(currentSentinel);
+    }
+
+    return () => {
+      if (currentSentinel) {
+        observer.unobserve(currentSentinel);
+      }
+    };
+  }, [displayCount, filteredProducts.length, isLoadingMore]);
 
   // Fetch dynamic products from backend API with timeout, retry, and deduplication
   useEffect(() => {
@@ -312,15 +377,18 @@ function ObjectsAllDropsContent() {
               handle: p.handle,
               category: p.category || 'VEYN-OBJECTS',
               subCategory: p.subCategory || '',
+              fit: p.fit || '',
+              swipeCategory: p.swipeCategory || '',
+              isObject: p.isObject !== false,
               price: p.price,
               comparePrice: p.comparePrice,
-              salePrice: p.salePrice || `Rs. ${p.price.toLocaleString('en-IN')}.00`,
+              salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
               regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
               badge: p.badge || '',
               images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
               thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
               availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
-              inStock: p.inStock !== false,
+              inStock: p.inStock !== false && (p.stock === undefined || p.stock > 0),
               createdAt: p.createdAt || new Date().toISOString(),
             }));
             setProductsList(mapped);
@@ -406,6 +474,7 @@ function ObjectsAllDropsContent() {
       setIsCategoryTransitioning(true);
       prevCategoryRef.current = targetCat;
       setActiveCategoryTab(targetCat);
+      setDisplayCount(60);
 
       if (targetCat === 'all') {
         router.replace('/collections/objects-drops', { scroll: false });
@@ -429,6 +498,7 @@ function ObjectsAllDropsContent() {
     setSelectedAvailability((prev) =>
       prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]
     );
+    setDisplayCount(60);
     setActiveDropdown(null);
   };
 
@@ -441,6 +511,7 @@ function ObjectsAllDropsContent() {
     setMaxPrice('');
     setSortBy('featured');
     setActiveCategoryTab('all');
+    setDisplayCount(60);
     router.push('/collections/objects-drops', { scroll: false });
     setTimeout(() => {
       if (transitionToken === categoryTransitionTokenRef.current) {
@@ -571,6 +642,20 @@ function ObjectsAllDropsContent() {
       });
     });
 
+    // 2b. Add dynamic subcategories configured in backend / admin
+    (dynamicSubcategories || [])
+      .filter((s) => s.mainCategory === 'VEYN-OBJECTS' && s.active !== false)
+      .forEach((sub) => {
+        const key = (sub.id || sub.label || '').toLowerCase().trim();
+        if (key && key !== 'home' && key !== 'all-drops' && key !== 'all' && !map.has(key)) {
+          map.set(key, {
+            id: key,
+            label: (sub.label || key).toUpperCase().trim(),
+            count: 0,
+          });
+        }
+      });
+
     // 3. Exact matching counts using robust matching utility
     const entries = Array.from(map.values());
     entries.forEach((cat) => {
@@ -585,7 +670,7 @@ function ObjectsAllDropsContent() {
     return entries.filter(
       (cat) => cat.id === 'all' || cat.count > 0 || (activeCategoryTab && activeCategoryTab === cat.id)
     );
-  }, [productsList, activeCategoryTab]);
+  }, [productsList, dynamicSubcategories, activeCategoryTab]);
 
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase() : null;
   const isNewDrops = badgeParam === 'new';
@@ -1045,13 +1130,26 @@ function ObjectsAllDropsContent() {
             </button>
           </div>
         ) : (
-          <div
-            className={`obj-all__grid obj-all__grid--${desktopColumns}col obj-all__grid--m${mobileColumns}col`}
-          >
-            {filteredProducts.map((product) => (
-              <ObjectCardItem key={product.handle} product={product} />
-            ))}
-          </div>
+          <>
+            <div
+              className={`obj-all__grid obj-all__grid--${desktopColumns}col obj-all__grid--m${mobileColumns}col`}
+            >
+              {filteredProducts.slice(0, displayCount).map((product) => (
+                <ObjectCardItem key={product.handle || product.id} product={product} />
+              ))}
+            </div>
+
+            {/* Automated Lazy-Load Sentinel & Indicator */}
+            {displayCount < filteredProducts.length && (
+              <div ref={sentinelRef} className="obj-all__sentinel" style={{ height: '30px', margin: '20px 0' }}>
+                {isLoadingMore && (
+                  <div className="obj-all__loading-more" style={{ textAlign: 'center', fontSize: '13px', color: '#666' }}>
+                    Loading more artifacts...
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
 

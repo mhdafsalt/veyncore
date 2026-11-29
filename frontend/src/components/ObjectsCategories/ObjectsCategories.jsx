@@ -25,7 +25,7 @@ export default function ObjectsCategories() {
             .map((c) => ({
               id: c.id || c.key,
               title: c.label || c.key,
-              href: c.collectionPath || `/collections/objects-drops?category=${c.key || c.id}`,
+              href: c.collectionPath || `/collections/objects-drops?category=${encodeURIComponent((c.key || c.id || '').toLowerCase().trim())}`,
               image: c.image || '/images/hero/hero-card-3.jpg',
               desc: c.desc || '',
               count: 'ARCHIVE',

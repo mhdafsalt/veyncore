@@ -61,7 +61,8 @@ export function matchProductCategory(product, targetCategory) {
 
   // Strict separation: VEYN-SELECTS and VEYN-OBJECTS are completely independent
   const isObjectTarget = [
-    'bags', 'chains', 'caps', 'shades', 'bracelets', 'hardware', 'eyewear', 'headwear'
+    'bags', 'chains', 'caps', 'shades', 'bracelets', 'hardware', 'eyewear', 'headwear',
+    'watches', 'belts', 'wallets', 'rings', 'accessories', 'utility'
   ].includes(targetSlug);
   const isSelectsTarget = [
     'denims', 'denim', 'baggy', 'bootcut', 'wide', 'wideleg', 'straight', 'cargo', 'tops', 'top', 'tees'
@@ -89,12 +90,23 @@ export function matchProductCategory(product, targetCategory) {
   }
 
   // 2. Singular/Plural tolerance
-  const targetSingular = targetSlug.endsWith('s') ? targetSlug.slice(0, -1) : targetSlug;
-  const subSingular = subSlug.endsWith('s') ? subSlug.slice(0, -1) : subSlug;
-  const fitSingular = fitSlug.endsWith('s') ? fitSlug.slice(0, -1) : fitSlug;
+  const toSingular = (s = '') => {
+    if (!s) return '';
+    if (s.endsWith('ies')) return s.slice(0, -3) + 'y';
+    if (s.endsWith('es') && (s.endsWith('shes') || s.endsWith('ches') || s.endsWith('xes') || s.endsWith('zes') || s.endsWith('sses') || s.endsWith('tches'))) {
+      return s.slice(0, -2);
+    }
+    if (s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1);
+    return s;
+  };
+  const targetSingular = toSingular(targetSlug);
+  const subSingular = toSingular(subSlug);
+  const fitSingular = toSingular(fitSlug);
+  const swipeSingular = toSingular(swipeSlug);
   if (
     (targetSingular && subSingular && targetSingular === subSingular) ||
-    (targetSingular && fitSingular && targetSingular === fitSingular)
+    (targetSingular && fitSingular && targetSingular === fitSingular) ||
+    (targetSingular && swipeSingular && targetSingular === swipeSingular)
   ) {
     return true;
   }
@@ -258,7 +270,28 @@ export function matchProductCategory(product, targetCategory) {
     return (
       subSlug.includes('bracelet') ||
       swipeSlug.includes('bracelet') ||
+      fitSlug.includes('bracelet') ||
       /\b(bracelet|bracelets|wristband|cuff)\b/i.test(pTitle)
+    );
+  }
+
+  // --- VEYN-OBJECTS: WATCHES ---
+  if (targetSlug === 'watch' || targetSlug === 'watches') {
+    return (
+      subSlug.includes('watch') ||
+      swipeSlug.includes('watch') ||
+      fitSlug.includes('watch') ||
+      /\b(watch|watches|chronograph|timepiece)\b/i.test(pTitle)
+    );
+  }
+
+  // --- VEYN-OBJECTS: BELTS ---
+  if (targetSlug === 'belt' || targetSlug === 'belts') {
+    return (
+      subSlug.includes('belt') ||
+      swipeSlug.includes('belt') ||
+      fitSlug.includes('belt') ||
+      /\b(belt|belts|strap)\b/i.test(pTitle)
     );
   }
 

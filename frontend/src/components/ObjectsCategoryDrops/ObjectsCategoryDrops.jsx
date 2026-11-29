@@ -287,14 +287,23 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, colle
 
   return (
     <section className="objects-cat-drops__row" id={anchorId || categoryId}>
-      {/* Anchor aliases for subcategory jumping */}
+      {/* Anchor aliases for subcategory jumping with top navbar clearance */}
+      <span id={categoryId} style={{ position: 'relative', top: '-70px' }} />
+      {anchorId && anchorId !== categoryId && (
+        <span id={anchorId} style={{ position: 'relative', top: '-70px' }} />
+      )}
       {(categoryId === 'caps' || categoryId === 'headwear') && (
         <>
           <span id="caps" style={{ position: 'relative', top: '-70px' }} />
           <span id="headwear" style={{ position: 'relative', top: '-70px' }} />
         </>
       )}
-      {categoryId === 'chains' && <span id="hardware" style={{ position: 'relative', top: '-70px' }} />}
+      {(categoryId === 'chains' || categoryId === 'hardware') && (
+        <>
+          <span id="chains" style={{ position: 'relative', top: '-70px' }} />
+          <span id="hardware" style={{ position: 'relative', top: '-70px' }} />
+        </>
+      )}
       {/* Row Header with Category Name and Link */}
       <header className="objects-cat-drops__row-header">
         <h2 className="objects-cat-drops__row-heading">{categoryLabel}</h2>
@@ -457,7 +466,7 @@ export default function ObjectsCategoryDrops() {
         }
 
         // 2. Fetch dynamic products
-        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=36`, {
+        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`, {
           signal: controller.signal,
         });
         const prodJson = await prodRes.json();
@@ -485,6 +494,9 @@ export default function ObjectsCategoryDrops() {
                 handle: p.handle,
                 category: 'VEYN-OBJECTS',
                 subCategory: p.subCategory || key.toUpperCase(),
+                fit: p.fit || key,
+                swipeCategory: p.swipeCategory || key,
+                isObject: true,
                 salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
                 regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
                 price: p.price,

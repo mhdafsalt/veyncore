@@ -40,88 +40,110 @@ export const getProducts = async (req, res) => {
       limit = 100,
     } = req.query;
 
-    const filter = {};
+    const andConditions = [];
 
     // 1. Category filter with strict independence between VEYN-SELECTS and VEYN-OBJECTS
     if (category) {
-      if (category === 'VEYN-OBJECTS') {
-        filter.$or = [{ category: 'VEYN-OBJECTS' }, { isObject: true }];
-      } else if (category === 'VEYN-SELECTS') {
-        filter.category = 'VEYN-SELECTS';
-        filter.isObject = { $ne: true };
+      const upperCat = String(category).trim().toUpperCase();
+      if (upperCat === 'VEYN-OBJECTS' || upperCat === 'OBJECTS') {
+        andConditions.push({
+          $or: [
+            { category: 'VEYN-OBJECTS' },
+            { isObject: true },
+          ],
+        });
+      } else if (upperCat === 'VEYN-SELECTS' || upperCat === 'SELECTS') {
+        andConditions.push({
+          category: 'VEYN-SELECTS',
+          isObject: { $ne: true },
+        });
       } else {
-        filter.category = category;
+        // Specific subcategory/fit/slug passed as category param (e.g. ?category=caps, ?category=shades, ?category=baggy)
+        const cleanCat = escapeRegex(String(category).trim().replace(/[-_]/g, ' '));
+        const catRegex = new RegExp(`^${cleanCat}$`, 'i');
+        const catFuzzyRegex = new RegExp(cleanCat, 'i');
+        andConditions.push({
+          $or: [
+            { category: catRegex },
+            { subCategory: catFuzzyRegex },
+            { fit: catFuzzyRegex },
+            { swipeCategory: catFuzzyRegex },
+            { handle: catFuzzyRegex },
+          ],
+        });
       }
     }
 
-    // 2. Subcategory filter with safe regex
+    // 2. Subcategory filter with safe regex across subCategory, fit, and swipeCategory
     if (subCategory) {
       const cleanSub = escapeRegex(String(subCategory).trim().replace(/[-_]/g, ' '));
-      filter.$or = [
-        { subCategory: new RegExp(cleanSub, 'i') },
-        { fit: new RegExp(cleanSub, 'i') },
-        { swipeCategory: new RegExp(cleanSub, 'i') },
-      ];
+      const subRegex = new RegExp(cleanSub, 'i');
+      andConditions.push({
+        $or: [
+          { subCategory: subRegex },
+          { fit: subRegex },
+          { swipeCategory: subRegex },
+        ],
+      });
     }
 
     // 3. Fit filter with safe regex
     if (fit) {
       const cleanFit = escapeRegex(String(fit).trim().replace(/[-_]/g, ' '));
-      if (filter.$or) {
-        filter.$and = [
-          { $or: filter.$or },
-          {
-            $or: [
-              { fit: new RegExp(cleanFit, 'i') },
-              { subCategory: new RegExp(cleanFit, 'i') },
-            ],
-          },
-        ];
-        delete filter.$or;
-      } else {
-        filter.$or = [
-          { fit: new RegExp(cleanFit, 'i') },
-          { subCategory: new RegExp(cleanFit, 'i') },
-        ];
-      }
+      const fitRegex = new RegExp(cleanFit, 'i');
+      andConditions.push({
+        $or: [
+          { fit: fitRegex },
+          { subCategory: fitRegex },
+          { swipeCategory: fitRegex },
+        ],
+      });
     }
 
+    // 4. SwipeCategory filter with exact/regex matching
     if (swipeCategory) {
       const cleanSwipe = escapeRegex(String(swipeCategory).trim());
-      filter.swipeCategory = new RegExp(`^${cleanSwipe}$`, 'i');
+      andConditions.push({
+        $or: [
+          { swipeCategory: new RegExp(`^${cleanSwipe}$`, 'i') },
+          { subCategory: new RegExp(cleanSwipe, 'i') },
+        ],
+      });
     }
 
+    // 5. Featured & NewArrival
     if (featured === 'true') {
-      filter.featured = true;
+      andConditions.push({ featured: true });
     }
 
     if (newArrival === 'true') {
-      filter.newArrival = true;
+      andConditions.push({
+        $or: [{ newArrival: true }, { badge: new RegExp('new', 'i') }],
+      });
     }
 
-    // 4. Safe Search across title, handle, subCategory, fit, and swipeCategory
+    // 6. Safe Search across title, handle, subCategory, fit, and swipeCategory
     if (search && String(search).trim()) {
       const safeSearch = escapeRegex(String(search).trim());
-      const searchConditions = [
-        { title: { $regex: safeSearch, $options: 'i' } },
-        { handle: { $regex: safeSearch, $options: 'i' } },
-        { subCategory: { $regex: safeSearch, $options: 'i' } },
-        { fit: { $regex: safeSearch, $options: 'i' } },
-        { swipeCategory: { $regex: safeSearch, $options: 'i' } },
-      ];
-
-      if (filter.$or) {
-        filter.$and = (filter.$and || []).concat([
-          { $or: filter.$or },
-          { $or: searchConditions },
-        ]);
-        delete filter.$or;
-      } else if (filter.$and) {
-        filter.$and.push({ $or: searchConditions });
-      } else {
-        filter.$or = searchConditions;
-      }
+      const searchRegex = new RegExp(safeSearch, 'i');
+      andConditions.push({
+        $or: [
+          { title: searchRegex },
+          { handle: searchRegex },
+          { subCategory: searchRegex },
+          { fit: searchRegex },
+          { swipeCategory: searchRegex },
+        ],
+      });
     }
+
+    // 7. Base product visibility: ensure isDeleted/isActive do not exclude valid items
+    andConditions.push({
+      isDeleted: { $ne: true },
+      isActive: { $ne: false },
+    });
+
+    const filter = andConditions.length > 0 ? { $and: andConditions } : {};
 
     let query = Product.find(filter);
 
