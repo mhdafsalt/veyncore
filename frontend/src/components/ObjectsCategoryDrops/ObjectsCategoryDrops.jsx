@@ -18,13 +18,13 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
  * Individual Object Product Card with image, quick size selector,
  * circular mobile trigger, and cart drawer integration.
  */
-function ObjectProductCard({ product }) {
+function ObjectProductCard({ product = {} }) {
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
 
-  const images = product.images && product.images.length > 0
+  const images = product?.images && product.images.length > 0
     ? product.images
     : ['/images/hero/hero-card-3.jpg'];
 
@@ -250,9 +250,9 @@ function ViewAllEndCard({ categoryLabel, collectionPath, image }) {
  * 2. Swipeable track with 6 cards + 1 "View" end card
  * 3. Left/Right floating navigation buttons
  */
-function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, collectionPath, viewAllImage, isLoading = false }) {
-  if (!isLoading && (!products || products.length === 0)) return null;
-  const isRowLoading = !products || products.length === 0;
+function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products = [], collectionPath, viewAllImage, isLoading = false }) {
+  const isRowLoading = isLoading || !products || products.length === 0;
+  const safeProducts = Array.isArray(products) ? products : [];
 
   const trackRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -281,7 +281,12 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, colle
       }
       window.removeEventListener('resize', checkScroll);
     };
-  }, [checkScroll, products]);
+  }, [checkScroll, safeProducts]);
+
+  // Hook rules strictly respected: Early return ONLY AFTER ALL HOOKS
+  if (!isLoading && safeProducts.length === 0) {
+    return null;
+  }
 
   const scrollByAmount = (direction) => {
     if (!trackRef.current) return;
@@ -332,7 +337,7 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, colle
       {/* Row Header with Category Name and Link */}
       <header className="objects-cat-drops__row-header">
         <h2 className="objects-cat-drops__row-heading">{categoryLabel}</h2>
-        {products.length > 0 && (
+        {safeProducts.length > 0 && (
           <Link href={collectionPath} className="objects-cat-drops__row-header-link" aria-label={`View all ${categoryLabel}`}>
             <span>View all</span>
             <svg
@@ -401,14 +406,14 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, colle
             ))
           ) : (
             <>
-              {products.slice(0, 8).map((product) => (
+              {safeProducts.slice(0, 8).map((product) => (
                 <div key={product.id} className="objects-cat-drops__slider-item">
                   <ObjectProductCard product={product} />
                 </div>
               ))}
 
               {/* "View" End Card at the end of the swipe track */}
-              {products.length > 0 && (
+              {safeProducts.length > 0 && (
                 <div className="objects-cat-drops__slider-item objects-cat-drops__slider-item--view-all">
                   <ViewAllEndCard categoryLabel={categoryLabel} collectionPath={collectionPath} image={viewAllImage} />
                 </div>

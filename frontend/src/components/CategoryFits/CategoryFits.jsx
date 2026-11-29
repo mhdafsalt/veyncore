@@ -18,14 +18,14 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
  * Individual Fit Product Card with image slideshow, touch gestures,
  * size selection drawer, and cart drawer integration.
  */
-function FitProductCard({ product }) {
+function FitProductCard({ product = {} }) {
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
 
-  const images = product.images && product.images.length > 0
+  const images = product?.images && product.images.length > 0
     ? product.images
     : ['/images/products/artic-blue-wide.jpg'];
   const mainImage = product.thumbnail || images[0];
@@ -267,9 +267,9 @@ function ViewAllEndCard({ fitLabel, collectionPath, image }) {
  * 2. Swipeable track with 6 cards + 1 "View all" end card
  * 3. Centered bottom "View all" action button
  */
-function FitSwipeRow({ products, fitId, fitLabel, collectionPath, viewAllImage, isLoading = false }) {
-  if (!isLoading && (!products || products.length === 0)) return null;
-  const isRowLoading = !products || products.length === 0;
+function FitSwipeRow({ products = [], fitId, fitLabel, collectionPath, viewAllImage, isLoading = false }) {
+  const isRowLoading = isLoading || !products || products.length === 0;
+  const safeProducts = Array.isArray(products) ? products : [];
 
   const trackRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -298,7 +298,12 @@ function FitSwipeRow({ products, fitId, fitLabel, collectionPath, viewAllImage, 
       }
       window.removeEventListener('resize', checkScroll);
     };
-  }, [checkScroll, products]);
+  }, [checkScroll, safeProducts]);
+
+  // Hook rules strictly respected: Early return ONLY AFTER ALL HOOKS
+  if (!isLoading && safeProducts.length === 0) {
+    return null;
+  }
 
   const scrollByAmount = (direction) => {
     if (!trackRef.current) return;
@@ -334,7 +339,7 @@ function FitSwipeRow({ products, fitId, fitLabel, collectionPath, viewAllImage, 
       {/* Row Header with Fit Name and Link */}
       <header className="category-fits__row-header">
         <h2 className="category-fits__row-heading">{fitLabel}</h2>
-        {products.length > 0 && (
+        {safeProducts.length > 0 && (
           <Link href={collectionPath} className="category-fits__row-header-link" aria-label={`View all ${fitLabel}`}>
             <span>View all</span>
             <svg
@@ -405,14 +410,14 @@ function FitSwipeRow({ products, fitId, fitLabel, collectionPath, viewAllImage, 
           ) : (
             <>
               {/* Latest added up to 8 product cards */}
-              {products.slice(0, 8).map((product) => (
+              {safeProducts.slice(0, 8).map((product) => (
                 <div key={product.id} className="category-fits__slider-item">
                   <FitProductCard product={product} />
                 </div>
               ))}
 
               {/* "View all" End Card appears at the end of the swipe row */}
-              {products.length > 0 && (
+              {safeProducts.length > 0 && (
                 <div className="category-fits__slider-item category-fits__slider-item--view-all">
                   <ViewAllEndCard fitLabel={fitLabel} collectionPath={collectionPath} image={viewAllImage} />
                 </div>
