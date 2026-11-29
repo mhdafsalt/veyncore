@@ -8,17 +8,6 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './CategoryFits.css';
 
-const BASELINE_SELECTS_SWIPE_CATEGORIES = [
-  { id: 'baggy', label: 'BAGGY', collectionPath: '/collections/all-drops?category=baggy', image: null },
-  { id: 'bootcut', label: 'BOOTCUT', collectionPath: '/collections/all-drops?category=bootcut', image: null },
-  { id: 'wide', label: 'WIDE', collectionPath: '/collections/all-drops?category=wide', image: null },
-  { id: 'straight', label: 'STRAIGHT', collectionPath: '/collections/all-drops?category=straight', image: null },
-];
-
-// In-memory module cache for instant Frame-0 painting
-let cachedSelectsCategories = BASELINE_SELECTS_SWIPE_CATEGORIES;
-let cachedSelectsCategoryData = null;
-
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
  */
@@ -449,18 +438,21 @@ function FitSwipeRow({ products, fitId, fitLabel, collectionPath, viewAllImage, 
  * and a centered bottom "View all" button.
  */
 export default function CategoryFits() {
-  const [categories, setCategories] = useState(() => cachedSelectsCategories || []);
-  const [categoryData, setCategoryData] = useState(() => cachedSelectsCategoryData || {});
+  const [categories, setCategories] = useState([]);
+  const [categoryData, setCategoryData] = useState({});
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch dynamic categories and products from backend
+  // Fetch dynamic categories and products from backend immediately
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
 
     const loadDynamicData = async () => {
       try {
         // 1. Fetch swipe categories (fresh from backend with no stale cache)
         const catRes = await fetch(`${API_BASE_URL}/api/content/swipeCategories?t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const catJson = await catRes.json();
         let dynamicCats = null;
@@ -479,11 +471,13 @@ export default function CategoryFits() {
         }
 
         // 2. Fetch products
-        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`);
+        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`, {
+          signal: controller.signal,
+        });
         const prodJson = await prodRes.json();
 
         if (isMounted) {
-          let activeCats = dynamicCats;
+          let activeCats = dynamicCats || [];
 
           if (prodRes.ok && prodJson.success && Array.isArray(prodJson.data) && prodJson.data.length > 0) {
             // Sort products newest first by createdAt / _id so latest added 8 cards are displayed
@@ -553,18 +547,19 @@ export default function CategoryFits() {
             });
 
             activeCats = combinedCats;
-
-            cachedSelectsCategoryData = grouped;
             setCategoryData(grouped);
           }
 
           if (activeCats && activeCats.length > 0) {
-            cachedSelectsCategories = activeCats;
             setCategories(activeCats);
           }
         }
       } catch (err) {
-        // Dynamic fetch failed
+        // Silently catch abort
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -572,8 +567,13 @@ export default function CategoryFits() {
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, []);
+
+  if (!isLoading && categories.length === 0) {
+    return null;
+  }
 
   return (
     <div className="category-fits" id="category-fits-showcase">
@@ -583,20 +583,34 @@ export default function CategoryFits() {
       <span id="tops" style={{ position: 'relative', top: '-90px', display: 'block', height: 0, visibility: 'hidden' }} />
       <span id="accessories" style={{ position: 'relative', top: '-90px', display: 'block', height: 0, visibility: 'hidden' }} />
       <div className="category-fits__container">
-        {categories.map((cat) => {
-          const products = categoryData[cat.id] || [];
-          return (
+        {isLoading && categories.length === 0 ? (
+          [1, 2].map((n) => (
             <FitSwipeRow
-              key={cat.id}
-              products={products}
-              fitId={cat.id}
-              fitLabel={cat.label}
-              collectionPath={cat.collectionPath}
-              viewAllImage={cat.image}
-              isLoading={!cachedSelectsCategoryData}
+              key={`skel-row-${n}`}
+              products={[]}
+              fitId={`skel-${n}`}
+              fitLabel=""
+              collectionPath="#"
+              isLoading={true}
             />
-          );
-        })}
+          ))
+        ) : (
+          categories.map((cat) => {
+            const products = categoryData[cat.id] || [];
+            if (!isLoading && products.length === 0) return null;
+            return (
+              <FitSwipeRow
+                key={cat.id}
+                products={products}
+                fitId={cat.id}
+                fitLabel={cat.label}
+                collectionPath={cat.collectionPath}
+                viewAllImage={cat.image}
+                isLoading={isLoading}
+              />
+            );
+          })
+        )}
       </div>
     </div>
   );

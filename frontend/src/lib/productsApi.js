@@ -18,8 +18,7 @@ const inFlightRequests = new Map();
  * Synchronous cache lookup for initial component state
  */
 export function getCachedProducts(url) {
-  if (!url) return null;
-  return memoryCache.get(url) || null;
+  return null;
 }
 
 /**
@@ -84,12 +83,7 @@ export async function fetchProducts(url, options = {}) {
     throw new Error('fetchProducts: url is required');
   }
 
-  // 1. Return cached data immediately if available and refresh is not forced
-  if (!forceRefresh && memoryCache.has(url)) {
-    return memoryCache.get(url);
-  }
-
-  // 2. Deduplicate in-flight requests for the exact same URL
+  // 1. Deduplicate simultaneous in-flight requests for the exact same URL
   if (!forceRefresh && inFlightRequests.has(url)) {
     return inFlightRequests.get(url);
   }

@@ -4,46 +4,42 @@ import React, { useState, useEffect } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
 import './AnnouncementBar.css';
 
-const initialAnnouncements = [
-  'IDENTITY RUNS DEEP',
-  'CASH ON DELIVERY AVAILABLE',
-  '7 DAY EASY RETURNS & EXCHANGES',
-];
-
-let cachedAnnouncements = initialAnnouncements;
-
 export default function AnnouncementBar() {
-  const [announcements, setAnnouncements] = useState(() => cachedAnnouncements || initialAnnouncements);
+  const [announcements, setAnnouncements] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Fetch dynamic announcements from backend (purely dynamic from database)
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchAnnouncements = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/content/announcements?t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json();
-        if (res.ok && data.success && Array.isArray(data.data)) {
+        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
           const activeList = data.data
             .filter((a) => a.active !== false)
             .map((a) => a.text)
             .filter(Boolean);
-          if (activeList.length > 0) {
-            cachedAnnouncements = activeList;
-            if (isMounted) {
-              setAnnouncements(activeList);
-            }
-          }
+          setAnnouncements(activeList);
         }
       } catch (err) {
         // Silently continue
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchAnnouncements();
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, []);
 

@@ -207,12 +207,18 @@ function ObjectCard({ product }) {
 
 export default function ObjectsNewArrivals() {
   const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchObjects = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=20`);
+        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=24&t=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const json = await res.json();
         const dbItems = res.ok && json.success && Array.isArray(json.data) ? json.data : [];
 
@@ -249,16 +255,24 @@ export default function ObjectsNewArrivals() {
         }
       } catch (err) {
         // Silently catch network errors
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    const timer = setTimeout(fetchObjects, 500);
+    fetchObjects();
 
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      controller.abort();
     };
   }, []);
+
+  if (!isLoading && products.length === 0) {
+    return null;
+  }
 
   return (
     <section className="new-arrivals" id="object-drops">

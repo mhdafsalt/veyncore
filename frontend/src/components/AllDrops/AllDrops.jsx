@@ -10,7 +10,7 @@ import { SORT_OPTIONS, COLLECTION_PRICE_RANGE } from '@/data/allDropsData';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, getCachedProducts, invalidateProductsCache } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache } from '@/lib/productsApi';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './AllDrops.css';
 
@@ -278,31 +278,6 @@ function DropsProductCard({ product }) {
   );
 }
 
-// In-memory module cache for instant Frame-0 painting
-let cachedAllDropsProducts = null;
-let cachedAllDropsSubcategories = null;
-
-const SWR_ALL_DROPS_CACHE_KEY = 'veyn_all_drops_products_v1';
-
-const getStoredAllDropsProducts = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = sessionStorage.getItem(SWR_ALL_DROPS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
-  } catch (e) {
-    return null;
-  }
-};
-
-const setStoredAllDropsProducts = (products) => {
-  if (typeof window === 'undefined' || !Array.isArray(products) || products.length === 0) return;
-  try {
-    sessionStorage.setItem(SWR_ALL_DROPS_CACHE_KEY, JSON.stringify(products));
-  } catch (e) {}
-};
-
 /**
  * Main ALL DROPS Collection View
  */
@@ -312,10 +287,8 @@ function AllDropsContent() {
 
   const selectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`;
 
-  const [productsList, setProductsList] = useState(() => {
-    return cachedAllDropsProducts || [];
-  });
-  const [dynamicSubcategories, setDynamicSubcategories] = useState(() => cachedAllDropsSubcategories);
+  const [productsList, setProductsList] = useState([]);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -364,27 +337,13 @@ function AllDropsContent() {
   const [mobileColumns, setMobileColumns] = useState('2'); // '2' or '1' for mobile
   const [displayCount, setDisplayCount] = useState(60);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(() => {
-    return !cachedAllDropsProducts || cachedAllDropsProducts.length === 0;
-  });
+  const [isLoading, setIsLoading] = useState(true);
 
   const dropdownRef = useRef(null);
   const sentinelRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
-  }, []);
-
-  // Hydrate stored cache on client mount to guarantee exact SSR match
-  useEffect(() => {
-    if (!cachedAllDropsProducts) {
-      const stored = getStoredAllDropsProducts();
-      if (stored && stored.length > 0) {
-        cachedAllDropsProducts = stored;
-        setProductsList(stored);
-        setIsLoading(false);
-      }
-    }
   }, []);
 
   // Fetch dynamic products from backend API with timeout, retry, and deduplication
@@ -432,21 +391,15 @@ function AllDropsContent() {
               newArrival: Boolean(p.newArrival),
               createdAt: p.createdAt || new Date().toISOString(),
             }));
-            cachedAllDropsProducts = mapped;
-            setStoredAllDropsProducts(mapped);
             setProductsList(mapped);
             setFetchError(null);
           } else if (Array.isArray(data) && data.length === 0) {
-            // Only clear products if no cached stale data exists
-            if (!cachedAllDropsProducts && !getStoredAllDropsProducts()) {
-              setProductsList([]);
-            }
+            setProductsList([]);
           }
         }
       } catch (err) {
         if (isMounted && err.name !== 'AbortError') {
           console.warn('[AllDrops] Failed to load products after all retries:', err.message);
-          // Only show error UI if we don't have any products in state/sessionStorage
           if (!productsList || productsList.length === 0) {
             setFetchError(err);
           }
@@ -471,10 +424,11 @@ function AllDropsContent() {
     let isMounted = true;
     const fetchSubcategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories`);
+        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
+          cache: 'no-store',
+        });
         const json = await res.json();
         if (res.ok && json.success && Array.isArray(json.data)) {
-          cachedAllDropsSubcategories = json.data;
           if (isMounted) {
             setDynamicSubcategories(json.data);
           }

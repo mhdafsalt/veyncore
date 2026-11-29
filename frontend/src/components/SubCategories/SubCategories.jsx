@@ -36,32 +36,13 @@ const toSlug = (str = '') =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-');
 
-// Default baseline subcategories to reserve space and eliminate Frame-0 layout shift
-const DEFAULT_DYNAMIC_SUBCATEGORIES = [
-  { id: 'launch-sale', label: 'LAUNCH SALE ⚡️', href: '/collections/launch-sale', mainCategory: 'VEYN-SELECTS', active: true, isGlow: true },
-  { id: 'denims', label: 'DENIMS', href: '/collections/all-drops?category=denims', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'cargo', label: 'CARGO', href: '/collections/all-drops?category=cargo', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'baggy', label: 'BAGGY', href: '/collections/all-drops?category=baggy', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'bootcut', label: 'BOOTCUT', href: '/collections/all-drops?category=bootcut', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'wide', label: 'WIDE', href: '/collections/all-drops?category=wide', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'straight', label: 'STRAIGHT', href: '/collections/all-drops?category=straight', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'tops', label: 'TOPS', href: '/collections/all-drops?category=tops', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'accessories', label: 'ACCESSORIES', href: '/collections/all-drops?category=accessories', mainCategory: 'VEYN-SELECTS', active: true },
-  { id: 'bags', label: 'BAGS', href: '/collections/objects-drops?category=bags', mainCategory: 'VEYN-OBJECTS', active: true },
-  { id: 'chains', label: 'CHAINS & HARDWARE', href: '/collections/objects-drops?category=chains', mainCategory: 'VEYN-OBJECTS', active: true },
-  { id: 'caps', label: 'CAPS & HEADWEAR', href: '/collections/objects-drops?category=caps', mainCategory: 'VEYN-OBJECTS', active: true },
-];
-
-// In-memory module cache for instant Frame-0 painting
-let cachedDynamicSubcategories = DEFAULT_DYNAMIC_SUBCATEGORIES;
-let cachedSubcategoriesCatalog = null;
-
 function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [dynamicSubcategories, setDynamicSubcategories] = useState(() => cachedDynamicSubcategories);
-  const [productCatalog, setProductCatalog] = useState(() => cachedSubcategoriesCatalog || []);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
+  const [productCatalog, setProductCatalog] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   const containerRef = useRef(null);
   const activeTabRef = useRef(null);
@@ -80,34 +61,38 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
     }
   }, [router]);
 
-  // Fetch dynamic subcategories from backend (deferred to prioritize initial paint)
+  // Fetch dynamic subcategories from backend immediately without artificial delay
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchSubcategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?t=${Date.now()}`, {
+        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json();
-        if (res.ok && data.success && Array.isArray(data.data)) {
-          cachedDynamicSubcategories = data.data;
-          if (isMounted) {
-            setDynamicSubcategories(data.data);
-          }
+        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
+          setDynamicSubcategories(data.data);
         }
       } catch (err) {
         // Silently continue
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    const timer = setTimeout(fetchSubcategories, 500);
+    fetchSubcategories();
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 
-  // Fetch real product catalog to extract dynamic categories (deduplicated via productsApi)
+  // Fetch real product catalog to extract active dynamic categories immediately
   useEffect(() => {
     let isMounted = true;
     const abortController = new AbortController();
@@ -120,7 +105,6 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
           fallbackUrl: `https://api.veyncore.in/api/products?category=${activeMainCategory}&limit=100`,
         });
         if (isMounted && Array.isArray(data) && data.length > 0) {
-          cachedSubcategoriesCatalog = data;
           setProductCatalog(data);
         }
       } catch (err) {
@@ -128,10 +112,9 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       }
     };
 
-    const timer = setTimeout(fetchCatalog, 100);
+    fetchCatalog();
     return () => {
       isMounted = false;
-      clearTimeout(timer);
       abortController.abort();
     };
   }, [activeMainCategory]);
@@ -595,6 +578,18 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
               </div>
             );
           })}
+          {isLoading && dynamicSubcategories.length === 0 && (
+            [1, 2, 3, 4].map((n) => (
+              <div
+                key={`skel-sub-${n}`}
+                className="subcategories__item"
+                style={{ padding: '0 16px', display: 'flex', alignItems: 'center' }}
+                aria-hidden="true"
+              >
+                <div style={{ width: '56px', height: '14px', backgroundColor: '#f0f0f2', borderRadius: '2px', opacity: 0.7 }} />
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

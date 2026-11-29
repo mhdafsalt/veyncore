@@ -1,10 +1,53 @@
 'use client';
 
-import React from 'react';
-import { OBJECTS_CATEGORIES } from '@/data/objectsData';
+import React, { useState, useEffect } from 'react';
+import { API_BASE_URL } from '@/lib/constants';
 import './ObjectsCategories.css';
 
 export default function ObjectsCategories() {
+  const [categories, setCategories] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    const controller = new AbortController();
+
+    const fetchCategories = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/content/swipeCategories?t=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const json = await res.json();
+        if (isMounted && res.ok && json.success && Array.isArray(json.data)) {
+          const filtered = json.data
+            .filter((c) => c.targetSection === 'VEYN-OBJECTS' && c.active !== false)
+            .map((c) => ({
+              id: c.id || c.key,
+              title: c.label || c.key,
+              href: c.collectionPath || `/collections/objects-drops?category=${c.key || c.id}`,
+              image: c.image || '/images/hero/hero-card-3.jpg',
+              desc: c.desc || '',
+              count: 'ARCHIVE',
+            }));
+          setCategories(filtered);
+        }
+      } catch (e) {
+        // Silently catch error
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    fetchCategories();
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, []);
+
+  if (!isLoading && categories.length === 0) return null;
+
   return (
     <section className="objects-categories" id="objects-categories">
       <div className="objects-categories__container">
@@ -14,12 +57,14 @@ export default function ObjectsCategories() {
             <span className="objects-categories__subtitle">TACTICAL ARTIFACTS</span>
             <h2 className="objects-categories__title">CURATED OBJECT ARCHIVES</h2>
           </div>
-          <span className="objects-categories__count">6 ARCHIVES AVAILABLE</span>
+          <span className="objects-categories__count">
+            {categories.length > 0 ? `${categories.length} ARCHIVES AVAILABLE` : 'ARCHIVES'}
+          </span>
         </div>
 
         {/* Categories Grid */}
         <div className="objects-categories__grid">
-          {OBJECTS_CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <a
               key={cat.id}
               href={cat.href}
@@ -42,7 +87,7 @@ export default function ObjectsCategories() {
                   <h3 className="objects-cat-card__title">{cat.title}</h3>
                   <span className="objects-cat-card__arrow">→</span>
                 </div>
-                <p className="objects-cat-card__desc">{cat.desc}</p>
+                {cat.desc && <p className="objects-cat-card__desc">{cat.desc}</p>}
               </div>
             </a>
           ))}

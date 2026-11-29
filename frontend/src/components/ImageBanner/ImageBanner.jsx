@@ -6,8 +6,6 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './ImageBanner.css';
 
-const cachedBanners = {};
-
 export default function ImageBanner({
   targetSection = 'VEYN-SELECTS',
   buttonLink: customButtonLink,
@@ -27,19 +25,24 @@ export default function ImageBanner({
         active: true,
       };
     }
-    return cachedBanners[targetSection] || null;
+    return null;
   });
 
   // Fetch dynamic bottom banner settings from backend for the active section
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchBanner = async () => {
       try {
         const endpoint = isObjects
           ? `${API_BASE_URL}/api/content/bottomBannerObjects?t=${Date.now()}`
           : `${API_BASE_URL}/api/content/bottomBanner?t=${Date.now()}`;
 
-        const res = await fetch(endpoint, { cache: 'no-store' });
+        const res = await fetch(endpoint, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const data = await res.json();
         if (res.ok && data.success && data.data) {
           const b = data.data;
@@ -56,7 +59,6 @@ export default function ImageBanner({
           };
 
           if (isMounted) {
-            cachedBanners[targetSection] = bannerObj;
             setBanner(bannerObj);
           }
         }
@@ -68,8 +70,9 @@ export default function ImageBanner({
     fetchBanner();
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, [targetSection, isObjects, customButtonLink, customImageDesktop, customImageMobile, customAltText]);
+  }, [isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
 
   // If no dynamic banner image is configured or banner is disabled, do not render
   if (!banner || !banner.active || (!banner.imageDesktop && !banner.imageMobile)) {

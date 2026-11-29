@@ -6,79 +6,52 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './ObjectsHero.css';
 
-const defaultObjectsSlides = [
-  {
-    id: 'obj-slide-3',
-    targetSection: 'VEYN-OBJECTS',
-    title: 'Tactical Artifacts & Caps',
-    subtitle: 'DISTRESSED UTILITY',
-    tag: 'ESSENTIALS',
-    image: '/images/hero/ObjectHero03.png',
-    href: '/collections/objects-drops',
-    description: '',
-    sortOrder: 2,
-    active: true,
-  },
-  {
-    id: 'item-1795506485735-7nf5',
-    targetSection: 'VEYN-OBJECTS',
-    image: 'https://res.cloudinary.com/sod0mks1/image/upload/v1795506476/veyncore_uploads/24bc592b40ca58fc89ae4dc630b3b10f-1795506472410-1309.jpg',
-    href: '/collections/objects-drops?category=shades',
-    sortOrder: 4,
-    active: true,
-  },
-  {
-    id: 'item-1795506542135-1l3n',
-    targetSection: 'VEYN-OBJECTS',
-    image: 'https://res.cloudinary.com/sod0mks1/image/upload/v1795506537/veyncore_uploads/unnamed__1_-1795506535210-5755.jpg',
-    href: '/collections/objects-drops?category=baggy',
-    sortOrder: 5,
-    active: true,
-  },
-];
-
-let cachedObjectsSlides = defaultObjectsSlides;
-
 export default function ObjectsHero({
   images: propImages = null,
   autoPlayInterval = 3500,
 }) {
-  const [images, setImages] = useState(() => propImages || cachedObjectsSlides || defaultObjectsSlides);
+  const [images, setImages] = useState(() => (Array.isArray(propImages) ? propImages : []));
+  const [isLoading, setIsLoading] = useState(() => !Array.isArray(propImages));
 
-  // Fetch dynamic hero slides from backend (keeps state synced in background)
+  // Fetch dynamic hero slides from backend immediately without artificial delay
   useEffect(() => {
+    if (propImages) {
+      setImages(propImages);
+      setIsLoading(false);
+      return;
+    }
+
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchHeroSlides = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/content/heroSlides?t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json();
-        if (res.ok && data.success && Array.isArray(data.data)) {
-          const objectsSlides = data.data.filter(
-            (s) => s.targetSection === 'VEYN-OBJECTS' && s.active !== false
-          );
-          if (objectsSlides.length > 0) {
-            cachedObjectsSlides = objectsSlides;
-            if (isMounted) {
-              setImages(objectsSlides);
-            }
-          }
+        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
+          const objectsSlides = data.data
+            .filter((s) => s.targetSection === 'VEYN-OBJECTS' && s.active !== false)
+            .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+          setImages(objectsSlides);
         }
       } catch (err) {
-        // Silently preserve current slides
+        if (err.name !== 'AbortError') {
+          // Silently preserve state on unexpected network error
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    if (!propImages) {
-      const timer = setTimeout(fetchHeroSlides, 700);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    fetchHeroSlides();
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [propImages]);
 
@@ -190,16 +163,29 @@ export default function ObjectsHero({
     touchEndXRef.current = 0;
   };
 
-  if (!images || images.length === 0) {
+  if (isLoading) {
     return (
       <section className="objects-hero" aria-label="Loading VEYN-OBJECTS">
         <div className="objects-hero__container">
           <div className="objects-hero__viewport">
-            <div className="objects-hero__link" style={{ aspectRatio: '341 / 405', backgroundColor: '#f3f3f5' }} />
+            <div className="objects-hero__track">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="objects-hero__item">
+                  <div
+                    className="objects-hero__link"
+                    style={{ aspectRatio: '341 / 405', backgroundColor: '#f3f3f5', width: '100%' }}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
     );
+  }
+
+  if (!images || images.length === 0) {
+    return null;
   }
 
   return (

@@ -9,7 +9,7 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, getCachedProducts, invalidateProductsCache } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache } from '@/lib/productsApi';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './ObjectsAllDrops.css';
 
@@ -240,30 +240,6 @@ function ObjectCardItem({ product }) {
   );
 }
 
-// In-memory module cache for instant Frame-0 painting
-let cachedObjectsAllDropsProducts = null;
-
-const SWR_OBJECTS_CACHE_KEY = 'veyn_objects_all_drops_products_v1';
-
-const getStoredObjectsProducts = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = sessionStorage.getItem(SWR_OBJECTS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
-  } catch (e) {
-    return null;
-  }
-};
-
-const setStoredObjectsProducts = (products) => {
-  if (typeof window === 'undefined' || !Array.isArray(products) || products.length === 0) return;
-  try {
-    sessionStorage.setItem(SWR_OBJECTS_CACHE_KEY, JSON.stringify(products));
-  } catch (e) {}
-};
-
 /**
  * Inner Collection Component that consumes URL Search Params
  */
@@ -273,26 +249,10 @@ function ObjectsAllDropsContent() {
 
   const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`;
 
-  const [productsList, setProductsList] = useState(() => {
-    return cachedObjectsAllDropsProducts || [];
-  });
+  const [productsList, setProductsList] = useState([]);
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [isLoading, setIsLoading] = useState(() => {
-    return !cachedObjectsAllDropsProducts || cachedObjectsAllDropsProducts.length === 0;
-  });
-
-  // Hydrate stored cache on client mount to guarantee exact SSR match
-  useEffect(() => {
-    if (!cachedObjectsAllDropsProducts) {
-      const stored = getStoredObjectsProducts();
-      if (stored && stored.length > 0) {
-        cachedObjectsAllDropsProducts = stored;
-        setProductsList(stored);
-        setIsLoading(false);
-      }
-    }
-  }, []);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Read initial category filter from URL search params (e.g. ?category=bags)
   const initialCategoryParam = searchParams.get('category')?.toLowerCase().trim() || 'all';
@@ -363,14 +323,10 @@ function ObjectsAllDropsContent() {
               inStock: p.inStock !== false,
               createdAt: p.createdAt || new Date().toISOString(),
             }));
-            cachedObjectsAllDropsProducts = mapped;
-            setStoredObjectsProducts(mapped);
             setProductsList(mapped);
             setFetchError(null);
           } else if (Array.isArray(data) && data.length === 0) {
-            if (!cachedObjectsAllDropsProducts && !getStoredObjectsProducts()) {
-              setProductsList([]);
-            }
+            setProductsList([]);
           }
         }
       } catch (err) {

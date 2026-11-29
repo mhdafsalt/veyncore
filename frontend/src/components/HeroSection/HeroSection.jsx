@@ -6,76 +6,52 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './HeroSection.css';
 
-// Default initial slides for instant Frame-0 painting without layout shifts
-const defaultSelectsSlides = [
-  {
-    id: 'item-1795506189161-voni',
-    targetSection: 'VEYN-SELECTS',
-    image: 'https://res.cloudinary.com/sod0mks1/image/upload/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg',
-    href: '/collections/all-drops?category=tops',
-    sortOrder: 1,
-    active: true,
-  },
-  {
-    id: 'item-1795506297445-r59l',
-    targetSection: 'VEYN-SELECTS',
-    image: 'https://res.cloudinary.com/sod0mks1/image/upload/v1795506294/veyncore_uploads/c9041be861aafae7dd6f84bbb2c01821-1795506291741-6512.jpg',
-    href: '/collections/all-drops?category=baggy',
-    sortOrder: 2,
-    active: true,
-  },
-  {
-    id: 'item-1795506325430-4mk0',
-    targetSection: 'VEYN-SELECTS',
-    image: 'https://res.cloudinary.com/sod0mks1/image/upload/v1795542536/veyncore_uploads/heroimg02-1795542536769-8926.jpg',
-    href: '/collections/all-drops',
-    sortOrder: 3,
-    active: true,
-  },
-];
-
-let cachedSelectsSlides = defaultSelectsSlides;
-
 export default function HeroSection({
   slides: propSlides = null,
   autoPlayInterval = 3500,
 }) {
-  const [slides, setSlides] = useState(() => propSlides || cachedSelectsSlides || defaultSelectsSlides);
+  const [slides, setSlides] = useState(() => (Array.isArray(propSlides) ? propSlides : []));
+  const [isLoading, setIsLoading] = useState(() => !Array.isArray(propSlides));
 
-  // Fetch dynamic hero slides from backend (keeps state synced in background)
+  // Fetch dynamic hero slides from backend immediately without artificial delay
   useEffect(() => {
+    if (propSlides) {
+      setSlides(propSlides);
+      setIsLoading(false);
+      return;
+    }
+
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchHeroSlides = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/api/content/heroSlides?t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const data = await res.json();
-        if (res.ok && data.success && Array.isArray(data.data)) {
-          const selectsSlides = data.data.filter(
-            (s) => s.targetSection === 'VEYN-SELECTS' && s.active !== false
-          );
-          if (selectsSlides.length > 0) {
-            cachedSelectsSlides = selectsSlides;
-            if (isMounted) {
-              setSlides(selectsSlides);
-            }
-          }
+        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
+          const selectsSlides = data.data
+            .filter((s) => s.targetSection === 'VEYN-SELECTS' && s.active !== false)
+            .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+          setSlides(selectsSlides);
         }
       } catch (err) {
-        // Silently preserve current slides
+        if (err.name !== 'AbortError') {
+          // Silently preserve state on unexpected network error
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    if (!propSlides) {
-      const timer = setTimeout(fetchHeroSlides, 700);
-      return () => {
-        isMounted = false;
-        clearTimeout(timer);
-      };
-    }
+    fetchHeroSlides();
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [propSlides]);
 
@@ -190,16 +166,29 @@ export default function HeroSection({
     touchEndXRef.current = 0;
   };
 
-  if (!slides || slides.length === 0) {
+  if (isLoading) {
     return (
-      <section className="hero-carousel-section" aria-label="Featured Collection Carousel">
+      <section className="hero-carousel-section" aria-label="Featured Collection Carousel Loading">
         <div className="hero-carousel__container">
           <div className="hero-carousel__viewport">
-            <div className="hero-carousel__card-link" style={{ aspectRatio: '341 / 405', backgroundColor: '#f3f3f5' }} />
+            <div className="hero-carousel__track">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="hero-carousel__slide">
+                  <div
+                    className="hero-carousel__card-link"
+                    style={{ aspectRatio: '341 / 405', backgroundColor: '#f3f3f5', width: '100%' }}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
     );
+  }
+
+  if (!slides || slides.length === 0) {
+    return null;
   }
 
   return (

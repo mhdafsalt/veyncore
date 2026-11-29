@@ -143,7 +143,9 @@ export const getProducts = async (req, res) => {
 
     const products = await query.skip(skip).limit(limitNum).lean();
 
-    res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     return res.status(200).json({
       success: true,
       count: products.length,
@@ -236,7 +238,9 @@ export const getProductByHandleOrId = async (req, res) => {
       prodObj.selectStory = DEFAULT_SELECT_STORY;
     }
 
-    res.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     return res.status(200).json({
       success: true,
       data: prodObj,

@@ -8,16 +8,6 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './ObjectsCategoryDrops.css';
 
-const BASELINE_OBJECTS_CATEGORIES = [
-  { id: 'bags', label: 'BAGS', collectionPath: '/collections/objects-drops?category=bags', anchorId: 'bags', image: null },
-  { id: 'chains', label: 'CHAINS & HARDWARE', collectionPath: '/collections/objects-drops?category=chains', anchorId: 'chains', image: null },
-  { id: 'caps', label: 'CAPS & HEADWEAR', collectionPath: '/collections/objects-drops?category=caps', anchorId: 'caps', image: null },
-];
-
-// In-memory module cache for instant Frame-0 painting
-let cachedObjectsCategories = BASELINE_OBJECTS_CATEGORIES;
-let cachedObjectsCategoryData = null;
-
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
  */
@@ -428,18 +418,21 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products, colle
  * 3. CAPS & HEADWEAR (#headwear)
  */
 export default function ObjectsCategoryDrops() {
-  const [categories, setCategories] = useState(() => cachedObjectsCategories || []);
-  const [categoryData, setCategoryData] = useState(() => cachedObjectsCategoryData || {});
+  const [categories, setCategories] = useState([]);
+  const [categoryData, setCategoryData] = useState({});
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch dynamic categories and products for VEYN-OBJECTS
+  // Fetch dynamic categories and products for VEYN-OBJECTS immediately
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
 
     const loadDynamicData = async () => {
       try {
         // 1. Fetch dynamic swipe categories (fresh from backend with no stale cache)
         const catRes = await fetch(`${API_BASE_URL}/api/content/swipeCategories?t=${Date.now()}`, {
           cache: 'no-store',
+          signal: controller.signal,
         });
         const catJson = await catRes.json();
         let dynamicCats = null;
@@ -464,11 +457,13 @@ export default function ObjectsCategoryDrops() {
         }
 
         // 2. Fetch dynamic products
-        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=36`);
+        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=36`, {
+          signal: controller.signal,
+        });
         const prodJson = await prodRes.json();
 
         if (isMounted) {
-          let activeCats = dynamicCats;
+          let activeCats = dynamicCats || [];
 
           if (prodRes.ok && prodJson.success && Array.isArray(prodJson.data) && prodJson.data.length > 0) {
             // Sort products newest first by createdAt / _id so latest added 8 cards are displayed
@@ -542,18 +537,19 @@ export default function ObjectsCategoryDrops() {
             });
 
             activeCats = combinedCats;
-
-            cachedObjectsCategoryData = grouped;
             setCategoryData(grouped);
           }
 
           if (activeCats && activeCats.length > 0) {
-            cachedObjectsCategories = activeCats;
             setCategories(activeCats);
           }
         }
       } catch (err) {
-        // Dynamic fetch failed
+        // Silently handle abort
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -561,33 +557,54 @@ export default function ObjectsCategoryDrops() {
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, []);
+
+  if (!isLoading && categories.length === 0) {
+    return null;
+  }
 
   return (
     <div className="objects-cat-drops" id="objects-category-drops">
       <div className="objects-cat-drops__container">
-        {categories.map((cat) => {
-          const catId = (cat.id || '').toLowerCase();
-          const products =
-            categoryData[catId] ||
-            (catId === 'headwear' ? categoryData.caps : null) ||
-            (catId === 'caps' ? categoryData.headwear : null) ||
-            [];
-
-          return (
+        {isLoading && categories.length === 0 ? (
+          [1, 2].map((n) => (
             <CategorySwipeRow
-              key={cat.id}
-              categoryId={cat.id}
-              categoryLabel={cat.label}
-              anchorId={cat.anchorId}
-              products={products}
-              collectionPath={cat.collectionPath}
-              viewAllImage={cat.image}
-              isLoading={!cachedObjectsCategoryData}
+              key={`skel-obj-${n}`}
+              categoryId={`skel-${n}`}
+              categoryLabel=""
+              anchorId={`skel-${n}`}
+              products={[]}
+              collectionPath="#"
+              isLoading={true}
             />
-          );
-        })}
+          ))
+        ) : (
+          categories.map((cat) => {
+            const catId = (cat.id || '').toLowerCase();
+            const products =
+              categoryData[catId] ||
+              (catId === 'headwear' ? categoryData.caps : null) ||
+              (catId === 'caps' ? categoryData.headwear : null) ||
+              [];
+
+            if (!isLoading && products.length === 0) return null;
+
+            return (
+              <CategorySwipeRow
+                key={cat.id}
+                categoryId={cat.id}
+                categoryLabel={cat.label}
+                anchorId={cat.anchorId}
+                products={products}
+                collectionPath={cat.collectionPath}
+                viewAllImage={cat.image}
+                isLoading={isLoading}
+              />
+            );
+          })
+        )}
       </div>
     </div>
   );

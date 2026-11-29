@@ -8,9 +8,6 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import './NewArrivals.css';
 
-// In-memory module cache for instant Frame-0 painting
-let cachedNewArrivals = null;
-
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
  */
@@ -217,14 +214,19 @@ function ProductCard({ product, priority = false }) {
  * Main Shop New Arrivals Section
  */
 export default function NewArrivals() {
-  const [products, setProducts] = useState(() => cachedNewArrivals || []);
-  const [isLoading, setIsLoading] = useState(() => !cachedNewArrivals);
+  const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
     const fetchNewArrivals = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=20`);
+        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24&t=${Date.now()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const json = await res.json();
         const dbItems = res.ok && json.success && Array.isArray(json.data) ? json.data : [];
 
@@ -256,21 +258,24 @@ export default function NewArrivals() {
           badge: p.badge || (p.newArrival ? 'New' : ''),
           availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
         }));
+
         if (isMounted) {
-          cachedNewArrivals = mapped;
           setProducts(mapped);
-          setIsLoading(false);
         }
       } catch (err) {
-        if (isMounted) setIsLoading(false);
+        // Silently catch network / abort errors
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    const timer = setTimeout(fetchNewArrivals, 500);
+    fetchNewArrivals();
 
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 
