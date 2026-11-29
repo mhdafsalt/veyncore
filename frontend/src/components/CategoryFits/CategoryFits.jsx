@@ -486,7 +486,7 @@ export default function CategoryFits() {
             dynamicCats = filtered.map((c) => ({
               id: (c.key || c.id).toLowerCase(),
               label: c.label,
-              collectionPath: c.collectionPath || `/collections/${(c.key || c.id).toLowerCase()}`,
+              collectionPath: c.collectionPath || `/collections/all-drops?category=${encodeURIComponent((c.key || c.id).toLowerCase())}`,
               image: c.image || null,
             }));
           }

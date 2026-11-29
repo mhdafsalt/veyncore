@@ -2,9 +2,31 @@ import React from 'react';
 import LegalPage from '@/components/LegalPage/LegalPage';
 
 export const metadata = {
-  title: 'Privacy policy | VEYNCORE',
+  title: {
+    absolute: 'VEYNCORE – Privacy Policy',
+  },
   description:
-    'Learn how VEYNCORE collects, uses, processes, and protects your personal information when you use our website and services.',
+    'Learn how VEYNCORE collects, uses, processes, and protects your personal information when you use our website, services, and WhatsApp ordering.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/pages/privacy-policy',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+    },
+  },
+  openGraph: {
+    title: 'VEYNCORE – Privacy Policy',
+    description:
+      'Learn how VEYNCORE collects, uses, processes, and protects your personal information when you use our website, services, and WhatsApp ordering.',
+    url: 'https://www.veyncore.in/pages/privacy-policy',
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+  },
 };
 
 const privacySections = [

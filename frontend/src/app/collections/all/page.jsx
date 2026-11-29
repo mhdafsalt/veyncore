@@ -5,9 +5,14 @@ import AllDrops from '@/components/AllDrops/AllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 
 export const metadata = {
-  title: 'ALL COLLECTIONS | VEYNCORE - Contemporary Raw Denim & Streetwear',
+  title: {
+    absolute: 'ALL COLLECTIONS | VEYNCORE - Contemporary Raw Denim & Streetwear',
+  },
   description:
-    'Explore all exclusive denim drops by VEYNCORE. Structured silhouettes, baggy jeans, semi bootcut cuts, and premium streetwear denim craftsmanship.'
+    'Explore all exclusive denim drops by VEYNCORE. Structured silhouettes, baggy jeans, semi bootcut cuts, and premium streetwear denim craftsmanship.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/collections/all-drops',
+  },
 };
 
 function AllCollectionsFallback() {

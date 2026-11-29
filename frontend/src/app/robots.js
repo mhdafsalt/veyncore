@@ -16,7 +16,7 @@ export default function robots() {
         ],
       },
     ],
-    sitemap: 'https://veyncore.in/sitemap.xml',
-    host: 'https://veyncore.in',
+    sitemap: 'https://www.veyncore.in/sitemap.xml',
+    host: 'https://www.veyncore.in',
   };
 }

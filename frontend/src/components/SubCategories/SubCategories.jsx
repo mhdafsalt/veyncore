@@ -503,26 +503,8 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       return;
     }
 
-    // 6. If currently on storefront, check if target category element exists on page before navigating away
+    // 6. Direct routing to category listing page (all categories navigate directly to their filtered product catalog)
     const categoryKey = subId.replace(/^obj-/, '') || subLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const isStorefront = pathname === '/' || pathname === '/veyn-objects';
-    if (isStorefront) {
-      const targetEl =
-        document.getElementById(categoryKey) ||
-        document.getElementById(`fit-${categoryKey}`) ||
-        document.getElementById(`category-${categoryKey}`) ||
-        (categoryKey === 'caps' ? document.getElementById('headwear') : null) ||
-        (categoryKey === 'headwear' ? document.getElementById('caps') : null) ||
-        (categoryKey === 'chains' ? document.getElementById('hardware') : null) ||
-        (categoryKey === 'hardware' ? document.getElementById('chains') : null);
-
-      if (targetEl) {
-        const yOffset = -90;
-        const y = targetEl.getBoundingClientRect().top + window.pageYOffset + yOffset;
-        window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
-        return;
-      }
-    }
 
     // 7. Configured direct route with query parameter (e.g. /collections/all-drops?category=xyz)
     if (subHref && (subHref.startsWith('/collections/') || subHref.startsWith('/products/'))) {

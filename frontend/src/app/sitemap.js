@@ -5,7 +5,7 @@ import { API_BASE_URL } from '@/lib/constants';
  * Serves /sitemap.xml dynamically with canonical domain https://veyncore.in
  */
 export default async function sitemap() {
-  const BASE_URL = 'https://veyncore.in';
+  const BASE_URL = 'https://www.veyncore.in';
 
   // 1. Core static storefront routes
   const staticRoutes = [

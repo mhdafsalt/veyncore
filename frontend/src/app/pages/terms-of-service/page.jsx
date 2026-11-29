@@ -2,9 +2,40 @@ import React from 'react';
 import LegalPage from '@/components/LegalPage/LegalPage';
 
 export const metadata = {
-  title: 'Terms and conditions | VEYNCORE',
+  title: {
+    absolute: 'VEYNCORE – Terms of Service',
+  },
   description:
-    'Read the official Terms and conditions governing your use of the VEYNCORE website, catalog purchases, and services.',
+    'Official Terms of Service for VEYNCORE. Read the operating terms, WhatsApp ordering guidelines, delivery conditions, and legal framework governing your use of veyncore.in.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/pages/terms-of-service',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
+  openGraph: {
+    title: 'VEYNCORE – Terms of Service',
+    description:
+      'Official Terms of Service for VEYNCORE. Read the operating terms, WhatsApp ordering guidelines, delivery conditions, and legal framework governing your use of veyncore.in.',
+    url: 'https://www.veyncore.in/pages/terms-of-service',
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'VEYNCORE – Terms of Service',
+    description:
+      'Official Terms of Service for VEYNCORE. Read our operating terms, WhatsApp ordering guidelines, and legal framework.',
+  },
 };
 
 const termsSections = [

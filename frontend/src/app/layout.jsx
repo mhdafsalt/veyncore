@@ -6,7 +6,7 @@ import AuthModal from '@/components/Account/AuthModal';
 import WhatsAppCheckoutModal from '@/components/Checkout/WhatsAppCheckoutModal';
 
 export const metadata = {
-  metadataBase: new URL('https://veyncore.in'),
+  metadataBase: new URL('https://www.veyncore.in'),
   title: {
     default: 'VEYNCORE | Contemporary Luxury Denim & Utilitarian Streetwear',
     template: '%s | VEYNCORE',
@@ -33,13 +33,13 @@ export const metadata = {
     telephone: false,
   },
   alternates: {
-    canonical: 'https://veyncore.in',
+    canonical: 'https://www.veyncore.in',
   },
   openGraph: {
     title: 'VEYNCORE | Contemporary Luxury Denim & Utilitarian Streetwear',
     description:
       'Official VEYNCORE Store. Handcrafted raw selvedge denim, structured silhouettes, and luxury utility artifacts.',
-    url: 'https://veyncore.in',
+    url: 'https://www.veyncore.in',
     siteName: 'VEYNCORE',
     locale: 'en_IN',
     type: 'website',
@@ -131,12 +131,12 @@ export default function RootLayout({ children }) {
               '@graph': [
                 {
                   '@type': 'Organization',
-                  '@id': 'https://veyncore.in/#organization',
+                  '@id': 'https://www.veyncore.in/#organization',
                   name: 'VEYNCORE',
-                  url: 'https://veyncore.in',
+                  url: 'https://www.veyncore.in',
                   logo: {
                     '@type': 'ImageObject',
-                    url: 'https://veyncore.in/images/veyncoreLogo_black.svg',
+                    url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
                   },
                   sameAs: [
                     'https://www.instagram.com/veyncore.in',
@@ -152,15 +152,15 @@ export default function RootLayout({ children }) {
                 },
                 {
                   '@type': 'WebSite',
-                  '@id': 'https://veyncore.in/#website',
-                  url: 'https://veyncore.in',
+                  '@id': 'https://www.veyncore.in/#website',
+                  url: 'https://www.veyncore.in',
                   name: 'VEYNCORE',
                   publisher: {
-                    '@id': 'https://veyncore.in/#organization',
+                    '@id': 'https://www.veyncore.in/#organization',
                   },
                   potentialAction: {
                     '@type': 'SearchAction',
-                    target: 'https://veyncore.in/collections/all-drops?search={search_term_string}',
+                    target: 'https://www.veyncore.in/collections/all-drops?search={search_term_string}',
                     'query-input': 'required name=search_term_string',
                   },
                 },

@@ -6,9 +6,14 @@ import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSke
 import '@/components/ObjectsAllDrops/ObjectsAllDrops.css';
 
 export const metadata = {
-  title: 'OBJECT DROPS | VEYN-OBJECTS - Utilitarian Hardware & Streetwear Artifacts',
+  title: {
+    absolute: 'OBJECT DROPS | VEYN-OBJECTS - Utilitarian Hardware & Streetwear Artifacts',
+  },
   description:
-    'Explore all utilitarian hardware, tactical bags, heavyweight 316L chains, and distressed caps by VEYN-OBJECTS. Small-batch edition policy & engineered street resilience.'
+    'Explore all utilitarian hardware, tactical bags, heavyweight 316L chains, and distressed caps by VEYN-OBJECTS. Small-batch edition policy & engineered street resilience.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/collections/objects-drops',
+  },
 };
 
 function ObjectsDropsFallback() {

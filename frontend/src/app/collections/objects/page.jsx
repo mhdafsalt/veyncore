@@ -4,9 +4,14 @@ import Footer from '@/components/Footer/Footer';
 import ObjectsAllDrops from '@/components/ObjectsAllDrops/ObjectsAllDrops';
 
 export const metadata = {
-  title: 'ALL OBJECTS | VEYN-OBJECTS - Tactical Artifacts & Hardware',
+  title: {
+    absolute: 'ALL OBJECTS | VEYN-OBJECTS - Tactical Artifacts & Hardware',
+  },
   description:
-    'Complete catalog of utilitarian hardware, tactical bags, 316L solid steel chains, and distressed caps by VEYN-OBJECTS.'
+    'Complete catalog of utilitarian hardware, tactical bags, 316L solid steel chains, and distressed caps by VEYN-OBJECTS.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/collections/objects-drops',
+  },
 };
 
 export default function ObjectsPage() {

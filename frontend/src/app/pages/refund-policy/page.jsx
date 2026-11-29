@@ -2,9 +2,31 @@ import React from 'react';
 import LegalPage from '@/components/LegalPage/LegalPage';
 
 export const metadata = {
-  title: 'Refund policy | VEYNCORE',
+  title: {
+    absolute: 'VEYNCORE – Return & Refund Policy',
+  },
   description:
-    'Review the official Refund, Return, Replacement, and Cancellation Policy for VEYNCORE contemporary fashion pieces and objects.',
+    'Review the official Refund, Return, Replacement, and Cancellation Policy for VEYNCORE contemporary fashion pieces, denim, and objects.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/pages/refund-policy',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+    },
+  },
+  openGraph: {
+    title: 'VEYNCORE – Return & Refund Policy',
+    description:
+      'Review the official Refund, Return, Replacement, and Cancellation Policy for VEYNCORE contemporary fashion pieces, denim, and objects.',
+    url: 'https://www.veyncore.in/pages/refund-policy',
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+  },
 };
 
 const refundSections = [

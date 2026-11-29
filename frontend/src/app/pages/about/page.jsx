@@ -2,7 +2,9 @@ import React from 'react';
 import AboutPage from '@/components/AboutPage/AboutPage';
 
 export const metadata = {
-  title: 'About VEYNCORE | IDENTITY RUNS DEEP',
+  title: {
+    absolute: 'About VEYNCORE | IDENTITY RUNS DEEP',
+  },
   description:
     'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces. Built around individuality, self-expression and modern aesthetics.',
   keywords: [
@@ -23,13 +25,13 @@ export const metadata = {
     'streetwear India',
   ],
   alternates: {
-    canonical: 'https://veyncore.in/pages/about',
+    canonical: 'https://www.veyncore.in/pages/about',
   },
   openGraph: {
     title: 'About VEYNCORE | IDENTITY RUNS DEEP',
     description:
       'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces.',
-    url: 'https://veyncore.in/pages/about',
+    url: 'https://www.veyncore.in/pages/about',
     siteName: 'VEYNCORE',
     locale: 'en_IN',
     type: 'website',

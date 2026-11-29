@@ -2,9 +2,31 @@ import React from 'react';
 import LegalPage from '@/components/LegalPage/LegalPage';
 
 export const metadata = {
-  title: 'Shipping policy | VEYNCORE',
+  title: {
+    absolute: 'VEYNCORE – Shipping Policy',
+  },
   description:
-    'Learn about VEYNCORE delivery timeframes, order processing via WhatsApp, shipping charges, and order tracking.',
+    'Learn about VEYNCORE delivery timeframes (3–7 working days), order processing via WhatsApp, shipping charges, cash on delivery (COD), and order tracking.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/pages/shipping-policy',
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+    },
+  },
+  openGraph: {
+    title: 'VEYNCORE – Shipping Policy',
+    description:
+      'Learn about VEYNCORE delivery timeframes (3–7 working days), order processing via WhatsApp, shipping charges, cash on delivery (COD), and order tracking.',
+    url: 'https://www.veyncore.in/pages/shipping-policy',
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+  },
 };
 
 const shippingSections = [

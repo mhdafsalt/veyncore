@@ -6,9 +6,14 @@ import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSke
 import '@/components/AllDrops/AllDrops.css';
 
 export const metadata = {
-  title: 'LAUNCH SALE | VEYNCORE - Promotional Drops & Limited-Time Sales',
+  title: {
+    absolute: 'LAUNCH SALE | VEYNCORE - Promotional Drops & Limited-Time Sales',
+  },
   description:
-    'Explore limited-time promotional streetwear denim drops with exclusive discounts and live countdowns by VEYNCORE.'
+    'Explore limited-time promotional streetwear denim drops with exclusive discounts and live countdowns by VEYNCORE.',
+  alternates: {
+    canonical: 'https://www.veyncore.in/collections/launch-sale',
+  },
 };
 
 function LaunchSaleFallback() {

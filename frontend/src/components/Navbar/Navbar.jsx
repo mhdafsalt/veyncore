@@ -19,6 +19,14 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
   const [searchQuery, setSearchQuery] = useState('');
   const [openSubmenu, setOpenSubmenu] = useState(null);
   const [isLogoSmall, setIsLogoSmall] = useState(false);
+  const [currentSearch, setCurrentSearch] = useState('');
+
+  // Synchronize client-side search query string safely after mount (prevents hydration mismatch)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCurrentSearch(window.location.search.toLowerCase());
+    }
+  }, [pathname]);
 
   // Dynamic Subcategories for Menu Drawer
   const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
@@ -555,7 +563,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 type="button"
                 className={`navbar__drawer-accordion-header ${
                   (activeMainCategory === 'VEYN-SELECTS' &&
-                    (pathname === '/' || pathname.startsWith('/collections/all') || pathname === '/collections/launch-sale')) ||
+                    Boolean(pathname && (pathname === '/' || pathname.startsWith('/collections/all') || pathname === '/collections/launch-sale'))) ||
                   openSubmenu === 'veyn-selects'
                     ? 'navbar__drawer-accordion-header--active'
                     : ''
@@ -590,8 +598,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 {collectionItems.map((item) => {
                   const isItemActive =
                     pathname === '/collections/all-drops' &&
-                    typeof window !== 'undefined' &&
-                    window.location.search.toLowerCase().includes(item.id.toLowerCase());
+                    currentSearch.includes(item.id.toLowerCase());
                   return (
                     <li key={item.id} className="navbar__drawer-subitem">
                       <Link
@@ -666,8 +673,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 {objectItems.map((item) => {
                   const isItemActive =
                     pathname === '/collections/objects-drops' &&
-                    typeof window !== 'undefined' &&
-                    window.location.search.toLowerCase().includes(item.id.toLowerCase());
+                    currentSearch.includes(item.id.toLowerCase());
                   return (
                     <li key={item.id} className="navbar__drawer-subitem">
                       <Link
