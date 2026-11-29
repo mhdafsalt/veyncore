@@ -296,6 +296,13 @@ function ObjectsAllDropsContent() {
   const [displayCount, setDisplayCount] = useState(60);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
+  // Reset pagination count immediately whenever category param changes
+  const prevCategoryRef = useRef(categoryParam);
+  if (prevCategoryRef.current !== categoryParam) {
+    prevCategoryRef.current = categoryParam;
+    setDisplayCount(60);
+  }
+
   const dropdownRef = useRef(null);
   const sentinelRef = useRef(null);
 

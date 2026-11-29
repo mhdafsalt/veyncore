@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { API_BASE_URL } from '@/lib/constants';
 import './ObjectsCategories.css';
 
@@ -65,7 +66,7 @@ export default function ObjectsCategories() {
         {/* Categories Grid */}
         <div className="objects-categories__grid">
           {categories.map((cat) => (
-            <a
+            <Link
               key={cat.id}
               href={cat.href}
               className="objects-cat-card"
@@ -89,7 +90,7 @@ export default function ObjectsCategories() {
                 </div>
                 {cat.desc && <p className="objects-cat-card__desc">{cat.desc}</p>}
               </div>
-            </a>
+            </Link>
           ))}
         </div>
       </div>
