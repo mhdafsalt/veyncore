@@ -1,43 +1,88 @@
 /**
  * In-memory client-side product cache and preloader for VEYNCORE.
  * Allows immediate, zero-lag rendering of Product Details Pages
- * by reusing product metadata already fetched by catalog/feed cards.
+ * with strict TTL expiration, duplicate-request prevention, and
+ * cache invalidation on admin updates.
  */
 
 const memoryCache = new Map();
+const preloadedImages = new Set();
+const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL to ensure freshness
+const MAX_CACHE_ENTRIES = 100;
 
 /**
- * Store a product object in memory keyed by handle and ID
+ * Store a product object in memory with timestamp
  */
 export function setCachedProduct(handleOrId, product) {
   if (!handleOrId || !product) return;
+  
+  // Prune cache if it exceeds max size
+  if (memoryCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    memoryCache.delete(oldestKey);
+  }
+
   const key = String(handleOrId).trim().toLowerCase();
-  memoryCache.set(key, product);
+  const entry = { product, timestamp: Date.now() };
+
+  memoryCache.set(key, entry);
   if (product.handle) {
-    memoryCache.set(String(product.handle).trim().toLowerCase(), product);
+    memoryCache.set(String(product.handle).trim().toLowerCase(), entry);
   }
   if (product._id) {
-    memoryCache.set(String(product._id).trim().toLowerCase(), product);
+    memoryCache.set(String(product._id).trim().toLowerCase(), entry);
   }
   if (product.id) {
-    memoryCache.set(String(product.id).trim().toLowerCase(), product);
+    memoryCache.set(String(product.id).trim().toLowerCase(), entry);
   }
 }
 
 /**
- * Retrieve a cached product object by handle or ID
+ * Retrieve a cached product object if not expired
  */
 export function getCachedProduct(handleOrId) {
   if (!handleOrId) return null;
   const key = String(handleOrId).trim().toLowerCase();
-  return memoryCache.get(key) || null;
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+
+  // Check TTL freshness
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    memoryCache.delete(key);
+    return null;
+  }
+
+  return entry.product;
+}
+
+/**
+ * Invalidate a specific product or clear entire cache
+ */
+export function invalidateCachedProduct(handleOrId = null) {
+  if (!handleOrId) {
+    memoryCache.clear();
+    preloadedImages.clear();
+    return;
+  }
+  const key = String(handleOrId).trim().toLowerCase();
+  memoryCache.delete(key);
 }
 
 /**
  * Prefetch high-res image into browser cache on intent (hover / touch)
+ * Deduplicates requests to prevent redundant network usage on mobile
  */
 export function preloadProductImage(imageUrl) {
   if (typeof window === 'undefined' || !imageUrl) return;
+  if (preloadedImages.has(imageUrl)) return;
+
+  // Cap image preload cache size to prevent memory leaks
+  if (preloadedImages.size > 80) {
+    preloadedImages.clear();
+  }
+
+  preloadedImages.add(imageUrl);
+
   try {
     const img = new Image();
     img.src = imageUrl;

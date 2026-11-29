@@ -225,12 +225,12 @@ export const getProductByHandleOrId = async (req, res) => {
       }).lean();
     }
 
-    // 2. Try finding by MongoDB ObjectId if valid
+    // 2. Try finding by MongoDB ObjectId if valid (strictly ensuring not deleted)
     if (!product) {
       if (mongoose.Types.ObjectId.isValid(rawParam)) {
-        product = await Product.findById(rawParam).lean();
+        product = await Product.findOne({ _id: rawParam, isDeleted: { $ne: true } }).lean();
       } else if (mongoose.Types.ObjectId.isValid(decodedParam)) {
-        product = await Product.findById(decodedParam).lean();
+        product = await Product.findOne({ _id: decodedParam, isDeleted: { $ne: true } }).lean();
       }
     }
 
@@ -312,8 +312,8 @@ export const getProductByHandleOrId = async (req, res) => {
       prodObj.activeLaunchSale = null;
     }
 
-    // High performance edge caching with stale-while-revalidate
-    res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=120');
+    // High performance edge caching: 0s client cache for instant admin freshness + 10s edge CDN cache
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
     return res.status(200).json({
       success: true,
       data: prodObj,

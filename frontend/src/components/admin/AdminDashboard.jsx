@@ -23,6 +23,8 @@ import AdminLaunchSale from './AdminLaunchSale/AdminLaunchSale';
 import ItemModal from './AdminCommon/ItemModal';
 import DeleteConfirmModal from './AdminCommon/DeleteConfirmModal';
 import AdminToast from './AdminCommon/AdminToast';
+import { invalidateCachedProduct } from '@/lib/productCache';
+import { invalidateProductsCache } from '@/lib/productsApi';
 
 import './AdminDashboard.css';
 
@@ -454,6 +456,8 @@ export default function AdminDashboard() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast(
           isEdit ? 'Product updated successfully.' : 'Product created and listed live!',
           'success'
@@ -483,6 +487,8 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast(
           `Product marked as ${nextInStock ? `IN STOCK (${nextStock})` : 'SOLD OUT'}.`,
           'success'
@@ -516,6 +522,8 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast('Launch sale product added successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -538,6 +546,8 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast('Launch sale updated successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -558,6 +568,8 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast(data.message || 'Launch sale status updated.', 'success');
         fetchLaunchSales();
       } else {
@@ -577,6 +589,8 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
         showToast('Launch sale entry removed. Product preserved in catalog.', 'success');
         fetchLaunchSales();
       } else {
@@ -810,6 +824,8 @@ export default function AdminDashboard() {
         });
         const data = await res.json();
         if (res.ok && data.success) {
+          invalidateCachedProduct();
+          invalidateProductsCache();
           showToast('Product deleted from inventory.', 'success');
           fetchProducts();
           fetchOverview();

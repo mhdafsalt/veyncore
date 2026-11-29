@@ -158,9 +158,9 @@ export const getLaunchSaleByProductId = async (req, res) => {
     } catch (e) {}
 
     if (mongoose.Types.ObjectId.isValid(rawParam)) {
-      product = await Product.findById(rawParam).lean();
+      product = await Product.findOne({ _id: rawParam, isDeleted: { $ne: true } }).lean();
     } else if (mongoose.Types.ObjectId.isValid(decodedParam)) {
-      product = await Product.findById(decodedParam).lean();
+      product = await Product.findOne({ _id: decodedParam, isDeleted: { $ne: true } }).lean();
     }
 
     if (!product) {
@@ -171,6 +171,7 @@ export const getLaunchSaleByProductId = async (req, res) => {
           { handle: new RegExp(`^${String(rawParam).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
           { handle: new RegExp(`^${String(decodedParam).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
         ],
+        isDeleted: { $ne: true },
       }).lean();
     }
 
@@ -190,7 +191,7 @@ export const getLaunchSaleByProductId = async (req, res) => {
     }).lean();
 
     if (!activeSale) {
-      res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=120');
+      res.set('Cache-Control', 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
       return res.status(200).json({
         success: true,
         hasActiveSale: false,
@@ -201,7 +202,7 @@ export const getLaunchSaleByProductId = async (req, res) => {
     const originalPrice = Number(product.price) || 0;
     const discountedPrice = calculateDiscountedPrice(originalPrice, activeSale.discountPercentage);
 
-    res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=120');
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
     return res.status(200).json({
       success: true,
       hasActiveSale: true,

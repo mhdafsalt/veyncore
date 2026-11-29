@@ -23,7 +23,7 @@ const resolveProduct = cache(async (handle) => {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(rawHandle)}`, {
-        next: { revalidate: 30 },
+        next: { revalidate: 15 },
       });
 
       if (res.status === 404) {
@@ -62,7 +62,7 @@ const resolveActiveLaunchSale = cache(async (handleOrId) => {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(handleOrId)}`, {
-        next: { revalidate: 30 },
+        next: { revalidate: 15 },
       });
       if (res.ok) {
         const json = await res.json();
