@@ -61,6 +61,9 @@ export const metadata = {
       'https://res.cloudinary.com/sod0mks1/image/upload/f_auto,q_auto,w_1200,c_limit/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg',
     ],
   },
+  verification: {
+    google: 'BhaLA6agNWrriT4Re4FIkZY6jezpgh7nvSBFeedo7-8',
+  },
   icons: {
     icon: [
       { url: '/icons/favicon.svg', type: 'image/svg+xml' },
