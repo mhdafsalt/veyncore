@@ -280,18 +280,9 @@ function ObjectsAllDropsContent() {
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Read initial category filter from URL search params (e.g. ?category=bags)
+  // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
-  const currentCategory = (categoryParam && categoryParam !== 'all') ? categoryParam : 'all';
-  const [activeCategoryTab, setActiveCategoryTab] = useState(currentCategory);
-  const [prevCategoryParam, setPrevCategoryParam] = useState(categoryParam);
-
-  // Synchronize category state immediately during render (prevents previous category products from flashing)
-  if (categoryParam !== prevCategoryParam) {
-    setPrevCategoryParam(categoryParam);
-    setActiveCategoryTab(currentCategory);
-    setDisplayCount(60);
-  }
+  const activeCategoryTab = (categoryParam && categoryParam !== 'all') ? categoryParam : 'all';
 
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [selectedAvailability, setSelectedAvailability] = useState([]);
@@ -440,7 +431,6 @@ function ObjectsAllDropsContent() {
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
 
     if (targetCat !== (activeCategoryTab || 'all')) {
-      setActiveCategoryTab(targetCat);
       setDisplayCount(60);
 
       if (targetCat === 'all') {
@@ -468,9 +458,8 @@ function ObjectsAllDropsContent() {
     setMinPrice('');
     setMaxPrice('');
     setSortBy('featured');
-    setActiveCategoryTab('all');
     setDisplayCount(60);
-    router.push('/collections/objects-drops', { scroll: false });
+    router.replace('/collections/objects-drops', { scroll: false });
   };
 
   const hasActiveFilters =

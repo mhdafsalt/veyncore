@@ -314,19 +314,10 @@ function AllDropsContent() {
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Category filter state synced with URL ?category=...
+  // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
-  const [selectedCategory, setSelectedCategory] = useState(categoryParam || 'all');
-  const [prevCategoryParam, setPrevCategoryParam] = useState(categoryParam);
+  const selectedCategory = categoryParam;
 
-  // Synchronize category state immediately during render (prevents previous category products from flashing)
-  if (categoryParam !== prevCategoryParam) {
-    setPrevCategoryParam(categoryParam);
-    setSelectedCategory(categoryParam || 'all');
-    setDisplayCount(60);
-  }
-
-  // Handle redirect if launch-sale
   useEffect(() => {
     if (categoryParam === 'launch-sale' || categoryParam === 'launch') {
       router.replace('/collections/launch-sale');
@@ -512,14 +503,12 @@ function AllDropsContent() {
       });
   }, [productsList, dynamicSubcategories, selectedCategory]);
 
-  // Handle category change and reflect in URL query params
+  // Handle category change and reflect in URL query params immediately without artificial delay
   const handleCategoryChange = (catId) => {
     const cleanId = (catId || '').toLowerCase().trim();
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
     if (targetCat !== (selectedCategory || 'all')) {
-      setSelectedCategory(targetCat);
       setDisplayCount(60);
-
       if (targetCat === 'all') {
         router.replace('/collections/all-drops', { scroll: false });
       } else {
@@ -568,13 +557,12 @@ function AllDropsContent() {
 
   // Reset Filters
   const handleResetFilters = () => {
-    setSelectedCategory('all');
-    setDisplayCount(60);
     setSelectedAvailability([]);
     setMinPrice('');
     setMaxPrice('');
     setSortBy('date-desc');
-    router.push('/collections/all-drops', { scroll: false });
+    setDisplayCount(60);
+    router.replace('/collections/all-drops', { scroll: false });
   };
 
   const hasActiveFilters =
