@@ -561,11 +561,31 @@ const termsSections = [
 
 export default function TermsOfServicePage() {
   return (
-    <LegalPage
-      title="Terms and conditions"
-      subtitle="Operating terms, ordering guidelines, and legal framework governing your interactions with VEYNCORE."
-      lastUpdated="November 2026"
-      sections={termsSections}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'WebPage',
+            name: 'VEYNCORE – Terms of Service',
+            url: 'https://www.veyncore.in/pages/terms-of-service',
+            description:
+              'Official Terms of Service for VEYNCORE. Read the operating terms, WhatsApp ordering guidelines, delivery conditions, and legal framework governing your use of veyncore.in.',
+            isPartOf: {
+              '@type': 'WebSite',
+              name: 'VEYNCORE',
+              url: 'https://www.veyncore.in',
+            },
+          }),
+        }}
+      />
+      <LegalPage
+        title="Terms and conditions"
+        subtitle="Operating terms, ordering guidelines, and legal framework governing your interactions with VEYNCORE."
+        lastUpdated="November 2026"
+        sections={termsSections}
+      />
+    </>
   );
 }

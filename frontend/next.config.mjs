@@ -80,6 +80,11 @@ const nextConfig = {
         permanent: true,
       },
       {
+        source: '/pages/terms-and-conditions',
+        destination: '/pages/terms-of-service',
+        permanent: true,
+      },
+      {
         source: '/terms-of-service',
         destination: '/pages/terms-of-service',
         permanent: true,
