@@ -316,37 +316,22 @@ function AllDropsContent() {
 
   // Category filter state synced with URL ?category=...
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
-  const [selectedCategory, setSelectedCategory] = useState(categoryParam);
+  const [selectedCategory, setSelectedCategory] = useState(categoryParam || 'all');
+  const [prevCategoryParam, setPrevCategoryParam] = useState(categoryParam);
 
-  // Category-specific loading & transition state management
-  const [isCategoryTransitioning, setIsCategoryTransitioning] = useState(false);
-  const prevCategoryRef = useRef(categoryParam || 'all');
-  const categoryTransitionTokenRef = useRef(0);
+  // Synchronize category state immediately during render (prevents previous category products from flashing)
+  if (categoryParam !== prevCategoryParam) {
+    setPrevCategoryParam(categoryParam);
+    setSelectedCategory(categoryParam || 'all');
+    setDisplayCount(60);
+  }
 
+  // Handle redirect if launch-sale
   useEffect(() => {
-    const cat = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
-    if (cat === 'launch-sale' || cat === 'launch') {
+    if (categoryParam === 'launch-sale' || categoryParam === 'launch') {
       router.replace('/collections/launch-sale');
-      return;
     }
-    const currentCat = cat || 'all';
-    if (prevCategoryRef.current !== currentCat) {
-      prevCategoryRef.current = currentCat;
-      const transitionToken = ++categoryTransitionTokenRef.current;
-      setIsCategoryTransitioning(true);
-
-      const timer = setTimeout(() => {
-        if (transitionToken === categoryTransitionTokenRef.current) {
-          setIsCategoryTransitioning(false);
-        }
-      }, 260);
-
-      setSelectedCategory(cat);
-      return () => clearTimeout(timer);
-    } else {
-      setSelectedCategory(cat);
-    }
-  }, [searchParams, router]);
+  }, [categoryParam, router]);
 
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [selectedAvailability, setSelectedAvailability] = useState([]);
@@ -532,23 +517,14 @@ function AllDropsContent() {
     const cleanId = (catId || '').toLowerCase().trim();
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
     if (targetCat !== (selectedCategory || 'all')) {
-      const transitionToken = ++categoryTransitionTokenRef.current;
-      setIsCategoryTransitioning(true);
-      prevCategoryRef.current = targetCat;
+      setSelectedCategory(targetCat);
+      setDisplayCount(60);
 
       if (targetCat === 'all') {
-        setSelectedCategory('all');
         router.replace('/collections/all-drops', { scroll: false });
       } else {
-        setSelectedCategory(cleanId);
         router.replace(`/collections/all-drops?category=${encodeURIComponent(cleanId)}`, { scroll: false });
       }
-
-      setTimeout(() => {
-        if (transitionToken === categoryTransitionTokenRef.current) {
-          setIsCategoryTransitioning(false);
-        }
-      }, 260);
     }
   };
 
@@ -592,20 +568,13 @@ function AllDropsContent() {
 
   // Reset Filters
   const handleResetFilters = () => {
-    const transitionToken = ++categoryTransitionTokenRef.current;
-    setIsCategoryTransitioning(true);
-    prevCategoryRef.current = 'all';
     setSelectedCategory('all');
+    setDisplayCount(60);
     setSelectedAvailability([]);
     setMinPrice('');
     setMaxPrice('');
     setSortBy('date-desc');
     router.push('/collections/all-drops', { scroll: false });
-    setTimeout(() => {
-      if (transitionToken === categoryTransitionTokenRef.current) {
-        setIsCategoryTransitioning(false);
-      }
-    }, 260);
   };
 
   const hasActiveFilters =
@@ -1170,7 +1139,7 @@ function AllDropsContent() {
         </div>
 
         {/* Product Grid */}
-        {(isLoading || isCategoryTransitioning) ? (
+        {(isLoading && productsList.length === 0) ? (
           <ProductGridSkeleton
             count={12}
             desktopColumns={desktopColumns}

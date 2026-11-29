@@ -95,6 +95,9 @@ function ObjectCardItem({ product }) {
               className="obj-all-card__image"
               loading="lazy"
               decoding="async"
+              onError={(e) => {
+                e.currentTarget.src = '/images/hero/hero-card-3.jpg';
+              }}
             />
           </div>
         </Link>
@@ -278,16 +281,17 @@ function ObjectsAllDropsContent() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Read initial category filter from URL search params (e.g. ?category=bags)
-  const initialCategoryParam = searchParams.get('category')?.toLowerCase().trim() || 'all';
+  const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
+  const currentCategory = (categoryParam && categoryParam !== 'all') ? categoryParam : 'all';
+  const [activeCategoryTab, setActiveCategoryTab] = useState(currentCategory);
+  const [prevCategoryParam, setPrevCategoryParam] = useState(categoryParam);
 
-  const [activeCategoryTab, setActiveCategoryTab] = useState(
-    initialCategoryParam && initialCategoryParam !== 'all' ? initialCategoryParam : 'all'
-  );
-
-  // Category-specific loading & transition state management
-  const [isCategoryTransitioning, setIsCategoryTransitioning] = useState(false);
-  const prevCategoryRef = useRef(initialCategoryParam || 'all');
-  const categoryTransitionTokenRef = useRef(0);
+  // Synchronize category state immediately during render (prevents previous category products from flashing)
+  if (categoryParam !== prevCategoryParam) {
+    setPrevCategoryParam(categoryParam);
+    setActiveCategoryTab(currentCategory);
+    setDisplayCount(60);
+  }
 
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [selectedAvailability, setSelectedAvailability] = useState([]);
@@ -407,28 +411,6 @@ function ObjectsAllDropsContent() {
     };
   }, [reloadKey, objectsApiUrl]);
 
-  // Sync category state when URL param changes
-  useEffect(() => {
-    const cat = searchParams.get('category')?.toLowerCase().trim();
-    const currentCat = (cat && cat !== 'all') ? cat : 'all';
-
-    if (prevCategoryRef.current !== currentCat) {
-      prevCategoryRef.current = currentCat;
-      const transitionToken = ++categoryTransitionTokenRef.current;
-      setIsCategoryTransitioning(true);
-
-      const timer = setTimeout(() => {
-        if (transitionToken === categoryTransitionTokenRef.current) {
-          setIsCategoryTransitioning(false);
-        }
-      }, 260);
-
-      setActiveCategoryTab(currentCat);
-      return () => clearTimeout(timer);
-    } else {
-      setActiveCategoryTab(currentCat);
-    }
-  }, [searchParams]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -458,9 +440,6 @@ function ObjectsAllDropsContent() {
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
 
     if (targetCat !== (activeCategoryTab || 'all')) {
-      const transitionToken = ++categoryTransitionTokenRef.current;
-      setIsCategoryTransitioning(true);
-      prevCategoryRef.current = targetCat;
       setActiveCategoryTab(targetCat);
       setDisplayCount(60);
 
@@ -469,12 +448,6 @@ function ObjectsAllDropsContent() {
       } else {
         router.replace(`/collections/objects-drops?category=${cleanId}`, { scroll: false });
       }
-
-      setTimeout(() => {
-        if (transitionToken === categoryTransitionTokenRef.current) {
-          setIsCategoryTransitioning(false);
-        }
-      }, 260);
     }
   };
 
@@ -491,9 +464,6 @@ function ObjectsAllDropsContent() {
   };
 
   const handleResetFilters = () => {
-    const transitionToken = ++categoryTransitionTokenRef.current;
-    setIsCategoryTransitioning(true);
-    prevCategoryRef.current = 'all';
     setSelectedAvailability([]);
     setMinPrice('');
     setMaxPrice('');
@@ -501,11 +471,6 @@ function ObjectsAllDropsContent() {
     setActiveCategoryTab('all');
     setDisplayCount(60);
     router.push('/collections/objects-drops', { scroll: false });
-    setTimeout(() => {
-      if (transitionToken === categoryTransitionTokenRef.current) {
-        setIsCategoryTransitioning(false);
-      }
-    }, 260);
   };
 
   const hasActiveFilters =
@@ -1113,7 +1078,7 @@ function ObjectsAllDropsContent() {
         </div>
 
         {/* Product Grid */}
-        {(isLoading || isCategoryTransitioning) ? (
+        {(isLoading && productsList.length === 0) ? (
           <ProductGridSkeleton
             count={12}
             desktopColumns={desktopColumns}
