@@ -128,11 +128,10 @@ function DropsProductCard({ product }) {
         {/* Badges */}
         {product.badge && (
           <span
-            className={`all-drops-card__badge ${
-              product.badge === 'SALE'
-                ? 'all-drops-card__badge--sale'
-                : 'all-drops-card__badge--new'
-            }`}
+            className={`all-drops-card__badge ${product.badge === 'SALE'
+              ? 'all-drops-card__badge--sale'
+              : 'all-drops-card__badge--new'
+              }`}
           >
             {product.badge === 'SALE' && (
               <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
@@ -150,9 +149,8 @@ function DropsProductCard({ product }) {
               <button
                 key={idx}
                 type="button"
-                className={`all-drops-card__dot ${
-                  idx === displayImageIndex ? 'all-drops-card__dot--active' : ''
-                }`}
+                className={`all-drops-card__dot ${idx === displayImageIndex ? 'all-drops-card__dot--active' : ''
+                  }`}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -199,9 +197,8 @@ function DropsProductCard({ product }) {
           ) : (
             <button
               type="button"
-              className={`all-drops-card__choose-btn ${
-                addedStatus ? 'all-drops-card__choose-btn--added' : ''
-              }`}
+              className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''
+                }`}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -674,10 +671,10 @@ function AllDropsContent() {
   const activeCategoryLabel =
     selectedCategory && selectedCategory !== 'all'
       ? dynamicCategories.find((c) => c.id === selectedCategory)?.label ||
-        selectedCategory.toUpperCase()
+      selectedCategory.toUpperCase()
       : isNewDrops
-      ? 'NEW DROPS'
-      : null;
+        ? 'NEW DROPS'
+        : null;
 
   // Automated Infinite Scroll / Lazy Loading via IntersectionObserver
   useEffect(() => {
@@ -739,11 +736,10 @@ function AllDropsContent() {
             <div className="all-drops__filter-dropdown">
               <button
                 type="button"
-                className={`all-drops__filter-trigger ${
-                  selectedCategory && selectedCategory !== 'all'
-                    ? 'all-drops__filter-trigger--active'
-                    : ''
-                }`}
+                className={`all-drops__filter-trigger ${selectedCategory && selectedCategory !== 'all'
+                  ? 'all-drops__filter-trigger--active'
+                  : ''
+                  }`}
                 onClick={() => toggleDropdown('category')}
                 aria-expanded={activeDropdown === 'category'}
               >
@@ -754,9 +750,8 @@ function AllDropsContent() {
                   </span>
                 )}
                 <svg
-                  className={`all-drops__chevron ${
-                    activeDropdown === 'category' ? 'all-drops__chevron--open' : ''
-                  }`}
+                  className={`all-drops__chevron ${activeDropdown === 'category' ? 'all-drops__chevron--open' : ''
+                    }`}
                   width="10"
                   height="6"
                   viewBox="0 0 10 6"
@@ -818,9 +813,8 @@ function AllDropsContent() {
             <div className="all-drops__filter-dropdown">
               <button
                 type="button"
-                className={`all-drops__filter-trigger ${
-                  selectedAvailability.length > 0 ? 'all-drops__filter-trigger--active' : ''
-                }`}
+                className={`all-drops__filter-trigger ${selectedAvailability.length > 0 ? 'all-drops__filter-trigger--active' : ''
+                  }`}
                 onClick={() => toggleDropdown('availability')}
                 aria-expanded={activeDropdown === 'availability'}
               >
@@ -829,9 +823,8 @@ function AllDropsContent() {
                   <span className="all-drops__filter-count">({selectedAvailability.length})</span>
                 )}
                 <svg
-                  className={`all-drops__chevron ${
-                    activeDropdown === 'availability' ? 'all-drops__chevron--open' : ''
-                  }`}
+                  className={`all-drops__chevron ${activeDropdown === 'availability' ? 'all-drops__chevron--open' : ''
+                    }`}
                   width="10"
                   height="6"
                   viewBox="0 0 10 6"
@@ -888,9 +881,8 @@ function AllDropsContent() {
             <div className="all-drops__filter-dropdown">
               <button
                 type="button"
-                className={`all-drops__filter-trigger ${
-                  minPrice !== '' || maxPrice !== '' ? 'all-drops__filter-trigger--active' : ''
-                }`}
+                className={`all-drops__filter-trigger ${minPrice !== '' || maxPrice !== '' ? 'all-drops__filter-trigger--active' : ''
+                  }`}
                 onClick={() => toggleDropdown('price')}
                 aria-expanded={activeDropdown === 'price'}
               >
@@ -899,9 +891,8 @@ function AllDropsContent() {
                   <span className="all-drops__filter-count">(1)</span>
                 )}
                 <svg
-                  className={`all-drops__chevron ${
-                    activeDropdown === 'price' ? 'all-drops__chevron--open' : ''
-                  }`}
+                  className={`all-drops__chevron ${activeDropdown === 'price' ? 'all-drops__chevron--open' : ''
+                    }`}
                   width="10"
                   height="6"
                   viewBox="0 0 10 6"
@@ -1021,9 +1012,8 @@ function AllDropsContent() {
               >
                 <span>{currentSortLabel}</span>
                 <svg
-                  className={`all-drops__chevron ${
-                    activeDropdown === 'sort' ? 'all-drops__chevron--open' : ''
-                  }`}
+                  className={`all-drops__chevron ${activeDropdown === 'sort' ? 'all-drops__chevron--open' : ''
+                    }`}
                   width="10"
                   height="6"
                   viewBox="0 0 10 6"
@@ -1040,9 +1030,8 @@ function AllDropsContent() {
                       <button
                         key={opt.value}
                         type="button"
-                        className={`all-drops__sort-option ${
-                          sortBy === opt.value ? 'all-drops__sort-option--active' : ''
-                        }`}
+                        className={`all-drops__sort-option ${sortBy === opt.value ? 'all-drops__sort-option--active' : ''
+                          }`}
                         onClick={() => {
                           setSortBy(opt.value);
                           setActiveDropdown(null);
@@ -1061,9 +1050,8 @@ function AllDropsContent() {
             <div className="all-drops__grid-switch all-drops__grid-switch--desktop">
               <button
                 type="button"
-                className={`all-drops__grid-btn ${
-                  desktopColumns === '2' ? 'all-drops__grid-btn--active' : ''
-                }`}
+                className={`all-drops__grid-btn ${desktopColumns === '2' ? 'all-drops__grid-btn--active' : ''
+                  }`}
                 onClick={() => setDesktopColumns('2')}
                 aria-label="2 Columns View"
                 title="2 Columns"
@@ -1076,9 +1064,8 @@ function AllDropsContent() {
 
               <button
                 type="button"
-                className={`all-drops__grid-btn ${
-                  desktopColumns === '4' ? 'all-drops__grid-btn--active' : ''
-                }`}
+                className={`all-drops__grid-btn ${desktopColumns === '4' ? 'all-drops__grid-btn--active' : ''
+                  }`}
                 onClick={() => setDesktopColumns('4')}
                 aria-label="4 Columns View"
                 title="4 Columns"
@@ -1096,9 +1083,8 @@ function AllDropsContent() {
             <div className="all-drops__grid-switch all-drops__grid-switch--mobile">
               <button
                 type="button"
-                className={`all-drops__grid-btn ${
-                  mobileColumns === '1' ? 'all-drops__grid-btn--active' : ''
-                }`}
+                className={`all-drops__grid-btn ${mobileColumns === '1' ? 'all-drops__grid-btn--active' : ''
+                  }`}
                 onClick={() => setMobileColumns('1')}
                 aria-label="1 Card View"
                 title="1 Card"
@@ -1110,9 +1096,8 @@ function AllDropsContent() {
 
               <button
                 type="button"
-                className={`all-drops__grid-btn ${
-                  mobileColumns === '2' ? 'all-drops__grid-btn--active' : ''
-                }`}
+                className={`all-drops__grid-btn ${mobileColumns === '2' ? 'all-drops__grid-btn--active' : ''
+                  }`}
                 onClick={() => setMobileColumns('2')}
                 aria-label="2 Cards View"
                 title="2 Cards"
@@ -1127,7 +1112,7 @@ function AllDropsContent() {
         </div>
 
         {/* Product Grid */}
-        {(isLoading && productsList.length === 0) ? (
+        {isLoading ? (
           <ProductGridSkeleton
             count={12}
             desktopColumns={desktopColumns}
