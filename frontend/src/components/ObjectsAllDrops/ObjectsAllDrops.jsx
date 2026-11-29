@@ -335,40 +335,6 @@ function ObjectsAllDropsContent() {
     };
   }, []);
 
-  // Automated Infinite Scroll / Lazy Loading via IntersectionObserver matching AllDrops
-  useEffect(() => {
-    if (displayCount >= filteredProducts.length) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const firstEntry = entries[0];
-        if (firstEntry && firstEntry.isIntersecting && !isLoadingMore) {
-          setIsLoadingMore(true);
-          setTimeout(() => {
-            setDisplayCount((prev) => Math.min(prev + 12, filteredProducts.length));
-            setIsLoadingMore(false);
-          }, 250);
-        }
-      },
-      {
-        root: null,
-        rootMargin: '250px',
-        threshold: 0.05,
-      }
-    );
-
-    const currentSentinel = sentinelRef.current;
-    if (currentSentinel) {
-      observer.observe(currentSentinel);
-    }
-
-    return () => {
-      if (currentSentinel) {
-        observer.unobserve(currentSentinel);
-      }
-    };
-  }, [displayCount, filteredProducts.length, isLoadingMore]);
-
   // Fetch dynamic products from backend API with timeout, retry, and deduplication
   useEffect(() => {
     let isMounted = true;
@@ -631,6 +597,40 @@ function ObjectsAllDropsContent() {
 
     return result;
   }, [productsList, activeCategoryTab, selectedAvailability, minPrice, maxPrice, sortBy]);
+
+  // Automated Infinite Scroll / Lazy Loading via IntersectionObserver matching AllDrops
+  useEffect(() => {
+    if (displayCount >= filteredProducts.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const firstEntry = entries[0];
+        if (firstEntry && firstEntry.isIntersecting && !isLoadingMore) {
+          setIsLoadingMore(true);
+          setTimeout(() => {
+            setDisplayCount((prev) => Math.min(prev + 12, filteredProducts.length));
+            setIsLoadingMore(false);
+          }, 250);
+        }
+      },
+      {
+        root: null,
+        rootMargin: '250px',
+        threshold: 0.05,
+      }
+    );
+
+    const currentSentinel = sentinelRef.current;
+    if (currentSentinel) {
+      observer.observe(currentSentinel);
+    }
+
+    return () => {
+      if (currentSentinel) {
+        observer.unobserve(currentSentinel);
+      }
+    };
+  }, [displayCount, filteredProducts.length, isLoadingMore]);
 
   const currentSortLabel =
     SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || 'Featured';
