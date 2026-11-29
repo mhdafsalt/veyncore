@@ -6,6 +6,7 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './NewArrivals.css';
 
 /**
@@ -64,8 +65,17 @@ function ProductCard({ product, priority = false }) {
       <div className="product-card__gallery">
         <Link
           href={`/products/${product.handle}`}
+          prefetch={true}
           className="product-card__link"
           aria-label={product.title}
+          onMouseEnter={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
         >
           <div className="product-card__image-container">
             <img
@@ -189,7 +199,19 @@ function ProductCard({ product, priority = false }) {
 
       {/* Product Details (Title & Price) */}
       <div className="product-card__details">
-        <Link href={`/products/${product.handle}`} className="product-card__title-link">
+        <Link
+          href={`/products/${product.handle}`}
+          prefetch={true}
+          className="product-card__title-link"
+          onMouseEnter={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+        >
           <h3 className="product-card__title">{product.title}</h3>
         </Link>
         <div className="product-card__pricing">

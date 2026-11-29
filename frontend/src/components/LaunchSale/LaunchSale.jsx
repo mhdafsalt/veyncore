@@ -6,6 +6,7 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import '@/components/AllDrops/AllDrops.css';
 import './LaunchSale.css';
 
@@ -135,8 +136,17 @@ function LaunchSaleCard({ saleItem, onExpire }) {
       <div className="all-drops-card__media">
         <Link
           href={`/products/${saleItem.handle || saleItem.productId || saleItem._id}`}
+          prefetch={true}
           className="all-drops-card__image-link"
           aria-label={saleItem.title}
+          onMouseEnter={() => {
+            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
         >
           <div className="all-drops-card__image-wrapper">
             <img
@@ -270,7 +280,16 @@ function LaunchSaleCard({ saleItem, onExpire }) {
       <div className="all-drops-card__info">
         <Link
           href={`/products/${saleItem.handle || saleItem.productId || saleItem._id}`}
+          prefetch={true}
           className="all-drops-card__title-link"
+          onMouseEnter={() => {
+            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
         >
           <h2 className="all-drops-card__title">{saleItem.title}</h2>
         </Link>

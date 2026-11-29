@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
+import LaunchSale from '../models/launchSale.model.js';
 import Product, {
   DEFAULT_PRODUCT_DETAILS,
   DEFAULT_PRODUCT_SHIPPING,
@@ -208,26 +209,43 @@ export const getProductByHandleOrId = async (req, res) => {
       // Keep rawParam if decoding fails
     }
 
-    // 1. Try finding by MongoDB ObjectId if valid
-    if (mongoose.Types.ObjectId.isValid(rawParam)) {
-      product = await Product.findById(rawParam).lean();
-    } else if (mongoose.Types.ObjectId.isValid(decodedParam)) {
-      product = await Product.findById(decodedParam).lean();
-    }
+    const cleanLower = rawParam.toLowerCase();
+    const cleanDecodedLower = decodedParam.toLowerCase();
 
-    // 2. Try finding by handle (exact, lowercase, or case-insensitive regex)
-    if (!product) {
+    // 1. Fast Primary Path: Direct index seek on unique handle (sub-millisecond)
+    product = await Product.findOne({
+      handle: cleanLower,
+      isDeleted: { $ne: true },
+    }).lean();
+
+    if (!product && cleanDecodedLower !== cleanLower) {
       product = await Product.findOne({
-        $or: [
-          { handle: rawParam.toLowerCase() },
-          { handle: decodedParam.toLowerCase() },
-          { handle: new RegExp(`^${escapeRegex(rawParam)}$`, 'i') },
-          { handle: new RegExp(`^${escapeRegex(decodedParam)}$`, 'i') },
-        ],
+        handle: cleanDecodedLower,
+        isDeleted: { $ne: true },
       }).lean();
     }
 
-    // 3. Fallback: Try slugified title or direct title match (handles spaces, hyphens, underscores)
+    // 2. Try finding by MongoDB ObjectId if valid
+    if (!product) {
+      if (mongoose.Types.ObjectId.isValid(rawParam)) {
+        product = await Product.findById(rawParam).lean();
+      } else if (mongoose.Types.ObjectId.isValid(decodedParam)) {
+        product = await Product.findById(decodedParam).lean();
+      }
+    }
+
+    // 3. Fallback: Case-insensitive regex handle match
+    if (!product) {
+      product = await Product.findOne({
+        $or: [
+          { handle: new RegExp(`^${escapeRegex(rawParam)}$`, 'i') },
+          { handle: new RegExp(`^${escapeRegex(decodedParam)}$`, 'i') },
+        ],
+        isDeleted: { $ne: true },
+      }).lean();
+    }
+
+    // 4. Fallback: Try slugified title or direct title match (handles spaces, hyphens, underscores)
     if (!product) {
       const slugifiedRaw = rawParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
       const slugifiedDecoded = decodedParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
@@ -239,6 +257,7 @@ export const getProductByHandleOrId = async (req, res) => {
           { handle: slugifiedDecoded },
           { title: new RegExp(`^${escapeRegex(titleClean)}$`, 'i') },
         ],
+        isDeleted: { $ne: true },
       }).lean();
     }
 
@@ -260,9 +279,41 @@ export const getProductByHandleOrId = async (req, res) => {
       prodObj.selectStory = DEFAULT_SELECT_STORY;
     }
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    // Check for active launch sale in the same database session to eliminate sequential roundtrips
+    try {
+      const now = new Date();
+      const activeSale = await LaunchSale.findOne({
+        productId: product._id,
+        status: { $ne: 'paused' },
+        startDateTime: { $lte: now },
+        endDateTime: { $gt: now },
+      }).lean();
+
+      if (activeSale) {
+        const originalPrice = Number(product.price) || 0;
+        const numDiscount = Number(activeSale.discountPercentage) || 0;
+        const discountedPrice = Math.round(originalPrice * (1 - numDiscount / 100));
+
+        prodObj.activeLaunchSale = {
+          _id: activeSale._id,
+          productId: product._id,
+          discountPercentage: activeSale.discountPercentage,
+          startDateTime: activeSale.startDateTime,
+          endDateTime: activeSale.endDateTime,
+          originalPrice,
+          discountedPrice,
+          remainingMs: Math.max(0, new Date(activeSale.endDateTime).getTime() - now.getTime()),
+          status: 'active',
+        };
+      } else {
+        prodObj.activeLaunchSale = null;
+      }
+    } catch (saleErr) {
+      prodObj.activeLaunchSale = null;
+    }
+
+    // High performance edge caching with stale-while-revalidate
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=120');
     return res.status(200).json({
       success: true,
       data: prodObj,

@@ -11,6 +11,7 @@ import { generateDynamicMeasurements, isTopCategory } from '@/lib/sizeChartUtils
 import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/productsData';
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './ProductDetail.css';
 
 /**
@@ -31,15 +32,19 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   const [liveSale, setLiveSale] = useState(activeLaunchSale || null);
   const [countdownString, setCountdownString] = useState('');
 
-  // Revalidate or client-fetch active sale
+  // Revalidate or client-fetch active sale only if not already provided by server
   useEffect(() => {
+    if (activeLaunchSale !== undefined && activeLaunchSale !== null) {
+      setLiveSale(activeLaunchSale);
+      return;
+    }
     let isMounted = true;
     async function checkSale() {
       if (!product?._id && !product?.handle) return;
       try {
         const idOrHandle = product._id || product.handle;
         const res = await fetch(
-          `${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(idOrHandle)}?t=${Date.now()}`
+          `${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(idOrHandle)}`
         );
         if (res.ok) {
           const json = await res.json();
@@ -55,7 +60,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
     return () => {
       isMounted = false;
     };
-  }, [product?._id, product?.handle]);
+  }, [product?._id, product?.handle, activeLaunchSale]);
 
   // Live countdown ticker
   useEffect(() => {
@@ -160,12 +165,12 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
       ? product.shipping
       : (isObject ? (OBJECTS_SHIPPING?.length ? OBJECTS_SHIPPING : DEFAULT_SHIPPING) : DEFAULT_SHIPPING);
 
-  // Get Related Products dynamically from MongoDB
+  // Get Related Products dynamically from MongoDB (deferred to prioritize above-the-fold main content)
   const [relatedProducts, setRelatedProducts] = useState([]);
 
   useEffect(() => {
     let isMounted = true;
-    async function fetchRelated() {
+    const timer = setTimeout(async () => {
       if (!product) return;
       try {
         const cat = product.category || 'VEYN-SELECTS';
@@ -184,10 +189,11 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
       } catch (e) {
         // silently ignore network errors
       }
-    }
-    fetchRelated();
+    }, 120);
+
     return () => {
       isMounted = false;
+      clearTimeout(timer);
     };
   }, [product?.handle, product?.category]);
 
@@ -438,6 +444,10 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                     alt={`${product.title} - View ${currentImageIndex + 1}`}
                     className="product-gallery__main-image"
                     loading="eager"
+                    fetchPriority="high"
+                    decoding="sync"
+                    width={800}
+                    height={1067}
                   />
                 </div>
 
@@ -878,7 +888,19 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
             <div className="product-related__grid">
               {relatedProducts.map((rel) => (
                 <article key={rel.handle} className="product-related-card">
-                  <Link href={`/products/${rel.handle}`} className="product-related-card__media">
+                  <Link
+                    href={`/products/${rel.handle}`}
+                    prefetch={true}
+                    className="product-related-card__media"
+                    onMouseEnter={() => {
+                      setCachedProduct(rel.handle, rel);
+                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                    }}
+                    onTouchStart={() => {
+                      setCachedProduct(rel.handle, rel);
+                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                    }}
+                  >
                     <img
                       src={optimizeImageUrl(rel.images[0], 700)}
                       alt={rel.title}
@@ -899,7 +921,19 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
 
                   <div className="product-related-card__content">
                     <h3 className="product-related-card__title">
-                      <Link href={`/products/${rel.handle}`} className="product-related-card__title-link">
+                      <Link
+                        href={`/products/${rel.handle}`}
+                        prefetch={true}
+                        className="product-related-card__title-link"
+                        onMouseEnter={() => {
+                          setCachedProduct(rel.handle, rel);
+                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                        }}
+                        onTouchStart={() => {
+                          setCachedProduct(rel.handle, rel);
+                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                        }}
+                      >
                         {rel.title}
                       </Link>
                     </h3>

@@ -6,6 +6,7 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './ObjectsCategoryDrops.css';
 
 /**
@@ -61,7 +62,19 @@ function ObjectProductCard({ product }) {
   return (
     <article className="obj-drop-card">
       <div className="obj-drop-card__gallery">
-        <Link href={`/products/${product.handle || product.id}`} className="obj-drop-card__link">
+        <Link
+          href={`/products/${product.handle || product.id}`}
+          prefetch={true}
+          className="obj-drop-card__link"
+          onMouseEnter={() => {
+            setCachedProduct(product.handle || product.id, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle || product.id, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+        >
           <div className="obj-drop-card__image-container">
             <img
               src={optimizeImageUrl(images[0], 500)}
@@ -170,7 +183,19 @@ function ObjectProductCard({ product }) {
 
       {/* Product Details (Title & Price) */}
       <div className="obj-drop-card__details">
-        <Link href={`/products/${product.handle || product.id}`} className="obj-drop-card__title-link">
+        <Link
+          href={`/products/${product.handle || product.id}`}
+          prefetch={true}
+          className="obj-drop-card__title-link"
+          onMouseEnter={() => {
+            setCachedProduct(product.handle || product.id, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle || product.id, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+        >
           <h3 className="obj-drop-card__title">{product.title}</h3>
         </Link>
         <div className="obj-drop-card__pricing">

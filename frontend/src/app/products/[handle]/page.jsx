@@ -17,13 +17,13 @@ const resolveProduct = cache(async (handle) => {
   if (!handle) return { product: null, isNotFound: true, status: 400 };
 
   const rawHandle = String(handle).trim();
-  const maxAttempts = 3;
-  const delays = [600, 1500, 2500];
+  const maxAttempts = 2;
+  const delays = [150, 350];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(rawHandle)}`, {
-        cache: 'no-store',
+        next: { revalidate: 30 },
       });
 
       if (res.status === 404) {
@@ -62,7 +62,7 @@ const resolveActiveLaunchSale = cache(async (handleOrId) => {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(handleOrId)}`, {
-        cache: 'no-store',
+        next: { revalidate: 30 },
       });
       if (res.ok) {
         const json = await res.json();
@@ -72,11 +72,11 @@ const resolveActiveLaunchSale = cache(async (handleOrId) => {
         return null;
       }
       if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 600));
+        await new Promise((r) => setTimeout(r, 150));
       }
     } catch (e) {
       if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 600));
+        await new Promise((r) => setTimeout(r, 150));
       }
     }
   }
@@ -133,7 +133,14 @@ export async function generateMetadata({ params }) {
 export default async function ProductDetailPage({ params }) {
   const resolvedParams = await Promise.resolve(params);
   const handle = resolvedParams?.handle;
-  const { product, isNotFound, isServerError } = await resolveProduct(handle);
+
+  // Concurrent resolution: run product lookup and sale lookup in parallel
+  const [productResult, initialSaleResult] = await Promise.all([
+    resolveProduct(handle),
+    resolveActiveLaunchSale(handle),
+  ]);
+
+  const { product, isNotFound, isServerError } = productResult;
 
   if (isNotFound) {
     notFound();
@@ -238,7 +245,8 @@ export default async function ProductDetailPage({ params }) {
     );
   }
 
-  const activeLaunchSale = await resolveActiveLaunchSale(product._id || handle);
+  // Use backend embedded sale if present, otherwise use parallel resolved sale
+  const activeLaunchSale = product?.activeLaunchSale || initialSaleResult;
 
   const initialCat =
     product?.isObject || product?.category === 'VEYN-OBJECTS'

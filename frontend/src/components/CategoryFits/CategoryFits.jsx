@@ -6,6 +6,7 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './CategoryFits.css';
 
 /**
@@ -65,8 +66,17 @@ function FitProductCard({ product }) {
       <div className="fit-card__gallery">
         <Link
           href={`/products/${product.handle}`}
+          prefetch={true}
           className="fit-card__link"
           aria-label={product.title}
+          onMouseEnter={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
         >
           <div className="fit-card__image-container">
             <img
@@ -190,7 +200,19 @@ function FitProductCard({ product }) {
 
       {/* Product Details (Title & Price) */}
       <div className="fit-card__details">
-        <Link href={`/products/${product.handle}`} className="fit-card__title-link">
+        <Link
+          href={`/products/${product.handle}`}
+          prefetch={true}
+          className="fit-card__title-link"
+          onMouseEnter={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          }}
+        >
           <h3 className="fit-card__title">{product.title}</h3>
         </Link>
         <div className="fit-card__pricing">

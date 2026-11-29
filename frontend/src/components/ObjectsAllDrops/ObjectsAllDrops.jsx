@@ -10,6 +10,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache } from '@/lib/productsApi';
+import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './ObjectsAllDrops.css';
 
@@ -73,8 +74,17 @@ function ObjectCardItem({ product }) {
       <div className="obj-all-card__media">
         <Link
           href={`/products/${product.handle}`}
+          prefetch={true}
           className="obj-all-card__image-link"
           aria-label={product.title}
+          onMouseEnter={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
+          onTouchStart={() => {
+            setCachedProduct(product.handle, product);
+            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          }}
         >
           <div className="obj-all-card__image-wrapper">
             <img
@@ -217,7 +227,19 @@ function ObjectCardItem({ product }) {
       {/* Product Meta */}
       <div className="obj-all-card__info">
         <h3 className="obj-all-card__title">
-          <Link href={`/products/${product.handle}`} className="obj-all-card__title-link">
+          <Link
+            href={`/products/${product.handle}`}
+            prefetch={true}
+            className="obj-all-card__title-link"
+            onMouseEnter={() => {
+              setCachedProduct(product.handle, product);
+              preloadProductImage(optimizeImageUrl(images[0], 1200));
+            }}
+            onTouchStart={() => {
+              setCachedProduct(product.handle, product);
+              preloadProductImage(optimizeImageUrl(images[0], 1200));
+            }}
+          >
             {product.title}
           </Link>
         </h3>
