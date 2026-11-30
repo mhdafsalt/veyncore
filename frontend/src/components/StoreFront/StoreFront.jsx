@@ -30,13 +30,34 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
     setIsLoading(false);
   }, []);
 
+  // Synchronize category state when initialCategory prop changes
+  useEffect(() => {
+    setActiveCategory(initialCategory);
+  }, [initialCategory]);
+
+  // Synchronize category state on browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      if (typeof window !== 'undefined') {
+        const path = window.location.pathname;
+        if (path === '/veyn-objects') {
+          setActiveCategory('VEYN-OBJECTS');
+        } else if (path === '/') {
+          setActiveCategory('VEYN-SELECTS');
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   // Seamless zero-refresh in-place tab switch
   const handleSelectCategory = useCallback((catId) => {
     setActiveCategory(catId);
     if (typeof window !== 'undefined') {
       const targetUrl = catId === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
       if (window.location.pathname !== targetUrl) {
-        window.history.replaceState(null, '', targetUrl);
+        window.history.pushState(null, '', targetUrl);
       }
     }
   }, []);

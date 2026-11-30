@@ -14,13 +14,11 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
   const pathname = usePathname();
   const [selectedCat, setSelectedCat] = useState(activeCategory);
 
-  // Prefetch storefront and drops routes for 0ms latency transitions
+  // Prefetch storefront routes for 0ms latency transitions
   useEffect(() => {
     if (router && typeof router.prefetch === 'function') {
       router.prefetch('/');
       router.prefetch('/veyn-objects');
-      router.prefetch('/collections/all-drops');
-      router.prefetch('/collections/objects-drops');
     }
   }, [router]);
 
@@ -40,24 +38,18 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
       onSelectCategory(cat.id);
     }
 
+    const targetUrl = cat.id === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
     const isStorefront = pathname === '/' || pathname === '/veyn-objects';
 
     if (isStorefront) {
       // Instant in-place state switch without page reload or remount
-      const newPath = cat.id === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
-      if (typeof window !== 'undefined' && window.location.pathname !== newPath) {
-        window.history.replaceState(null, '', newPath);
+      if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+        window.history.pushState(null, '', targetUrl);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      // From PDP or collection catalog, navigate to destination
-      if (cat.id === 'VEYN-OBJECTS') {
-        const target = pathname && pathname.includes('drops') ? '/collections/objects-drops' : '/veyn-objects';
-        router.push(target);
-      } else {
-        const target = pathname && pathname.includes('drops') ? '/collections/all-drops' : '/';
-        router.push(target);
-      }
+      // From PDP, collection pages, or any other page, navigate directly to category homepage
+      router.push(targetUrl);
     }
   };
 
