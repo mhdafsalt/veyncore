@@ -7,7 +7,44 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import './NewArrivals.css';
+
+// Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
+let cachedNewArrivalsProducts = null;
+
+function mapProductsToNewArrivals(dbItems) {
+  if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
+
+  // Sort newest added products first
+  const sorted = [...dbItems].sort((a, b) => {
+    const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return dateB - dateA;
+  });
+
+  // Priority condition: products marked with newArrival === true first, then other latest products
+  const markedArrivals = sorted.filter((p) => p.newArrival === true);
+  const otherLatest = sorted.filter((p) => !p.newArrival);
+  const dbList = [...markedArrivals, ...otherLatest];
+
+  // Condition: guaranteed latest added 12 products
+  const combined = dbList.slice(0, 12);
+
+  return combined.map((p) => ({
+    id: p._id || p.id,
+    title: p.title,
+    handle: p.handle,
+    salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
+    regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
+    price: p.price,
+    comparePrice: p.comparePrice,
+    images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
+    thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
+    badge: p.badge || (p.newArrival ? 'New' : ''),
+    availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+  }));
+}
 
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
@@ -236,8 +273,27 @@ function ProductCard({ product, priority = false }) {
  * Main Shop New Arrivals Section
  */
 export default function NewArrivals() {
-  const [products, setProducts] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [products, setProducts] = useState(() => {
+    if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
+      return cachedNewArrivalsProducts;
+    }
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`)
+      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`)
+      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`);
+    if (existing && Array.isArray(existing) && existing.length > 0) {
+      const mapped = mapProductsToNewArrivals(existing);
+      cachedNewArrivalsProducts = mapped;
+      return mapped;
+    }
+    return [];
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) return false;
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`)
+      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`)
+      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`);
+    return !(existing && Array.isArray(existing) && existing.length > 0);
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -245,44 +301,23 @@ export default function NewArrivals() {
 
     const fetchNewArrivals = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24&t=${Date.now()}`, {
-          cache: 'no-store',
+        const url = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`;
+        const data = await fetchProductsWithRetry(url, {
           signal: controller.signal,
-        });
-        const json = await res.json();
-        const dbItems = res.ok && json.success && Array.isArray(json.data) ? json.data : [];
-
-        // Sort newest added products first
-        const sorted = [...dbItems].sort((a, b) => {
-          const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return dateB - dateA;
+          fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=24`,
         });
 
-        // Priority condition: products marked with newArrival === true first, then other latest products
-        const markedArrivals = sorted.filter((p) => p.newArrival === true);
-        const otherLatest = sorted.filter((p) => !p.newArrival);
-        const dbList = [...markedArrivals, ...otherLatest];
-
-        // Condition: guaranteed latest added 12 products
-        const combined = dbList.slice(0, 12);
-
-        const mapped = combined.map((p) => ({
-          id: p._id || p.id,
-          title: p.title,
-          handle: p.handle,
-          salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
-          regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
-          price: p.price,
-          comparePrice: p.comparePrice,
-          images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
-          thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
-          badge: p.badge || (p.newArrival ? 'New' : ''),
-          availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
-        }));
-
-        if (isMounted) {
+        if (isMounted && Array.isArray(data) && data.length > 0) {
+          const mapped = mapProductsToNewArrivals(data);
+          cachedNewArrivalsProducts = mapped;
           setProducts(mapped);
+
+          // Preload top visible product images
+          mapped.slice(0, 4).forEach((p) => {
+            if (p.thumbnail) {
+              preloadProductImage(optimizeImageUrl(p.thumbnail, 500));
+            }
+          });
         }
       } catch (err) {
         // Silently catch network / abort errors

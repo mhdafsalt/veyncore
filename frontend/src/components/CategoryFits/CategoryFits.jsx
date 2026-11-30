@@ -7,7 +7,12 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import './CategoryFits.css';
+
+// Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
+let cachedFitsCategories = null;
+let cachedFitsCategoryData = null;
 
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
@@ -465,25 +470,36 @@ function FitSwipeRow({ products = [], fitId, fitLabel, collectionPath, viewAllIm
  * and a centered bottom "View all" button.
  */
 export default function CategoryFits() {
-  const [categories, setCategories] = useState([]);
-  const [categoryData, setCategoryData] = useState({});
-  const [isLoading, setIsLoading] = useState(true);
+  const [categories, setCategories] = useState(() => cachedFitsCategories || []);
+  const [categoryData, setCategoryData] = useState(() => cachedFitsCategoryData || {});
+  const [isLoading, setIsLoading] = useState(() => !cachedFitsCategories || cachedFitsCategories.length === 0);
 
-  // Fetch dynamic categories and products from backend immediately
+  // Fetch dynamic categories and products from backend immediately in parallel
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
 
     const loadDynamicData = async () => {
       try {
-        // 1. Fetch swipe categories (fresh from backend with no stale cache)
-        const catRes = await fetch(`${API_BASE_URL}/api/content/swipeCategories?t=${Date.now()}`, {
-          cache: 'no-store',
+        // Fetch swipe categories and products concurrently in parallel (eliminates waterfall)
+        const swipeCatsPromise = fetch(`${API_BASE_URL}/api/content/swipeCategories`, {
           signal: controller.signal,
-        });
-        const catJson = await catRes.json();
+        })
+          .then((r) => r.json())
+          .catch(() => null);
+
+        const productsPromise = fetchProductsWithRetry(
+          `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`,
+          {
+            signal: controller.signal,
+            fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=36`,
+          }
+        ).catch(() => []);
+
+        const [catJson, prodItems] = await Promise.all([swipeCatsPromise, productsPromise]);
+
         let dynamicCats = null;
-        if (catRes.ok && catJson.success && Array.isArray(catJson.data)) {
+        if (catJson && catJson.success && Array.isArray(catJson.data)) {
           const filtered = catJson.data.filter(
             (c) => c.targetSection === 'VEYN-SELECTS' && c.active !== false
           );
@@ -497,18 +513,12 @@ export default function CategoryFits() {
           }
         }
 
-        // 2. Fetch products
-        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`, {
-          signal: controller.signal,
-        });
-        const prodJson = await prodRes.json();
-
         if (isMounted) {
           let activeCats = dynamicCats || [];
 
-          if (prodRes.ok && prodJson.success && Array.isArray(prodJson.data) && prodJson.data.length > 0) {
+          if (Array.isArray(prodItems) && prodItems.length > 0) {
             // Sort products newest first by createdAt / _id so latest added 8 cards are displayed
-            const sortedProds = [...prodJson.data].sort((a, b) => {
+            const sortedProds = [...prodItems].sort((a, b) => {
               const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
               const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
               return dateB - dateA;
@@ -554,7 +564,7 @@ export default function CategoryFits() {
 
             // Exclude any categories explicitly disabled in Admin
             const disabledKeys = new Set();
-            if (catRes.ok && catJson.success && Array.isArray(catJson.data)) {
+            if (catJson && catJson.success && Array.isArray(catJson.data)) {
               catJson.data
                 .filter((c) => c.targetSection === 'VEYN-SELECTS' && c.active === false)
                 .forEach((c) => disabledKeys.add((c.key || c.id || '').toLowerCase()));
@@ -575,10 +585,19 @@ export default function CategoryFits() {
 
             activeCats = combinedCats;
             setCategoryData(grouped);
+            cachedFitsCategoryData = grouped;
+
+            // Preload thumbnail of first card in each fit row
+            Object.values(grouped).forEach((list) => {
+              if (list && list[0]?.thumbnail) {
+                preloadProductImage(optimizeImageUrl(list[0].thumbnail, 500));
+              }
+            });
           }
 
           if (activeCats && activeCats.length > 0) {
             setCategories(activeCats);
+            cachedFitsCategories = activeCats;
           }
         }
       } catch (err) {

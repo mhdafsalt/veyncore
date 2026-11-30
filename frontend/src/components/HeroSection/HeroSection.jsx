@@ -4,18 +4,74 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import Link from 'next/link';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { preloadProductImage } from '@/lib/productCache';
 import './HeroSection.css';
+
+// Module-level in-memory cache and in-flight promise for instant Frame-0 render
+let cachedSelectsHeroSlides = null;
+let heroSlidesInFlight = null;
+
+const fetchHeroSlidesData = async (controllerSignal) => {
+  if (cachedSelectsHeroSlides && cachedSelectsHeroSlides.length > 0) {
+    return cachedSelectsHeroSlides;
+  }
+  if (heroSlidesInFlight) {
+    return heroSlidesInFlight;
+  }
+
+  heroSlidesInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/content/heroSlides`, {
+        signal: controllerSignal,
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.data)) {
+        const selectsSlides = data.data
+          .filter((s) => s.targetSection === 'VEYN-SELECTS' && s.active !== false)
+          .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+        if (selectsSlides.length > 0) {
+          cachedSelectsHeroSlides = selectsSlides;
+          // Preload primary hero image immediately to optimize LCP
+          if (selectsSlides[0]?.image) {
+            preloadProductImage(optimizeImageUrl(selectsSlides[0].image, 650));
+          }
+        }
+        return selectsSlides;
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        // Silently preserve state on unexpected network error
+      }
+    } finally {
+      heroSlidesInFlight = null;
+    }
+    return cachedSelectsHeroSlides || [];
+  })();
+
+  return heroSlidesInFlight;
+};
+
+// Pre-warm hero slides request immediately on client module evaluation
+if (typeof window !== 'undefined') {
+  fetchHeroSlidesData();
+}
 
 export default function HeroSection({
   slides: propSlides = null,
   autoPlayInterval = 3500,
 }) {
-  const [slides, setSlides] = useState(() => (Array.isArray(propSlides) ? propSlides : []));
-  const [isLoading, setIsLoading] = useState(() => !Array.isArray(propSlides));
+  const [slides, setSlides] = useState(() => {
+    if (Array.isArray(propSlides) && propSlides.length > 0) return propSlides;
+    return cachedSelectsHeroSlides || [];
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    if (Array.isArray(propSlides) && propSlides.length > 0) return false;
+    return !cachedSelectsHeroSlides || cachedSelectsHeroSlides.length === 0;
+  });
 
   // Fetch dynamic hero slides from backend immediately without artificial delay
   useEffect(() => {
-    if (propSlides) {
+    if (propSlides && propSlides.length > 0) {
       setSlides(propSlides);
       setIsLoading(false);
       return;
@@ -24,31 +80,18 @@ export default function HeroSection({
     let isMounted = true;
     const controller = new AbortController();
 
-    const fetchHeroSlides = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/content/heroSlides?t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
-          const selectsSlides = data.data
-            .filter((s) => s.targetSection === 'VEYN-SELECTS' && s.active !== false)
-            .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
-          setSlides(selectsSlides);
-        }
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          // Silently preserve state on unexpected network error
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+    const loadSlides = async () => {
+      const result = await fetchHeroSlidesData(controller.signal);
+      if (isMounted && Array.isArray(result) && result.length > 0) {
+        setSlides(result);
+        setIsLoading(false);
+      } else if (isMounted) {
+        setIsLoading(false);
       }
     };
 
-    fetchHeroSlides();
+    loadSlides();
+
     return () => {
       isMounted = false;
       controller.abort();
