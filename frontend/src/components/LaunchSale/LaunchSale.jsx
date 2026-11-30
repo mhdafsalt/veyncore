@@ -360,13 +360,65 @@ export default function LaunchSale() {
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.data)) {
-            memoryLaunchSales = data.data;
-            lastFetchTime = Date.now();
-            setSaleProducts(data.data);
-            setLoadError(false);
-            setLoading(false);
-            succeeded = true;
-            break;
+            if (data.data.length > 0) {
+              memoryLaunchSales = data.data;
+              lastFetchTime = Date.now();
+              setSaleProducts(data.data);
+              setLoadError(false);
+              setLoading(false);
+              succeeded = true;
+              break;
+            } else {
+              // Fallback to active catalog products on sale if no scheduled countdown campaigns exist
+              try {
+                const prodRes = await fetch(`${API_BASE_URL}/api/products?limit=100`, { signal: abortController.signal });
+                const prodJson = await prodRes.json();
+                if (prodJson.success && Array.isArray(prodJson.data)) {
+                  const saleItems = prodJson.data
+                    .filter((p) => (p.comparePrice && p.comparePrice > p.price) || (p.badge || '').toUpperCase().includes('SALE'))
+                    .map((p) => {
+                      const orig = Number(p.comparePrice) || Number(p.price) || 0;
+                      const disc = Number(p.price) || 0;
+                      return {
+                        _id: p._id || p.id,
+                        productId: p.handle || p._id || p.id,
+                        title: p.title,
+                        handle: p.handle,
+                        category: p.category,
+                        subCategory: p.subCategory,
+                        fit: p.fit,
+                        badge: p.badge || 'SALE',
+                        images: p.images || [],
+                        thumbnail: p.thumbnail || p.images?.[0] || '',
+                        inStock: p.inStock !== false,
+                        originalPrice: orig,
+                        price: disc,
+                        salePrice: `Rs. ${disc.toLocaleString('en-IN')}.00`,
+                        regularPrice: orig > disc ? `Rs. ${orig.toLocaleString('en-IN')}.00` : '',
+                        endDateTime: new Date(Date.now() + 86400000 * 7).toISOString(),
+                      };
+                    });
+                  if (saleItems.length > 0) {
+                    memoryLaunchSales = saleItems;
+                    lastFetchTime = Date.now();
+                    setSaleProducts(saleItems);
+                    setLoadError(false);
+                    setLoading(false);
+                    succeeded = true;
+                    break;
+                  }
+                }
+              } catch (e) {
+                // Ignore fallback error
+              }
+              memoryLaunchSales = [];
+              lastFetchTime = Date.now();
+              setSaleProducts([]);
+              setLoadError(false);
+              setLoading(false);
+              succeeded = true;
+              break;
+            }
           }
         }
 

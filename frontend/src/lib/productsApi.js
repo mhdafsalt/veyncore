@@ -2,23 +2,32 @@
  * Shared Products API Client for VEYNCORE
  *
  * Implements:
- * 1. In-flight request deduplication by URL (prevents redundant cold-start requests)
- * 2. In-memory response caching for Frame-0 painting
- * 3. 12-second AbortController timeout per attempt
- * 4. Exponential backoff retry (up to 4 attempts total: 1 initial + 3 retries with 1s, 2s, 3s backoff)
- * 5. Retry on suspicious empty array responses (success: true but 0 products)
- * 6. Detailed debug console.warn logs on each failed attempt (attempt #, status, body length, reason)
- * 7. Clean abort signal propagation when caller unmounts
+ * 1. Frame-0 in-memory response caching with 60-second TTL
+ * 2. In-flight request deduplication by URL (prevents redundant cold-start requests)
+ * 3. Decoupled caller cancellation: unmounting subscribers do NOT abort the shared network request
+ * 4. 12-second AbortController timeout per attempt
+ * 5. Exponential backoff retry (up to 4 attempts total: 1 initial + 3 retries with 1s, 2s, 3s backoff)
+ * 6. Automatic failover to fallbackUrl (direct production API) on attempt 2+
+ * 7. Retry on suspicious empty array responses (success: true but 0 products)
+ * 8. Detailed debug console.warn logs on each failed attempt
  */
 
 const memoryCache = new Map();
 const inFlightRequests = new Map();
+const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
 
 /**
- * Synchronous cache lookup for initial component state
+ * Synchronous cache lookup for initial component state (Frame-0 instant paint)
  */
 export function getCachedProducts(url) {
-  return null;
+  if (!url) return null;
+  const entry = memoryCache.get(url);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
+    memoryCache.delete(url);
+    return null;
+  }
+  return entry.data;
 }
 
 /**
@@ -65,7 +74,7 @@ function wait(ms, signal) {
  * @param {boolean} [options.forceRefresh=false] - Bypass cache and in-flight deduplication
  * @param {boolean} [options.retryOnEmpty=true] - Retry if response contains an empty products array
  * @param {AbortSignal} [options.signal] - Caller abort signal (e.g. component unmount)
- * @param {string} [options.fallbackUrl] - Secondary URL if local server fails
+ * @param {string} [options.fallbackUrl] - Secondary URL if primary server fails
  * @returns {Promise<Array>} Products array
  */
 export async function fetchProducts(url, options = {}) {
@@ -83,21 +92,43 @@ export async function fetchProducts(url, options = {}) {
     throw new Error('fetchProducts: url is required');
   }
 
-  // 1. Deduplicate simultaneous in-flight requests for the exact same URL
-  if (!forceRefresh && inFlightRequests.has(url)) {
-    return inFlightRequests.get(url);
+  // 1. Frame-0 Cache lookup: return immediately if fresh data exists in memory
+  if (!forceRefresh) {
+    const cached = getCachedProducts(url);
+    if (cached && Array.isArray(cached) && cached.length > 0) {
+      return cached;
+    }
   }
 
-  // 3. Initiate request with retry loop
+  // 2. In-flight request deduplication with caller-decoupled subscription
+  if (!forceRefresh && inFlightRequests.has(url)) {
+    const inFlight = inFlightRequests.get(url);
+    if (callerSignal) {
+      return new Promise((resolve, reject) => {
+        if (callerSignal.aborted) {
+          return reject(new DOMException('Aborted', 'AbortError'));
+        }
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        callerSignal.addEventListener('abort', onAbort, { once: true });
+        inFlight
+          .then((data) => {
+            callerSignal.removeEventListener('abort', onAbort);
+            resolve(data);
+          })
+          .catch((err) => {
+            callerSignal.removeEventListener('abort', onAbort);
+            reject(err);
+          });
+      });
+    }
+    return inFlight;
+  }
+
+  // 3. Initiate request with retry loop (runs with its own internal network controllers)
   const requestPromise = (async () => {
     let lastError = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      // Check if caller already aborted before starting attempt
-      if (callerSignal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-
       const attemptController = new AbortController();
       let timeoutFired = false;
       const timeoutId = setTimeout(() => {
@@ -105,16 +136,13 @@ export async function fetchProducts(url, options = {}) {
         attemptController.abort();
       }, timeoutMs);
 
-      const handleCallerAbort = () => attemptController.abort();
-      callerSignal?.addEventListener('abort', handleCallerAbort, { once: true });
-
       let statusCode = 0;
       let bodyLength = 0;
 
       try {
-        // Use requested URL, or fallbackUrl if local endpoint failed on final attempt
+        // Use requested URL, or fallbackUrl if first attempt failed and fallbackUrl exists
         let targetUrl = url;
-        if (attempt === maxAttempts && fallbackUrl && url.includes('localhost')) {
+        if (attempt >= 2 && fallbackUrl && targetUrl !== fallbackUrl) {
           targetUrl = fallbackUrl;
         }
 
@@ -126,7 +154,6 @@ export async function fetchProducts(url, options = {}) {
         });
 
         clearTimeout(timeoutId);
-        callerSignal?.removeEventListener('abort', handleCallerAbort);
 
         statusCode = res.status;
 
@@ -162,21 +189,15 @@ export async function fetchProducts(url, options = {}) {
           throw new Error('API returned success: true with empty array (suspicious cold-start state)');
         }
 
-        // Response is successful and valid
-        memoryCache.set(url, productsData);
+        // Response is successful and valid: cache in memory with timestamp
+        memoryCache.set(url, { data: productsData, timestamp: Date.now() });
         if (targetUrl !== url) {
-          memoryCache.set(targetUrl, productsData);
+          memoryCache.set(targetUrl, { data: productsData, timestamp: Date.now() });
         }
 
         return productsData;
       } catch (err) {
         clearTimeout(timeoutId);
-        callerSignal?.removeEventListener('abort', handleCallerAbort);
-
-        // If caller unmounted/aborted, do not retry; throw AbortError immediately
-        if (callerSignal?.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
 
         const isTimeout = timeoutFired || (err.name === 'AbortError' && timeoutFired);
         const reason = isTimeout
@@ -185,7 +206,6 @@ export async function fetchProducts(url, options = {}) {
 
         lastError = isTimeout ? new Error(reason) : err;
 
-        // Requirement C: Debug logging for failed attempt
         console.warn(
           `[productsApi] Attempt ${attempt}/${maxAttempts} failed for ${url} | Status: ${statusCode || 'NetworkError'} | BodyLength: ${bodyLength} | Reason: ${reason}`
         );
@@ -193,7 +213,7 @@ export async function fetchProducts(url, options = {}) {
         // If more attempts remain, wait backoff delay before retrying
         if (attempt < maxAttempts) {
           const delay = backoffDelays[attempt - 1] || 3000;
-          await wait(delay, callerSignal);
+          await wait(delay);
         }
       }
     }
@@ -205,7 +225,24 @@ export async function fetchProducts(url, options = {}) {
   inFlightRequests.set(url, requestPromise);
 
   try {
-    const result = await requestPromise;
+    const result = await (callerSignal
+      ? new Promise((resolve, reject) => {
+          if (callerSignal.aborted) {
+            return reject(new DOMException('Aborted', 'AbortError'));
+          }
+          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+          callerSignal.addEventListener('abort', onAbort, { once: true });
+          requestPromise
+            .then((data) => {
+              callerSignal.removeEventListener('abort', onAbort);
+              resolve(data);
+            })
+            .catch((err) => {
+              callerSignal.removeEventListener('abort', onAbort);
+              reject(err);
+            });
+        })
+      : requestPromise);
     return result;
   } finally {
     inFlightRequests.delete(url);

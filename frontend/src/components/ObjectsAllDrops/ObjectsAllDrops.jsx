@@ -9,7 +9,7 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, invalidateProductsCache } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './ObjectsAllDrops.css';
@@ -274,11 +274,39 @@ function ObjectsAllDropsContent() {
 
   const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`;
 
-  const [productsList, setProductsList] = useState([]);
+  const [productsList, setProductsList] = useState(() => {
+    const cached = getCachedProducts(objectsApiUrl);
+    if (Array.isArray(cached) && cached.length > 0) {
+      return cached.map((p) => ({
+        id: p._id || p.id,
+        title: p.title,
+        handle: p.handle,
+        category: p.category || 'VEYN-OBJECTS',
+        subCategory: p.subCategory || '',
+        fit: p.fit || '',
+        swipeCategory: p.swipeCategory || '',
+        isObject: p.isObject !== false,
+        price: p.price,
+        comparePrice: p.comparePrice,
+        salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
+        regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
+        badge: p.badge || '',
+        images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
+        thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
+        availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
+        inStock: p.inStock !== false && (p.stock === undefined || p.stock > 0),
+        createdAt: p.createdAt || new Date().toISOString(),
+      }));
+    }
+    return [];
+  });
   const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => {
+    const cached = getCachedProducts(objectsApiUrl);
+    return !cached || cached.length === 0;
+  });
 
   // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
@@ -388,10 +416,17 @@ function ObjectsAllDropsContent() {
           }
         }
       } catch (err) {
-        if (isMounted && err.name !== 'AbortError') {
-          console.warn('[ObjectsAllDrops] Failed to load products after all retries:', err.message);
-          if (!productsList || productsList.length === 0) {
-            setFetchError(err);
+        if (isMounted) {
+          if (err.name === 'AbortError') {
+            if (!abortController.signal.aborted && (!productsList || productsList.length === 0)) {
+              console.warn('[ObjectsAllDrops] Retrying products load after shared abort...');
+              setReloadKey((prev) => prev + 1);
+            }
+          } else {
+            console.warn('[ObjectsAllDrops] Failed to load products after all retries:', err.message);
+            if (!productsList || productsList.length === 0) {
+              setFetchError(err);
+            }
           }
         }
       } finally {

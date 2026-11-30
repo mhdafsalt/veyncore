@@ -10,7 +10,7 @@ import { SORT_OPTIONS, COLLECTION_PRICE_RANGE } from '@/data/allDropsData';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, invalidateProductsCache } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './AllDrops.css';
@@ -306,7 +306,32 @@ function AllDropsContent() {
 
   const selectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`;
 
-  const [productsList, setProductsList] = useState([]);
+  const [productsList, setProductsList] = useState(() => {
+    const cached = getCachedProducts(selectsApiUrl);
+    if (Array.isArray(cached) && cached.length > 0) {
+      return cached.map((p) => ({
+        id: p._id || p.id,
+        title: p.title,
+        handle: p.handle,
+        category: p.category || 'VEYN-SELECTS',
+        subCategory: p.subCategory || '',
+        fit: p.fit || '',
+        swipeCategory: p.swipeCategory || '',
+        price: p.price,
+        comparePrice: p.comparePrice,
+        salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
+        regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
+        badge: p.badge || '',
+        images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
+        thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
+        availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+        inStock: p.inStock !== false,
+        newArrival: Boolean(p.newArrival),
+        createdAt: p.createdAt || new Date().toISOString(),
+      }));
+    }
+    return [];
+  });
   const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -332,7 +357,10 @@ function AllDropsContent() {
   const [mobileColumns, setMobileColumns] = useState('2'); // '2' or '1' for mobile
   const [displayCount, setDisplayCount] = useState(60);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => {
+    const cached = getCachedProducts(selectsApiUrl);
+    return !cached || cached.length === 0;
+  });
 
   // Reset pagination count immediately whenever category param changes
   const prevCategoryRef = useRef(categoryParam);
@@ -400,10 +428,17 @@ function AllDropsContent() {
           }
         }
       } catch (err) {
-        if (isMounted && err.name !== 'AbortError') {
-          console.warn('[AllDrops] Failed to load products after all retries:', err.message);
-          if (!productsList || productsList.length === 0) {
-            setFetchError(err);
+        if (isMounted) {
+          if (err.name === 'AbortError') {
+            if (!abortController.signal.aborted && (!productsList || productsList.length === 0)) {
+              console.warn('[AllDrops] Retrying products load after shared abort...');
+              setReloadKey((prev) => prev + 1);
+            }
+          } else {
+            console.warn('[AllDrops] Failed to load products after all retries:', err.message);
+            if (!productsList || productsList.length === 0) {
+              setFetchError(err);
+            }
           }
         }
       } finally {
@@ -729,9 +764,11 @@ function AllDropsContent() {
             <h1 className="all-drops__title">
               {activeCategoryLabel || 'ALL DROPS'}
             </h1>
-            <span className="all-drops__count-badge">
-              {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
-            </span>
+            {(!isLoading || productsList.length > 0) && (
+              <span className="all-drops__count-badge">
+                {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
+              </span>
+            )}
           </div>
         </header>
 
@@ -1135,9 +1172,6 @@ function AllDropsContent() {
               type="button"
               className="all-drops__empty-btn"
               onClick={() => {
-                if (typeof window !== 'undefined') {
-                  sessionStorage.removeItem(SWR_ALL_DROPS_CACHE_KEY);
-                }
                 invalidateProductsCache(selectsApiUrl);
                 setFetchError(null);
                 setReloadKey((prev) => prev + 1);
