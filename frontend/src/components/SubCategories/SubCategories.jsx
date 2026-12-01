@@ -36,13 +36,82 @@ const toSlug = (str = '') =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-');
 
+// Module-level in-memory cache and in-flight deduplication for subcategories
+const SUBCATEGORIES_CACHE_TTL_MS = 60 * 1000;
+let cachedSubcategories = null;
+let cachedSubcategoriesTimestamp = 0;
+let subcategoriesInFlight = null;
+
+function getValidCachedSubcategories() {
+  if (!Array.isArray(cachedSubcategories) || cachedSubcategories.length === 0) {
+    return null;
+  }
+  if (Date.now() - cachedSubcategoriesTimestamp > SUBCATEGORIES_CACHE_TTL_MS) {
+    return null;
+  }
+  return cachedSubcategories;
+}
+
+function areSubcategoryListsEqual(a = [], b = []) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i].id !== b[i].id ||
+      a[i].label !== b[i].label ||
+      a[i].href !== b[i].href ||
+      a[i].mainCategory !== b[i].mainCategory ||
+      a[i].sortOrder !== b[i].sortOrder ||
+      a[i].active !== b[i].active ||
+      a[i].isGlow !== b[i].isGlow
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function fetchSubcategoriesData() {
+  if (subcategoriesInFlight) {
+    return subcategoriesInFlight;
+  }
+
+  subcategoriesInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.data)) {
+        cachedSubcategories = data.data;
+        cachedSubcategoriesTimestamp = Date.now();
+        return data.data;
+      }
+    } catch (err) {
+      // Silently continue
+    } finally {
+      subcategoriesInFlight = null;
+    }
+    return cachedSubcategories || [];
+  })();
+
+  return subcategoriesInFlight;
+}
+
+if (typeof window !== 'undefined') {
+  fetchSubcategoriesData();
+}
+
 function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState(
+    () => (Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0 ? cachedSubcategories : [])
+  );
   const [productCatalog, setProductCatalog] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !(Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0)
+  );
 
   const containerRef = useRef(null);
   const activeTabRef = useRef(null);
@@ -61,23 +130,23 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
     }
   }, [router]);
 
-  // Fetch dynamic subcategories from backend immediately without artificial delay
+  // Fetch dynamic subcategories with shared in-memory cache and deduplication
   useEffect(() => {
-    let isMounted = true;
-    const controller = new AbortController();
+    const freshCached = getValidCachedSubcategories();
+    if (freshCached) {
+      setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, freshCached) ? prev : freshCached));
+      setIsLoading(false);
+      return;
+    }
 
-    const fetchSubcategories = async () => {
+    let isMounted = true;
+
+    const loadSubcategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
-          setDynamicSubcategories(data.data);
+        const data = await fetchSubcategoriesData();
+        if (isMounted && Array.isArray(data) && data.length > 0) {
+          setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, data) ? prev : data));
         }
-      } catch (err) {
-        // Silently continue
       } finally {
         if (isMounted) {
           setIsLoading(false);
@@ -85,10 +154,9 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       }
     };
 
-    fetchSubcategories();
+    loadSubcategories();
     return () => {
       isMounted = false;
-      controller.abort();
     };
   }, []);
 
@@ -168,42 +236,44 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       adminItems.forEach((item) => addUnique(item));
     }
 
-    // 3. Dynamically append any categories from real products if not already present
-    const dropsPage = isObjects ? '/collections/objects-drops' : '/collections/all-drops';
-    const counts = {};
+    // 3. Dynamically append any categories from real products only after dynamic subcategories finish loading
+    if (!isLoading) {
+      const dropsPage = isObjects ? '/collections/objects-drops' : '/collections/all-drops';
+      const counts = {};
 
-    productCatalog.forEach((p) => {
-      const pCat = p.category || 'VEYN-SELECTS';
-      if (pCat === activeMainCategory) {
-        const candidates = [p.subCategory, p.fit, p.swipeCategory].filter(Boolean);
-        candidates.forEach((cand) => {
-          const catName = String(cand).trim();
-          if (catName) {
-            const key = toSlug(catName);
-            const labelNorm = norm(catName);
-            const slugNorm = toCategorySlug(catName);
-            if (!seenLabels.has(labelNorm) && !seenIds.has(key) && !seenSlugs.has(slugNorm)) {
-              counts[key] = counts[key] || { count: 0, label: labelNorm };
-              counts[key].count += 1;
+      productCatalog.forEach((p) => {
+        const pCat = p.category || 'VEYN-SELECTS';
+        if (pCat === activeMainCategory) {
+          const candidates = [p.subCategory, p.fit, p.swipeCategory].filter(Boolean);
+          candidates.forEach((cand) => {
+            const catName = String(cand).trim();
+            if (catName) {
+              const key = toSlug(catName);
+              const labelNorm = norm(catName);
+              const slugNorm = toCategorySlug(catName);
+              if (!seenLabels.has(labelNorm) && !seenIds.has(key) && !seenSlugs.has(slugNorm)) {
+                counts[key] = counts[key] || { count: 0, label: labelNorm };
+                counts[key].count += 1;
+              }
             }
-          }
-        });
-      }
-    });
-
-    Object.keys(counts)
-      .sort((a, b) => counts[b].count - counts[a].count)
-      .forEach((key) => {
-        addUnique({
-          id: key,
-          label: counts[key].label,
-          href: `${dropsPage}?category=${encodeURIComponent(key)}`,
-          mainCategory: activeMainCategory,
-        });
+          });
+        }
       });
 
+      Object.keys(counts)
+        .sort((a, b) => counts[b].count - counts[a].count)
+        .forEach((key) => {
+          addUnique({
+            id: key,
+            label: counts[key].label,
+            href: `${dropsPage}?category=${encodeURIComponent(key)}`,
+            mainCategory: activeMainCategory,
+          });
+        });
+    }
+
     return result;
-  }, [dynamicSubcategories, activeMainCategory, productCatalog]);
+  }, [dynamicSubcategories, activeMainCategory, productCatalog, isLoading]);
 
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() : '';
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase().trim() : '';
@@ -243,9 +313,11 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
             matchProductCategory({ subCategory: s.label, fit: s.id }, categoryParam)
         );
         if (match) return match.id;
+        if (isLoading) return null;
       } else if (badgeParam === 'new') {
         const newMatch = subcategories.find((s) => s.id === 'new-drops');
         if (newMatch) return newMatch.id;
+        if (isLoading) return null;
       } else {
         const allMatch = subcategories.find(
           (s) =>
@@ -268,11 +340,12 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
             (s.href && s.href.toLowerCase() === `#${hash}`)
         );
         if (match) return match.id;
+        if (isLoading) return null;
       }
     }
 
     return 'home';
-  }, [pathname, categoryParam, badgeParam, subcategories, activeMainCategory]);
+  }, [pathname, categoryParam, badgeParam, subcategories, activeMainCategory, isLoading]);
 
   const [activeSubId, setActiveSubId] = useState(getInitialSubId);
 
@@ -321,10 +394,18 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
           setActiveSubId(match.id);
           return;
         }
+        if (isLoading) {
+          setActiveSubId(null);
+          return;
+        }
       } else if (badgeParam === 'new') {
         const newMatch = subcategories.find((s) => s.id === 'new-drops');
         if (newMatch) {
           setActiveSubId(newMatch.id);
+          return;
+        }
+        if (isLoading) {
+          setActiveSubId(null);
           return;
         }
       } else {
@@ -355,6 +436,9 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
           setActiveSubId(match.id);
           return;
         }
+        if (isLoading) {
+          return;
+        }
       }
     }
 
@@ -371,7 +455,7 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
         setActiveSubId('home');
       }
     }
-  }, [pathname, categoryParam, badgeParam, activeMainCategory, subcategories]);
+  }, [pathname, categoryParam, badgeParam, activeMainCategory, subcategories, isLoading]);
 
   // Function to smoothly center the active tab inside the scrollable container
   const centerActiveTab = useCallback((tabEl) => {
@@ -571,14 +655,27 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
             );
           })}
           {isLoading && dynamicSubcategories.length === 0 && (
-            [1, 2, 3, 4].map((n) => (
+            (activeMainCategory === 'VEYN-OBJECTS' ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6]).map((n) => (
               <div
                 key={`skel-sub-${n}`}
                 className="subcategories__item"
-                style={{ padding: '0 16px', display: 'flex', alignItems: 'center' }}
                 aria-hidden="true"
               >
-                <div style={{ width: '56px', height: '14px', backgroundColor: '#f0f0f2', borderRadius: '2px', opacity: 0.7 }} />
+                <span
+                  className="subcategories__link"
+                  style={{ pointerEvents: 'none', cursor: 'default' }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      width: '52px',
+                      height: '13px',
+                      backgroundColor: '#f0f0f2',
+                      borderRadius: '2px',
+                      opacity: 0.75,
+                    }}
+                  />
+                </span>
               </div>
             ))
           )}
