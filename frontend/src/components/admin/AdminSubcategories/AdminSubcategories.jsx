@@ -31,6 +31,7 @@ export default function AdminSubcategories({
   subcategories = [],
   loading = false,
   isSaving = false,
+  savingSection = null,
   onRefresh,
   onAddItem,
   onEditItem,
@@ -127,14 +128,17 @@ export default function AdminSubcategories({
 
   const handleSaveSectionOrder = async (rows, mainCategory) => {
     if (!onSaveSortOrders) return;
+    if (savingSection === mainCategory || (isSaving && !savingSection)) return;
     const { updates, hasChanges } = getPendingUpdatesForSection(rows, mainCategory);
     if (!hasChanges || Object.keys(updates).length === 0) return;
 
-    const ok = await onSaveSortOrders(updates);
-    setDraftOrderKeys((prev) => ({
-      ...prev,
-      [mainCategory]: null,
-    }));
+    const ok = await onSaveSortOrders(mainCategory, updates);
+    if (ok !== false) {
+      setDraftOrderKeys((prev) => ({
+        ...prev,
+        [mainCategory]: null,
+      }));
+    }
     return ok;
   };
 
@@ -146,7 +150,7 @@ export default function AdminSubcategories({
   };
 
   const handleDragStartRow = (e, mainCategory, rowKey) => {
-    if (isSaving || (e.target && e.target.closest && e.target.closest('button, a'))) {
+    if (savingSection === mainCategory || (isSaving && !savingSection) || (e.target && e.target.closest && e.target.closest('button, a'))) {
       e.preventDefault();
       return;
     }
@@ -192,6 +196,7 @@ export default function AdminSubcategories({
   };
 
   const renderSection = ({ title, subtitle, mainCategory, badgeVariant, rows, addButtonLabel }) => {
+    const isSectionSaving = savingSection === mainCategory || (isSaving && !savingSection);
     const { pinnedRows, reorderableRows } = splitAndApplyDraft(rows, mainCategory);
     const { hasChanges } = getPendingUpdatesForSection(rows, mainCategory);
     const displayRows = [
@@ -237,8 +242,8 @@ export default function AdminSubcategories({
                 type="button"
                 className="admin-btn admin-btn--outline"
                 onClick={() => handleDiscardSectionOrder(mainCategory)}
-                disabled={isSaving}
-                title="Cancel unsaved drag changes"
+                disabled={isSectionSaving}
+                title={`Restore last saved ${mainCategory} order`}
               >
                 Reset
               </button>
@@ -250,20 +255,25 @@ export default function AdminSubcategories({
                   hasChanges ? 'admin-btn--black' : 'admin-btn--outline'
                 } admin-subcategories__save-order-btn`}
                 onClick={() => handleSaveSectionOrder(rows, mainCategory)}
-                disabled={isSaving || !hasChanges}
+                disabled={isSectionSaving || !hasChanges}
                 title={
                   hasChanges
                     ? `Save new ${mainCategory} display order`
-                    : 'Drag categories to change order before saving'
+                    : `Drag ${mainCategory} categories to change order before saving`
                 }
               >
-                {isSaving ? 'Saving...' : hasChanges ? '✓ Save Order' : 'Save Order'}
+                {isSectionSaving
+                  ? `Saving ${mainCategory}...`
+                  : hasChanges
+                  ? `✓ Save ${mainCategory} Order`
+                  : `Save ${mainCategory} Order`}
               </button>
             )}
             <button
               type="button"
               className="admin-btn admin-btn--black"
               onClick={() => onAddItem && onAddItem(mainCategory)}
+              disabled={isSectionSaving}
             >
               {addButtonLabel}
             </button>
@@ -316,7 +326,7 @@ export default function AdminSubcategories({
                       data-row-label={sub.label}
                       data-position={displayPosition}
                       data-locked={isLocked ? 'true' : 'false'}
-                      draggable={!isLocked && !isSaving}
+                      draggable={!isLocked && !isSectionSaving}
                       onDragStart={!isLocked ? (e) => handleDragStartRow(e, mainCategory, rowKey) : undefined}
                       onDragOver={!isLocked ? (e) => handleDragOverReorderableRow(e, mainCategory, rowKey) : undefined}
                       onDrop={

@@ -78,11 +78,13 @@
 .admin-subcategories__section-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
 .admin-subcategories__save-order-btn {
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .admin-subcategories__row--draggable {

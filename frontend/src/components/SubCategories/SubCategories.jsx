@@ -38,16 +38,79 @@ const toSlug = (str = '') =>
 
 // Module-level in-memory cache and in-flight deduplication for subcategories
 const SUBCATEGORIES_CACHE_TTL_MS = 60 * 1000;
+const SUBCATEGORIES_VERSION_KEY = 'veyncore_subcategories_version';
+const SUBCATEGORIES_SYNC_CHANNEL = 'veyncore_subcategories_sync';
+const SUBCATEGORIES_UPDATED_EVENT = 'veyncore:subcategories-updated';
+
 let cachedSubcategories = null;
 let cachedSubcategoriesTimestamp = 0;
+let cachedSubcategoriesVersion = null;
 let subcategoriesInFlight = null;
 let hasSubcategoriesHydrated = false;
+
+function getStoredSubcategoriesVersion() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(SUBCATEGORIES_VERSION_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function invalidateSubcategoriesCache(updatedItems = null) {
+  const nextVersion = String(Date.now());
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(SUBCATEGORIES_VERSION_KEY, nextVersion);
+    } catch (_) {}
+  }
+
+  subcategoriesInFlight = null;
+  if (Array.isArray(updatedItems)) {
+    const activeItems = updatedItems.filter((item) => item && item.active !== false);
+    cachedSubcategories = activeItems;
+    cachedSubcategoriesTimestamp = Date.now();
+    cachedSubcategoriesVersion = nextVersion;
+  } else {
+    cachedSubcategories = null;
+    cachedSubcategoriesTimestamp = 0;
+    cachedSubcategoriesVersion = nextVersion;
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent(SUBCATEGORIES_UPDATED_EVENT, {
+          detail: {
+            version: nextVersion,
+            data: Array.isArray(updatedItems) ? updatedItems : null,
+          },
+        })
+      );
+    } catch (_) {}
+
+    if (typeof window.BroadcastChannel === 'function') {
+      try {
+        const channel = new window.BroadcastChannel(SUBCATEGORIES_SYNC_CHANNEL);
+        channel.postMessage({
+          version: nextVersion,
+          data: Array.isArray(updatedItems) ? updatedItems : null,
+        });
+        channel.close();
+      } catch (_) {}
+    }
+  }
+}
 
 function getValidCachedSubcategories() {
   if (!Array.isArray(cachedSubcategories) || cachedSubcategories.length === 0) {
     return null;
   }
   if (Date.now() - cachedSubcategoriesTimestamp > SUBCATEGORIES_CACHE_TTL_MS) {
+    return null;
+  }
+  const storedVersion = getStoredSubcategoriesVersion();
+  if (storedVersion && storedVersion !== (cachedSubcategoriesVersion || '')) {
     return null;
   }
   return cachedSubcategories;
@@ -71,31 +134,40 @@ function areSubcategoryListsEqual(a = [], b = []) {
   return true;
 }
 
-function fetchSubcategoriesData() {
-  if (subcategoriesInFlight) {
+function fetchSubcategoriesData({ force = false } = {}) {
+  if (!force && subcategoriesInFlight) {
     return subcategoriesInFlight;
   }
 
-  subcategoriesInFlight = (async () => {
+  const requestPromise = (async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true`, {
-        cache: 'no-store',
-      });
+      const storeVersion = getStoredSubcategoriesVersion();
+      const cacheBuster = storeVersion || String(Date.now());
+      const res = await fetch(
+        `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(cacheBuster)}`,
+        {
+          cache: 'no-store',
+        }
+      );
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.data)) {
         cachedSubcategories = data.data;
         cachedSubcategoriesTimestamp = Date.now();
+        cachedSubcategoriesVersion = getStoredSubcategoriesVersion();
         return data.data;
       }
     } catch (err) {
       // Silently continue
     } finally {
-      subcategoriesInFlight = null;
+      if (subcategoriesInFlight === requestPromise) {
+        subcategoriesInFlight = null;
+      }
     }
     return cachedSubcategories || [];
   })();
 
-  return subcategoriesInFlight;
+  subcategoriesInFlight = requestPromise;
+  return requestPromise;
 }
 
 if (typeof window !== 'undefined') {
@@ -131,37 +203,112 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
     }
   }, [router]);
 
-  // Fetch dynamic subcategories with shared in-memory cache and deduplication
+  // Fetch dynamic subcategories with version-aware cache invalidation & live cross-tab sync
   useEffect(() => {
     hasSubcategoriesHydrated = true;
-
-    const freshCached = getValidCachedSubcategories();
-    if (freshCached) {
-      setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, freshCached) ? prev : freshCached));
-      setIsLoading(false);
-      return;
-    }
-
     let isMounted = true;
 
-    const loadSubcategories = async () => {
+    const applySubcategoriesData = (list) => {
+      if (!isMounted || !Array.isArray(list)) return;
+      const activeList = list.filter((item) => item && item.active !== false);
+      if (activeList.length > 0 || list.length === 0) {
+        setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, activeList) ? prev : activeList));
+      }
+    };
+
+    const loadSubcategories = async ({ force = false, silent = false } = {}) => {
       try {
-        const data = await fetchSubcategoriesData();
-        if (isMounted && Array.isArray(data) && data.length > 0) {
-          setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, data) ? prev : data));
-        }
+        const data = await fetchSubcategoriesData({ force });
+        applySubcategoriesData(data);
       } finally {
-        if (isMounted) {
+        if (isMounted && !silent) {
           setIsLoading(false);
         }
       }
     };
 
-    loadSubcategories();
+    const freshCached = getValidCachedSubcategories();
+    if (freshCached) {
+      applySubcategoriesData(freshCached);
+      setIsLoading(false);
+      // Silently revalidate in the background if cache is > 1s old so storefront stays synced
+      if (Date.now() - cachedSubcategoriesTimestamp > 1000) {
+        loadSubcategories({ force: true, silent: true });
+      }
+    } else {
+      loadSubcategories({ force: Boolean(cachedSubcategoriesVersion || getStoredSubcategoriesVersion()) });
+    }
+
+    const handleSyncSignal = (incomingData = null, incomingVersion = null) => {
+      if (incomingVersion) {
+        cachedSubcategoriesVersion = incomingVersion;
+      }
+      if (Array.isArray(incomingData)) {
+        const activeItems = incomingData.filter((item) => item && item.active !== false);
+        cachedSubcategories = activeItems;
+        cachedSubcategoriesTimestamp = Date.now();
+        applySubcategoriesData(activeItems);
+        setIsLoading(false);
+      }
+      loadSubcategories({ force: true, silent: true });
+    };
+
+    const handleCustomUpdate = (event) => {
+      handleSyncSignal(event?.detail?.data, event?.detail?.version);
+    };
+
+    const handleStorageChange = (event) => {
+      if (event.key === SUBCATEGORIES_VERSION_KEY) {
+        cachedSubcategories = null;
+        cachedSubcategoriesTimestamp = 0;
+        loadSubcategories({ force: true, silent: true });
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const storedVersion = getStoredSubcategoriesVersion();
+      if ((storedVersion && storedVersion !== cachedSubcategoriesVersion) || !getValidCachedSubcategories()) {
+        loadSubcategories({ force: true, silent: true });
+      }
+    };
+
+    const handlePageShow = (event) => {
+      if (event.persisted || !getValidCachedSubcategories()) {
+        loadSubcategories({ force: true, silent: true });
+      }
+    };
+
+    window.addEventListener(SUBCATEGORIES_UPDATED_EVENT, handleCustomUpdate);
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handlePageShow);
+
+    let channel = null;
+    if (typeof window.BroadcastChannel === 'function') {
+      try {
+        channel = new window.BroadcastChannel(SUBCATEGORIES_SYNC_CHANNEL);
+        channel.onmessage = (msg) => {
+          handleSyncSignal(msg?.data?.data, msg?.data?.version);
+        };
+      } catch (_) {}
+    }
+
     return () => {
       isMounted = false;
+      window.removeEventListener(SUBCATEGORIES_UPDATED_EVENT, handleCustomUpdate);
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handlePageShow);
+      if (channel) {
+        try {
+          channel.close();
+        } catch (_) {}
+      }
     };
-  }, []);
+  }, [activeMainCategory, pathname]);
 
   // Fetch real product catalog to extract active dynamic categories immediately
   useEffect(() => {

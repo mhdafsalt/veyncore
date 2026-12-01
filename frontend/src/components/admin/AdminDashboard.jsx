@@ -25,6 +25,7 @@ import DeleteConfirmModal from './AdminCommon/DeleteConfirmModal';
 import AdminToast from './AdminCommon/AdminToast';
 import { invalidateCachedProduct } from '@/lib/productCache';
 import { invalidateProductsCache } from '@/lib/productsApi';
+import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 
 import './AdminDashboard.css';
 
@@ -64,6 +65,7 @@ export default function AdminDashboard() {
   const [loadingMedia, setLoadingMedia] = useState(false);
   const [loadingLaunchSales, setLoadingLaunchSales] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [savingSubcategorySection, setSavingSubcategorySection] = useState(null);
   const [toast, setToast] = useState(null);
 
   // Product Modal State
@@ -163,9 +165,11 @@ export default function AdminDashboard() {
   }, []);
 
   // Fetch Site Content
-  const fetchContent = useCallback(async () => {
+  const fetchContent = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoadingContent(true);
+      if (!silent) {
+        setLoadingContent(true);
+      }
       const res = await fetch(`${API_BASE_URL}/api/content?t=${Date.now()}`, {
         cache: 'no-store',
         headers: getAuthHeaders(),
@@ -201,7 +205,9 @@ export default function AdminDashboard() {
         console.error('Same-origin fallback also failed:', fbErr);
       }
     } finally {
-      setLoadingContent(false);
+      if (!silent) {
+        setLoadingContent(false);
+      }
     }
   }, [getAuthHeaders]);
 
@@ -800,10 +806,13 @@ export default function AdminDashboard() {
           ...(prev || {}),
           [type]: updatedList,
         }));
-        fetchContent();
+        if (type === 'subcategories') {
+          invalidateSubcategoriesCache(updatedList);
+        }
+        fetchContent({ silent: true });
       } else {
         showToast(data.message || 'Save failed', 'error');
-        fetchContent();
+        fetchContent({ silent: true });
       }
     } catch (err) {
       showToast('Error saving content', 'error');
@@ -812,21 +821,26 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleSaveSubcategorySortOrders = async (updatesByRawIndex) => {
+  const handleSaveSubcategorySortOrders = async (targetMainCategory, updatesByRawIndex) => {
+    const normalizedMain = targetMainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
     if (!updatesByRawIndex || Object.keys(updatesByRawIndex).length === 0) return true;
+    if (savingSubcategorySection === normalizedMain) return false;
+
+    const previousList = [...(siteContent?.subcategories || [])];
     try {
-      setIsSaving(true);
-      const currentList = [...(siteContent?.subcategories || [])];
+      setSavingSubcategorySection(normalizedMain);
+      const currentList = [...previousList];
 
       for (const [rawIdxStr, newOrder] of Object.entries(updatesByRawIndex)) {
         const rawIdx = Number(rawIdxStr);
         const parsedOrder = Number(newOrder);
         if (!Number.isInteger(rawIdx) || !currentList[rawIdx] || !Number.isFinite(parsedOrder)) continue;
         const rowItem = currentList[rawIdx];
-        if (isLockedSubcategoryItem(rowItem)) continue;
+        const rowMain = rowItem.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+        if (rowMain !== normalizedMain || isLockedSubcategoryItem(rowItem)) continue;
         if (!Number.isInteger(parsedOrder) || parsedOrder < 3) {
           showToast('Positions 1 and 2 are locked for HOME and ALL DROPS. Sort Order must be 3 or higher.', 'error');
-          setIsSaving(false);
+          setSavingSubcategorySection(null);
           return false;
         }
         currentList[rawIdx] = {
@@ -835,39 +849,32 @@ export default function AdminDashboard() {
         };
       }
 
-      // Enforce unique sortOrder (>= 3) per mainCategory on modified rows
-      const seenOrdersByMain = {
-        'VEYN-SELECTS': new Map(),
-        'VEYN-OBJECTS': new Map(),
-      };
+      // Enforce unique sortOrder (>= 3) within the saved mainCategory only
+      const seenOrders = new Map();
       for (let i = 0; i < currentList.length; i++) {
         const entry = currentList[i];
         if (!entry || isLockedSubcategoryItem(entry)) continue;
         const entryMain = entry.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+        if (entryMain !== normalizedMain) continue;
         const orderNum = Number(entry.sortOrder);
         if (!Number.isInteger(orderNum) || orderNum < 3) continue;
-        const existing = seenOrdersByMain[entryMain].get(orderNum);
+        const existing = seenOrders.get(orderNum);
         const wasUpdated = Object.prototype.hasOwnProperty.call(updatesByRawIndex, String(i));
         if (existing && (wasUpdated || existing.wasUpdated)) {
           showToast(
-            `Duplicate Sort Order ${orderNum} in ${entryMain}: already assigned to "${existing.label}". Choose a unique number.`,
+            `Duplicate Sort Order ${orderNum} in ${normalizedMain}: already assigned to "${existing.label}". Choose a unique number.`,
             'error'
           );
-          setIsSaving(false);
+          setSavingSubcategorySection(null);
           return false;
         }
         if (!existing || wasUpdated) {
-          seenOrdersByMain[entryMain].set(orderNum, {
+          seenOrders.set(orderNum, {
             label: entry.label || entry.id || 'Category',
             wasUpdated,
           });
         }
       }
-
-      setSiteContent((prev) => ({
-        ...(prev || {}),
-        subcategories: currentList,
-      }));
 
       let res = await fetch(`${API_BASE_URL}/api/content/subcategories`, {
         method: 'PUT',
@@ -888,25 +895,33 @@ export default function AdminDashboard() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        showToast('Subcategory display order updated.', 'success');
-        if (Array.isArray(data.data)) {
-          setSiteContent((prev) => ({
-            ...(prev || {}),
-            subcategories: data.data,
-          }));
-        }
-        fetchContent();
+        const updatedList = Array.isArray(data.data) ? data.data : currentList;
+        setSiteContent((prev) => ({
+          ...(prev || {}),
+          subcategories: updatedList,
+        }));
+        invalidateSubcategoriesCache(updatedList);
+        showToast(`${normalizedMain} display order saved and published live.`, 'success');
+        fetchContent({ silent: true });
         return true;
       }
 
-      showToast(data.message || 'Failed to save sort order', 'error');
-      fetchContent();
+      setSiteContent((prev) => ({
+        ...(prev || {}),
+        subcategories: previousList,
+      }));
+      showToast(data.message || `Failed to save ${normalizedMain} order. Previous order preserved.`, 'error');
+      fetchContent({ silent: true });
       return false;
     } catch (err) {
-      showToast('Error saving sort order', 'error');
+      setSiteContent((prev) => ({
+        ...(prev || {}),
+        subcategories: previousList,
+      }));
+      showToast(`Error saving ${normalizedMain} order. Previous order preserved.`, 'error');
       return false;
     } finally {
-      setIsSaving(false);
+      setSavingSubcategorySection(null);
     }
   };
 
@@ -942,7 +957,10 @@ export default function AdminDashboard() {
             [type]: data.data,
           }));
         }
-        fetchContent();
+        if (type === 'subcategories') {
+          invalidateSubcategoriesCache(Array.isArray(data.data) ? data.data : currentList);
+        }
+        fetchContent({ silent: true });
       } else {
         showToast(data.message || 'Toggle failed', 'error');
         fetchContent();
@@ -1057,7 +1075,10 @@ export default function AdminDashboard() {
               [sectionKey]: data.data,
             }));
           }
-          fetchContent();
+          if (sectionKey === 'subcategories') {
+            invalidateSubcategoriesCache(Array.isArray(data.data) ? data.data : currentList);
+          }
+          fetchContent({ silent: true });
         } else {
           showToast(data.message || 'Delete failed', 'error');
           fetchContent();
@@ -1199,6 +1220,7 @@ export default function AdminDashboard() {
               subcategories={siteContent?.subcategories || []}
               loading={loadingContent}
               isSaving={isSaving}
+              savingSection={savingSubcategorySection}
               onRefresh={fetchContent}
               onAddItem={(mainCategory) => handleOpenItemModal('subcategories', false, -1, { mainCategory })}
               onEditItem={(idx) => handleOpenItemModal('subcategories', true, idx)}
