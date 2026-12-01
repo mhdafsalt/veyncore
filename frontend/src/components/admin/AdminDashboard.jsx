@@ -15,7 +15,6 @@ import ProductModal from './AdminProducts/ProductModal';
 import AdminSubcategories from './AdminSubcategories/AdminSubcategories';
 import AdminHeroSlides from './AdminHeroSlides/AdminHeroSlides';
 import AdminAnnouncements from './AdminAnnouncements/AdminAnnouncements';
-import AdminSwipeCategories from './AdminSwipeCategories/AdminSwipeCategories';
 import AdminBottomBanner from './AdminBottomBanner/AdminBottomBanner';
 import AdminUsers from './AdminUsers/AdminUsers';
 import AdminWhatsAppOrders from './AdminWhatsAppOrders/AdminWhatsAppOrders';
@@ -284,7 +283,7 @@ export default function AdminDashboard() {
   // Re-fetch content automatically whenever navigating to content-related sections
   useEffect(() => {
     if (
-      ['subcategories', 'hero', 'announcements', 'swipeCategories', 'bottomBanner', 'objectsBanner'].includes(
+      ['subcategories', 'hero', 'announcements', 'bottomBanner', 'objectsBanner'].includes(
         activeTab
       )
     ) {
@@ -738,17 +737,6 @@ export default function AdminDashboard() {
           }
 
           preparedData.sortOrder = candidateOrder;
-        }
-      }
-      if (type === 'swipeCategories') {
-        preparedData.targetSection = preparedData.targetSection || 'VEYN-SELECTS';
-        if (preparedData.label) preparedData.label = String(preparedData.label).trim().toUpperCase();
-        if (preparedData.key) preparedData.key = String(preparedData.key).trim().toLowerCase();
-        if (!preparedData.collectionPath) {
-          const isObj = preparedData.targetSection === 'VEYN-OBJECTS';
-          preparedData.collectionPath = isObj
-            ? `/collections/objects-drops?category=${preparedData.key || 'all'}`
-            : `/collections/all-drops?category=${preparedData.key || 'all'}`;
         }
       }
 
@@ -1251,18 +1239,6 @@ export default function AdminDashboard() {
               onEditAnnouncement={(idx) => handleOpenItemModal('announcements', true, idx)}
               onDeleteAnnouncement={(idx) => handleDeleteContentItem('announcements', idx)}
               onToggleAnnouncement={(idx, field) => handleToggleContentItem('announcements', idx, field)}
-            />
-          )}
-
-          {activeTab === 'swipeCategories' && (
-            <AdminSwipeCategories
-              swipeCategories={siteContent?.swipeCategories || []}
-              loading={loadingContent}
-              onRefresh={fetchContent}
-              onAddItem={() => handleOpenItemModal('swipeCategories', false)}
-              onEditItem={(idx) => handleOpenItemModal('swipeCategories', true, idx)}
-              onDeleteItem={(idx) => handleDeleteContentItem('swipeCategories', idx)}
-              onToggleItem={(idx, field) => handleToggleContentItem('swipeCategories', idx, field)}
             />
           )}
 

@@ -7,7 +7,63 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import './ObjectsCategoryDrops.css';
+
+const SUBCATEGORIES_VERSION_KEY = 'veyncore_subcategories_version';
+const SUBCATEGORIES_SYNC_CHANNEL = 'veyncore_subcategories_sync';
+const SUBCATEGORIES_UPDATED_EVENT = 'veyncore:subcategories-updated';
+
+let cachedObjectsCategories = null;
+let cachedObjectsCategoryData = null;
+let cachedObjectsVersion = null;
+
+function getStoredObjectsVersion() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(SUBCATEGORIES_VERSION_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function isLockedSubcategory(item) {
+  const idNorm = String(item?.id || '').trim().toLowerCase();
+  const labelNorm = String(item?.label || '')
+    .replace(/⚡|⚡️/g, '')
+    .trim()
+    .toUpperCase();
+  return (
+    idNorm === 'home' ||
+    labelNorm === 'HOME' ||
+    idNorm === 'all-drops' ||
+    idNorm === 'all-drops-obj' ||
+    labelNorm === 'ALL DROPS'
+  );
+}
+
+function resolveCategoryMatchKey(sub) {
+  if (sub?.href && sub.href.includes('category=')) {
+    const queryPart = sub.href.split('?')[1] || '';
+    const params = new URLSearchParams(queryPart);
+    const catParam = params.get('category');
+    if (catParam) return catParam.trim().toLowerCase();
+  }
+  const cleanLabel = String(sub?.label || '')
+    .replace(/⚡|⚡️/g, '')
+    .trim()
+    .toLowerCase();
+  return String(sub?.slug || sub?.id || cleanLabel)
+    .trim()
+    .toLowerCase();
+}
+
+function resolveObjectsCollectionPath(sub, matchKey) {
+  if (sub?.href && (sub.href.startsWith('/collections/') || sub.href.startsWith('/products/'))) {
+    return sub.href;
+  }
+  return `/collections/objects-drops?category=${encodeURIComponent(matchKey)}`;
+}
 
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
@@ -451,81 +507,103 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products = [], 
 
 /**
  * Main Category Based Drops with Swipe Showcase for VEYN-OBJECTS
- * Renders sequential swipe rows for:
- * 1. BAGS & UTILITY (#bags)
- * 2. CHAINS & HARDWARE (#chains)
- * 3. CAPS & HEADWEAR (#headwear)
+ * Reads active VEYN-OBJECTS categories in ascending Admin sortOrder
+ * and displays each eligible category's horizontal swipe row (up to 8 items + View all).
  */
 export default function ObjectsCategoryDrops() {
-  const [categories, setCategories] = useState([]);
-  const [categoryData, setCategoryData] = useState({});
-  const [isLoading, setIsLoading] = useState(true);
+  const initialVersion = getStoredObjectsVersion();
+  const hasFreshCache =
+    Boolean(cachedObjectsCategories && cachedObjectsCategories.length > 0) &&
+    (!initialVersion || initialVersion === (cachedObjectsVersion || ''));
 
-  // Fetch dynamic categories and products for VEYN-OBJECTS immediately
+  const [categories, setCategories] = useState(() => (hasFreshCache ? cachedObjectsCategories : []));
+  const [categoryData, setCategoryData] = useState(() => (hasFreshCache ? cachedObjectsCategoryData || {} : {}));
+  const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
+
+  // Fetch Admin subcategories & VEYN-OBJECTS products with live Admin cache sync
   useEffect(() => {
     let isMounted = true;
     const controller = new AbortController();
 
-    const loadDynamicData = async () => {
-      try {
-        // 1. Fetch dynamic swipe categories (fresh from backend with no stale cache)
-        const catRes = await fetch(`${API_BASE_URL}/api/content/swipeCategories?t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
+    const applyCategoriesAndProducts = (subList, prodItems) => {
+      if (!isMounted || !Array.isArray(subList)) return;
+
+      // Single source of truth: active VEYN-OBJECTS categories (excluding HOME / ALL DROPS) in ascending sortOrder
+      const orderedSubs = subList
+        .filter(
+          (s) =>
+            s &&
+            s.mainCategory === 'VEYN-OBJECTS' &&
+            s.active !== false &&
+            !isLockedSubcategory(s)
+        )
+        .map((item, idx) => ({ item, idx }))
+        .sort((a, b) => {
+          const ordA =
+            a.item.sortOrder !== undefined && a.item.sortOrder !== null && a.item.sortOrder !== ''
+              ? Number(a.item.sortOrder)
+              : Number.MAX_SAFE_INTEGER;
+          const ordB =
+            b.item.sortOrder !== undefined && b.item.sortOrder !== null && b.item.sortOrder !== ''
+              ? Number(b.item.sortOrder)
+              : Number.MAX_SAFE_INTEGER;
+          if (Number.isFinite(ordA) && Number.isFinite(ordB) && ordA !== ordB) return ordA - ordB;
+          return a.idx - b.idx;
+        })
+        .map(({ item }) => {
+          const matchKey = resolveCategoryMatchKey(item);
+          return {
+            id: matchKey,
+            anchorId: matchKey,
+            label: String(item.label || matchKey).replace(/⚡|⚡️/g, '').trim(),
+            collectionPath: resolveObjectsCollectionPath(item, matchKey),
+          };
         });
-        const catJson = await catRes.json();
-        let dynamicCats = null;
-        if (catRes.ok && catJson.success && Array.isArray(catJson.data)) {
-          const filtered = catJson.data.filter(
-            (c) => c.targetSection === 'VEYN-OBJECTS' && c.active !== false
-          );
-          if (filtered.length > 0) {
-            dynamicCats = filtered.map((c) => {
-              const rawKey = (c.key || c.id || '').toLowerCase();
-              const normId = (rawKey === 'headwear' || rawKey === 'caps' || rawKey.includes('cap')) ? 'caps' : rawKey;
-              return {
-                id: normId,
-                rawKey: rawKey,
-                label: c.label || (normId === 'caps' ? 'CAPS & HEADWEAR' : c.label),
-                anchorId: rawKey || normId,
-                collectionPath: c.collectionPath || `/collections/objects-drops?category=${normId}`,
-                image: c.image || null,
-              };
-            });
-          }
+
+      const activeCats = [];
+      const seenKeys = new Set();
+      orderedSubs.forEach((cat) => {
+        const slugKey = toCategorySlug(cat.id) || cat.id;
+        if (slugKey && !seenKeys.has(slugKey)) {
+          seenKeys.add(slugKey);
+          activeCats.push(cat);
         }
+      });
 
-        // 2. Fetch dynamic products
-        const prodRes = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`, {
-          signal: controller.signal,
-        });
-        const prodJson = await prodRes.json();
+      const grouped = {};
+      if (Array.isArray(prodItems) && prodItems.length > 0) {
+        const sortedProds = [...prodItems]
+          .filter((p) => (p.category || 'VEYN-SELECTS') === 'VEYN-OBJECTS')
+          .sort((a, b) => {
+            const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return dateB - dateA;
+          });
 
-        if (isMounted) {
-          let activeCats = dynamicCats || [];
-
-          if (prodRes.ok && prodJson.success && Array.isArray(prodJson.data) && prodJson.data.length > 0) {
-            // Sort products newest first by createdAt / _id so latest added 8 cards are displayed
-            const sortedProds = [...prodJson.data].sort((a, b) => {
-              const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-              const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-              return dateB - dateA;
-            });
-
-            const grouped = {};
-            sortedProds.forEach((p) => {
-              const rawKey = (p.swipeCategory || p.subCategory || p.fit || '').toLowerCase().trim();
-              if (!rawKey) return;
-              const key = (rawKey === 'headwear' || rawKey === 'caps' || rawKey.includes('cap')) ? 'caps' : rawKey;
-              if (!grouped[key]) grouped[key] = [];
-              grouped[key].push({
+        activeCats.forEach((cat) => {
+          const matchedList = [];
+          const seenProdIds = new Set();
+          sortedProds.forEach((p) => {
+            const pId = String(p._id || p.id || p.handle || '');
+            if (!pId || seenProdIds.has(pId)) return;
+            const labelSlug = toCategorySlug(cat.label);
+            const objectAwareProduct = { ...p, isObject: true, category: 'VEYN-OBJECTS' };
+            const isMatch =
+              matchProductCategory(objectAwareProduct, cat.id) ||
+              (labelSlug &&
+                [p.subCategory, p.fit, p.swipeCategory]
+                  .filter(Boolean)
+                  .some((val) => toCategorySlug(val) === labelSlug));
+            if (isMatch) {
+              seenProdIds.add(pId);
+              matchedList.push({
                 id: p._id || p.id,
                 title: p.title,
                 handle: p.handle,
                 category: 'VEYN-OBJECTS',
-                subCategory: p.subCategory || key.toUpperCase(),
-                fit: p.fit || key,
-                swipeCategory: p.swipeCategory || key,
+                subCategory: p.subCategory || cat.label,
+                fit: p.fit || cat.id,
+                swipeCategory: p.swipeCategory || cat.id,
                 isObject: true,
                 salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
                 regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
@@ -534,57 +612,58 @@ export default function ObjectsCategoryDrops() {
                 badge: p.badge || '',
                 images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
                 thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
-                availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
-              });
-            });
-
-            // Build dynamic categories list for VEYN-OBJECTS:
-            // 1. Configured custom swipe categories from Admin
-            // 2. PLUS all other real product categories available in catalog
-            const allProductCatKeys = Object.keys(grouped);
-            const combinedCats = [];
-            const handledKeys = new Set();
-
-            if (dynamicCats && dynamicCats.length > 0) {
-              dynamicCats.forEach((dc) => {
-                const normKey = (dc.id || '').toLowerCase();
-                if (normKey && !handledKeys.has(normKey)) {
-                  handledKeys.add(normKey);
-                  combinedCats.push(dc);
-                }
+                availableSizes:
+                  p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
               });
             }
-
-            // Exclude any categories explicitly disabled in Admin
-            const disabledKeys = new Set();
-            if (catRes.ok && catJson.success && Array.isArray(catJson.data)) {
-              catJson.data
-                .filter((c) => c.targetSection === 'VEYN-OBJECTS' && c.active === false)
-                .forEach((c) => disabledKeys.add((c.key || c.id || '').toLowerCase()));
+          });
+          if (matchedList.length > 0) {
+            grouped[cat.id] = matchedList;
+            if (matchedList[0]?.thumbnail) {
+              preloadProductImage(optimizeImageUrl(matchedList[0].thumbnail, 500));
             }
-
-            // Append all remaining active product categories from catalog
-            allProductCatKeys.forEach((key) => {
-              if (!handledKeys.has(key) && !disabledKeys.has(key) && grouped[key]?.length > 0) {
-                handledKeys.add(key);
-                combinedCats.push({
-                  id: key,
-                  rawKey: key,
-                  label: key.toUpperCase(),
-                  anchorId: key,
-                  collectionPath: `/collections/objects-drops?category=${encodeURIComponent(key)}`,
-                  image: null,
-                });
-              }
-            });
-
-            activeCats = combinedCats;
-            setCategoryData(grouped);
           }
+        });
+      }
 
-          if (activeCats && activeCats.length > 0) {
-            setCategories(activeCats);
+      setCategoryData(grouped);
+      cachedObjectsCategoryData = grouped;
+      setCategories(activeCats);
+      cachedObjectsCategories = activeCats;
+      cachedObjectsVersion = getStoredObjectsVersion();
+    };
+
+    let latestProducts = null;
+
+    const loadDynamicData = async () => {
+      try {
+        const storeVersion = getStoredObjectsVersion();
+        const cacheBuster = storeVersion || String(Date.now());
+        const subPromise = fetch(
+          `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(cacheBuster)}`,
+          {
+            cache: 'no-store',
+            signal: controller.signal,
           }
+        )
+          .then((r) => r.json())
+          .catch(() => null);
+
+        const prodPromise = latestProducts
+          ? Promise.resolve(latestProducts)
+          : fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`, {
+              signal: controller.signal,
+            })
+              .then((r) => r.json())
+              .then((json) => (json && json.success && Array.isArray(json.data) ? json.data : []))
+              .catch(() => []);
+
+        const [subJson, prodItems] = await Promise.all([subPromise, prodPromise]);
+        if (Array.isArray(prodItems) && prodItems.length > 0) {
+          latestProducts = prodItems;
+        }
+        if (subJson && subJson.success && Array.isArray(subJson.data)) {
+          applyCategoriesAndProducts(subJson.data, latestProducts || prodItems || []);
         }
       } catch (err) {
         // Silently handle abort
@@ -597,9 +676,60 @@ export default function ObjectsCategoryDrops() {
 
     loadDynamicData();
 
+    const handleSyncUpdate = (eventData = null) => {
+      if (Array.isArray(eventData) && Array.isArray(latestProducts)) {
+        applyCategoriesAndProducts(eventData, latestProducts);
+      }
+      loadDynamicData();
+    };
+
+    const handleCustomEvent = (ev) => handleSyncUpdate(ev?.detail?.data);
+    const handleStorageEvent = (ev) => {
+      if (ev.key === SUBCATEGORIES_VERSION_KEY) {
+        cachedObjectsVersion = null;
+        loadDynamicData();
+      }
+    };
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const storeVer = getStoredObjectsVersion();
+      if (storeVer && storeVer !== (cachedObjectsVersion || '')) {
+        loadDynamicData();
+      }
+    };
+    const handlePageShow = (ev) => {
+      if (ev.persisted || getStoredObjectsVersion() !== (cachedObjectsVersion || '')) {
+        loadDynamicData();
+      }
+    };
+
+    window.addEventListener(SUBCATEGORIES_UPDATED_EVENT, handleCustomEvent);
+    window.addEventListener('storage', handleStorageEvent);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handlePageShow);
+
+    let channel = null;
+    if (typeof window.BroadcastChannel === 'function') {
+      try {
+        channel = new window.BroadcastChannel(SUBCATEGORIES_SYNC_CHANNEL);
+        channel.onmessage = (msg) => handleSyncUpdate(msg?.data?.data);
+      } catch (_) {}
+    }
+
     return () => {
       isMounted = false;
       controller.abort();
+      window.removeEventListener(SUBCATEGORIES_UPDATED_EVENT, handleCustomEvent);
+      window.removeEventListener('storage', handleStorageEvent);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handlePageShow);
+      if (channel) {
+        try {
+          channel.close();
+        } catch (_) {}
+      }
     };
   }, []);
 
@@ -624,13 +754,7 @@ export default function ObjectsCategoryDrops() {
           ))
         ) : (
           categories.map((cat) => {
-            const catId = (cat.id || '').toLowerCase();
-            const products =
-              categoryData[catId] ||
-              (catId === 'headwear' ? categoryData.caps : null) ||
-              (catId === 'caps' ? categoryData.headwear : null) ||
-              [];
-
+            const products = categoryData[cat.id] || [];
             if (!isLoading && products.length === 0) return null;
 
             return (
@@ -641,7 +765,7 @@ export default function ObjectsCategoryDrops() {
                 anchorId={cat.anchorId}
                 products={products}
                 collectionPath={cat.collectionPath}
-                viewAllImage={cat.image}
+                viewAllImage={null}
                 isLoading={isLoading}
               />
             );

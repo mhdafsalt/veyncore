@@ -16,13 +16,11 @@ export default function ItemModal({
   products = [],
 }) {
   const [autoSyncRoute, setAutoSyncRoute] = useState(true);
-  const [isCustomSwipeCategory, setIsCustomSwipeCategory] = useState(false);
   const [isCustomSubcategory, setIsCustomSubcategory] = useState(false);
 
   // Initialize autoSyncRoute based on whether item is being edited or new
   useEffect(() => {
     if (isOpen) {
-      setIsCustomSwipeCategory(false);
       setIsCustomSubcategory(false);
       if (config.type === 'subcategories') {
         const isDynamic =
@@ -138,101 +136,6 @@ export default function ItemModal({
       .slice(0, 30);
   }, [products, currentHeroSection]);
 
-  // Dynamic Categories available for SwipeCategories based on targetSection
-  const currentSwipeSection = formData.targetSection || 'VEYN-SELECTS';
-  const availableSwipeCategories = useMemo(() => {
-    const list = [];
-    const seen = new Set();
-    const isObjects = currentSwipeSection === 'VEYN-OBJECTS';
-
-    // 1. From real products catalog
-    if (products && Array.isArray(products)) {
-      products
-        .filter((p) => (p.category || 'VEYN-SELECTS') === currentSwipeSection)
-        .forEach((p) => {
-          const candidates = [p.subCategory, p.fit, p.swipeCategory].filter(Boolean);
-          candidates.forEach((cand) => {
-            const raw = String(cand).trim();
-            const slug = getSlugFromLabel(raw);
-            if (slug && !seen.has(slug)) {
-              seen.add(slug);
-              list.push({
-                label: raw.toUpperCase(),
-                slug: slug,
-                count: products.filter(
-                  (item) =>
-                    (item.category || 'VEYN-SELECTS') === currentSwipeSection &&
-                    [item.subCategory, item.fit, item.swipeCategory]
-                      .filter(Boolean)
-                      .some((c) => getSlugFromLabel(c) === slug)
-                ).length,
-              });
-            }
-          });
-        });
-    }
-
-    // 2. From siteContent.subcategories
-    if (siteContent?.subcategories && Array.isArray(siteContent.subcategories)) {
-      siteContent.subcategories
-        .filter(
-          (s) =>
-            (s.mainCategory || 'VEYN-SELECTS') === currentSwipeSection &&
-            s.active !== false
-        )
-        .forEach((s) => {
-          const raw = (s.label || '').replace(/⚡|⚡️/g, '').trim();
-          const slug = getSlugFromLabel(raw);
-          if (
-            slug &&
-            !seen.has(slug) &&
-            !['home', 'flash-sale', 'new-drops', 'all-drops', 'all-objects'].includes(slug)
-          ) {
-            seen.add(slug);
-            list.push({
-              label: raw.toUpperCase(),
-              slug: slug,
-              count: 0,
-            });
-          }
-        });
-    }
-
-    // 3. Fallback standard core fits / categories if not already present
-    const defaultList = isObjects
-      ? [
-          { label: 'BAGS', slug: 'bags' },
-          { label: 'CHAINS', slug: 'chains' },
-          { label: 'CAPS', slug: 'caps' },
-          { label: 'SHADES', slug: 'shades' },
-          { label: 'BRACELETS', slug: 'bracelets' },
-          { label: 'WATCHES', slug: 'watches' },
-          { label: 'BELTS', slug: 'belts' },
-        ]
-      : [
-          { label: 'BAGGY', slug: 'baggy' },
-          { label: 'BOOTCUT', slug: 'bootcut' },
-          { label: 'WIDE', slug: 'wide' },
-          { label: 'STRAIGHT', slug: 'straight' },
-          { label: 'CARGO', slug: 'cargo' },
-          { label: 'DENIMS', slug: 'denims' },
-          { label: 'TOPS', slug: 'tops' },
-        ];
-
-    defaultList.forEach((def) => {
-      if (!seen.has(def.slug)) {
-        seen.add(def.slug);
-        list.push({
-          label: def.label,
-          slug: def.slug,
-          count: 0,
-        });
-      }
-    });
-
-    return list;
-  }, [products, siteContent, currentSwipeSection]);
-
   // Dynamic Categories available for Subcategories based on mainCategory
   const availableSubcategoriesList = useMemo(() => {
     const list = [];
@@ -317,47 +220,6 @@ export default function ItemModal({
   const isDynamicCategoryActive =
     autoSyncRoute ||
     (formData.href && formData.href.includes('?category='));
-
-  // Handle Category Select for Swipe Categories from dynamic dropdown
-  const handleSwipeCategorySelect = (selectedLabel) => {
-    if (selectedLabel === '__custom__') {
-      setIsCustomSwipeCategory(true);
-      setFormData((prev) => ({ ...prev, label: '' }));
-      return;
-    }
-    setIsCustomSwipeCategory(false);
-    if (!selectedLabel) return;
-    const matched = availableSwipeCategories.find((c) => c.label === selectedLabel);
-    const slug = matched ? matched.slug : getSlugFromLabel(selectedLabel);
-    const isObj = (formData.targetSection || 'VEYN-SELECTS') === 'VEYN-OBJECTS';
-    const baseDrops = isObj ? '/collections/objects-drops' : '/collections/all-drops';
-
-    setFormData((prev) => ({
-      ...prev,
-      label: selectedLabel,
-      key: slug,
-      collectionPath: `${baseDrops}?category=${slug}`,
-    }));
-  };
-
-  const handleSwipeLabelInputChange = (val) => {
-    const upperVal = (val || '').toUpperCase();
-    const slug = getSlugFromLabel(upperVal);
-    const isObj = (formData.targetSection || 'VEYN-SELECTS') === 'VEYN-OBJECTS';
-    const baseDrops = isObj ? '/collections/objects-drops' : '/collections/all-drops';
-
-    setFormData((prev) => ({
-      ...prev,
-      label: upperVal,
-      key: prev.key && config.isEdit ? prev.key : slug,
-      collectionPath:
-        prev.collectionPath && config.isEdit
-          ? prev.collectionPath
-          : slug
-          ? `${baseDrops}?category=${slug}`
-          : baseDrops,
-    }));
-  };
 
   // Handle Label Change with dynamic route auto-sync (Enforce UPPERCASE)
   const handleLabelChange = (val) => {
@@ -949,128 +811,6 @@ export default function ItemModal({
                   </span>
                 </div>
               </div>
-            </>
-          )}
-
-          {/* Swipe Categories Form */}
-          {config.type === 'swipeCategories' && (
-            <>
-              <div className="admin-form-group">
-                <label className="admin-form-label">TARGET SECTION *</label>
-                <select
-                  className="admin-form-select"
-                  value={formData.targetSection || 'VEYN-SELECTS'}
-                  onChange={(e) => {
-                    const newSection = e.target.value;
-                    const slug = getSlugFromLabel(formData.label || '');
-                    const baseDrops =
-                      newSection === 'VEYN-OBJECTS'
-                        ? '/collections/objects-drops'
-                        : '/collections/all-drops';
-                    setFormData((prev) => ({
-                      ...prev,
-                      targetSection: newSection,
-                      collectionPath: slug ? `${baseDrops}?category=${slug}` : baseDrops,
-                    }));
-                  }}
-                >
-                  <option value="VEYN-SELECTS">VEYN-SELECTS</option>
-                  <option value="VEYN-OBJECTS">VEYN-OBJECTS</option>
-                </select>
-              </div>
-
-              <div className="admin-form-group">
-                <label className="admin-form-label">CATEGORY LABEL *</label>
-
-                {/* Dynamic Category Dropdown */}
-                <select
-                  className="admin-form-select"
-                  value={
-                    isCustomSwipeCategory
-                      ? '__custom__'
-                      : availableSwipeCategories.some(
-                          (c) => c.label === (formData.label || '').trim()
-                        )
-                      ? (formData.label || '').trim()
-                      : formData.label || ''
-                  }
-                  onChange={(e) => handleSwipeCategorySelect(e.target.value)}
-                  required
-                >
-                  <option value="">⚡ Select Dynamic Category / Fit...</option>
-                  <optgroup label={`📂 Available ${formData.targetSection || 'VEYN-SELECTS'} Categories`}>
-                    {availableSwipeCategories.map((cat) => (
-                      <option key={cat.slug} value={cat.label}>
-                        {cat.label} {cat.count > 0 ? `(${cat.count} products)` : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {formData.label &&
-                    !availableSwipeCategories.some(
-                      (c) => c.label === (formData.label || '').trim()
-                    ) &&
-                    !isCustomSwipeCategory && (
-                      <option value={formData.label}>{formData.label}</option>
-                    )}
-                  <option value="__custom__">✏️ + Custom Category Name...</option>
-                </select>
-
-                {isCustomSwipeCategory && (
-                  <input
-                    type="text"
-                    className="admin-form-input"
-                    style={{ textTransform: 'uppercase', marginTop: '8px' }}
-                    value={formData.label || ''}
-                    onChange={(e) => handleSwipeLabelInputChange(e.target.value)}
-                    placeholder="E.G. YOUR CATEGORY NAME"
-                    required
-                    autoFocus
-                  />
-                )}
-              </div>
-
-              <div className="admin-form-group">
-                <label className="admin-form-label">KEY IDENTIFIER *</label>
-                <input
-                  type="text"
-                  className="admin-form-input"
-                  value={formData.key || ''}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      key: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
-                    }))
-                  }
-                  placeholder="e.g. category-key (matches product category)"
-                  required
-                />
-              </div>
-
-              <div className="admin-form-group">
-                <label className="admin-form-label">TARGET COLLECTION ROUTE</label>
-                <input
-                  type="text"
-                  className="admin-form-input"
-                  value={formData.collectionPath || ''}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, collectionPath: e.target.value }))
-                  }
-                  placeholder="e.g. /collections/all-drops?category=your-category"
-                />
-              </div>
-
-              {/* View All Card Lookbook Image Option */}
-              <AdminImageUploader
-                label="VIEW ALL CARD IMAGE (OPTIONAL)"
-                value={formData.image || ''}
-                onChange={(newUrl) =>
-                  setFormData((prev) => ({ ...prev, image: newUrl }))
-                }
-                aspectRatio="3/4"
-                placeholder="https://... or /images/..."
-                helpText="Optional lookbook image displayed on the 'View All' card at the end of this swipe row."
-                onRemove={() => setFormData((prev) => ({ ...prev, image: '' }))}
-              />
             </>
           )}
 
