@@ -8,3 +8,118 @@
 .admin-subcategories__toggle-btn:hover {
   opacity: 0.85;
 }
+
+.admin-subcategories__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.admin-subcategories__section {
+  overflow: hidden;
+}
+
+.admin-subcategories__section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.admin-subcategories__section-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-subcategories__section-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-subcategories__section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+.admin-subcategories__count-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background-color: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.admin-subcategories__section-subtitle {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.admin-subcategories__section-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-subcategories__save-order-btn {
+  border-color: #0f172a;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.admin-subcategories__sort-input {
+  width: 78px;
+  padding: 5px 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  background-color: #ffffff;
+  text-align: center;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.admin-subcategories__sort-input:focus {
+  outline: none;
+  border-color: #0f172a;
+}
+
+.admin-subcategories__sort-input--invalid {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-subcategories__locked-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background-color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #475569;
+  user-select: none;
+}
+
+.admin-subcategories__lock-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}

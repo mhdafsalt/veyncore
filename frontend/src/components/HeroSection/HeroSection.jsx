@@ -7,9 +7,10 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { preloadProductImage } from '@/lib/productCache';
 import './HeroSection.css';
 
-// Module-level in-memory cache and in-flight promise for instant Frame-0 render
+// Module-level in-memory cache and in-flight promise for instant Frame-0 client navigation
 let cachedSelectsHeroSlides = null;
 let heroSlidesInFlight = null;
+let hasHeroHydrated = false;
 
 const fetchHeroSlidesData = async (controllerSignal) => {
   if (cachedSelectsHeroSlides && cachedSelectsHeroSlides.length > 0) {
@@ -62,15 +63,19 @@ export default function HeroSection({
 }) {
   const [slides, setSlides] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return propSlides;
+    if (!hasHeroHydrated) return [];
     return cachedSelectsHeroSlides || [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return false;
+    if (!hasHeroHydrated) return true;
     return !cachedSelectsHeroSlides || cachedSelectsHeroSlides.length === 0;
   });
 
   // Fetch dynamic hero slides from backend immediately without artificial delay
   useEffect(() => {
+    hasHeroHydrated = true;
+
     if (propSlides && propSlides.length > 0) {
       setSlides(propSlides);
       setIsLoading(false);

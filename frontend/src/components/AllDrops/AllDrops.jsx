@@ -15,14 +15,10 @@ import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import './AllDrops.css';
 
-/**
- * Format price to ensure Rs. and amount stay joined by non-breaking space
- */
+
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 
-/**
- * Individual Product Card for ALL DROPS Collection
- */
+
 function DropsProductCard({ product }) {
   const { addItem, openCart } = useCart();
   const [currentImageIdx, setCurrentImageIdx] = useState(0);

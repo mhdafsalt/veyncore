@@ -606,7 +606,32 @@ export default function AdminDashboard() {
   // =========================================================================
   // CONTENT SECTION HANDLERS (SUBCATEGORIES, HERO, ANNOUNCEMENTS, SWIPE)
   // =========================================================================
-  const handleOpenItemModal = (type, isEdit = false, index = -1) => {
+  const isLockedSubcategoryItem = (sub) => {
+    const idLower = String(sub?.id || '').trim().toLowerCase();
+    const labelUpper = String(sub?.label || '').replace(/⚡|⚡️/g, '').trim().toUpperCase();
+    return idLower === 'home' || labelUpper === 'HOME' || idLower === 'all-drops' || idLower === 'all-drops-obj' || labelUpper === 'ALL DROPS';
+  };
+
+  const getLowestAvailableSubcategorySortOrder = (list, mainCategory, excludeIndex = -1) => {
+    const targetMain = mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+    const used = new Set();
+    (list || []).forEach((s, idx) => {
+      if (idx === excludeIndex) return;
+      const itemMain = s?.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+      if (itemMain !== targetMain || isLockedSubcategoryItem(s)) return;
+      const num = Number(s?.sortOrder);
+      if (Number.isInteger(num) && num >= 3) {
+        used.add(num);
+      }
+    });
+    let candidate = 3;
+    while (used.has(candidate)) {
+      candidate += 1;
+    }
+    return candidate;
+  };
+
+  const handleOpenItemModal = (type, isEdit = false, index = -1, extraDefaults = {}) => {
     const sectionList = siteContent?.[type] || [];
     const item = isEdit && index >= 0 ? sectionList[index] : {};
 
@@ -617,10 +642,19 @@ export default function AdminDashboard() {
       title: isEdit ? `EDIT ${type.toUpperCase()}` : `ADD TO ${type.toUpperCase()}`,
     });
 
-    const defaultData =
-      type === 'heroSlides'
-        ? { targetSection: 'VEYN-SELECTS', href: '/collections/all-drops', active: true }
-        : { active: true };
+    let defaultData = { active: true, ...extraDefaults };
+    if (type === 'heroSlides') {
+      defaultData = { targetSection: 'VEYN-SELECTS', href: '/collections/all-drops', active: true, ...extraDefaults };
+    } else if (type === 'subcategories' && !isEdit) {
+      const targetMain = extraDefaults.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+      const nextSortOrder = getLowestAvailableSubcategorySortOrder(sectionList, targetMain);
+      defaultData = {
+        mainCategory: targetMain,
+        sortOrder: nextSortOrder,
+        active: true,
+        ...extraDefaults,
+      };
+    }
 
     setItemFormData(isEdit ? { ...item } : defaultData);
     setIsItemModalOpen(true);
@@ -634,8 +668,69 @@ export default function AdminDashboard() {
       const currentList = [...(siteContent?.[type] || [])];
 
       const preparedData = { ...itemFormData };
-      if (type === 'subcategories' && preparedData.label) {
-        preparedData.label = String(preparedData.label).trim().toUpperCase();
+      if (type === 'subcategories') {
+        preparedData.mainCategory =
+          preparedData.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+        if (preparedData.label) {
+          preparedData.label = String(preparedData.label).trim().toUpperCase();
+        }
+
+        const subIdLower = String(preparedData.id || '').trim().toLowerCase();
+        const subLabelUpper = String(preparedData.label || '').replace(/⚡|⚡️/g, '').trim().toUpperCase();
+        const lockedPos =
+          subIdLower === 'home' || subLabelUpper === 'HOME'
+            ? 1
+            : subIdLower === 'all-drops' || subIdLower === 'all-drops-obj' || subLabelUpper === 'ALL DROPS'
+            ? 2
+            : null;
+
+        if (lockedPos !== null) {
+          preparedData.sortOrder = lockedPos;
+        } else {
+          const existingSort = isEdit && index >= 0 ? currentList[index]?.sortOrder : undefined;
+          let candidateOrder;
+          if (
+            preparedData.sortOrder === '' ||
+            preparedData.sortOrder === undefined ||
+            preparedData.sortOrder === null ||
+            !Number.isFinite(Number(preparedData.sortOrder))
+          ) {
+            if (existingSort !== undefined && existingSort !== null && Number.isFinite(Number(existingSort))) {
+              candidateOrder = Math.max(3, Number(existingSort));
+            } else {
+              candidateOrder = getLowestAvailableSubcategorySortOrder(
+                currentList,
+                preparedData.mainCategory,
+                isEdit ? index : -1
+              );
+            }
+          } else {
+            candidateOrder = Number(preparedData.sortOrder);
+            if (!Number.isInteger(candidateOrder) || candidateOrder < 3) {
+              showToast('Positions 1 and 2 are permanently locked for HOME and ALL DROPS. Choose 3 or higher.', 'error');
+              setIsSaving(false);
+              return;
+            }
+          }
+
+          const duplicateEntry = currentList.find((other, idx) => {
+            if (isEdit && idx === index) return false;
+            const otherMain = other?.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+            if (otherMain !== preparedData.mainCategory || isLockedSubcategoryItem(other)) return false;
+            return Number(other?.sortOrder) === candidateOrder;
+          });
+
+          if (duplicateEntry) {
+            showToast(
+              `Sort Order ${candidateOrder} is already occupied by "${duplicateEntry.label || duplicateEntry.id}" in ${preparedData.mainCategory}. Choose an available position.`,
+              'error'
+            );
+            setIsSaving(false);
+            return;
+          }
+
+          preparedData.sortOrder = candidateOrder;
+        }
       }
       if (type === 'swipeCategories') {
         preparedData.targetSection = preparedData.targetSection || 'VEYN-SELECTS';
@@ -680,15 +775,15 @@ export default function AdminDashboard() {
         body: JSON.stringify({ items: currentList }),
       });
 
-      // Same-origin fallback if cross-origin proxy fails
-      if (!res.ok) {
+      // Same-origin fallback only if network/proxy unreachable (never swallow 4xx validation errors)
+      if (!res.ok && (res.status >= 500 || res.status === 404)) {
         try {
           const fbRes = await fetch(`/api/content/${type}`, {
             method: 'PUT',
             headers: getAuthHeaders(),
             body: JSON.stringify({ items: currentList }),
           });
-          if (fbRes.ok) {
+          if (fbRes.ok || (fbRes.status >= 400 && fbRes.status < 500)) {
             res = fbRes;
           }
         } catch (_) {}
@@ -710,6 +805,104 @@ export default function AdminDashboard() {
       }
     } catch (err) {
       showToast('Error saving content', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveSubcategorySortOrders = async (updatesByRawIndex) => {
+    if (!updatesByRawIndex || Object.keys(updatesByRawIndex).length === 0) return true;
+    try {
+      setIsSaving(true);
+      const currentList = [...(siteContent?.subcategories || [])];
+
+      for (const [rawIdxStr, newOrder] of Object.entries(updatesByRawIndex)) {
+        const rawIdx = Number(rawIdxStr);
+        const parsedOrder = Number(newOrder);
+        if (!Number.isInteger(rawIdx) || !currentList[rawIdx] || !Number.isFinite(parsedOrder)) continue;
+        const rowItem = currentList[rawIdx];
+        if (isLockedSubcategoryItem(rowItem)) continue;
+        if (!Number.isInteger(parsedOrder) || parsedOrder < 3) {
+          showToast('Positions 1 and 2 are locked for HOME and ALL DROPS. Sort Order must be 3 or higher.', 'error');
+          setIsSaving(false);
+          return false;
+        }
+        currentList[rawIdx] = {
+          ...rowItem,
+          sortOrder: parsedOrder,
+        };
+      }
+
+      // Enforce unique sortOrder (>= 3) per mainCategory on modified rows
+      const seenOrdersByMain = {
+        'VEYN-SELECTS': new Map(),
+        'VEYN-OBJECTS': new Map(),
+      };
+      for (let i = 0; i < currentList.length; i++) {
+        const entry = currentList[i];
+        if (!entry || isLockedSubcategoryItem(entry)) continue;
+        const entryMain = entry.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+        const orderNum = Number(entry.sortOrder);
+        if (!Number.isInteger(orderNum) || orderNum < 3) continue;
+        const existing = seenOrdersByMain[entryMain].get(orderNum);
+        const wasUpdated = Object.prototype.hasOwnProperty.call(updatesByRawIndex, String(i));
+        if (existing && (wasUpdated || existing.wasUpdated)) {
+          showToast(
+            `Duplicate Sort Order ${orderNum} in ${entryMain}: already assigned to "${existing.label}". Choose a unique number.`,
+            'error'
+          );
+          setIsSaving(false);
+          return false;
+        }
+        if (!existing || wasUpdated) {
+          seenOrdersByMain[entryMain].set(orderNum, {
+            label: entry.label || entry.id || 'Category',
+            wasUpdated,
+          });
+        }
+      }
+
+      setSiteContent((prev) => ({
+        ...(prev || {}),
+        subcategories: currentList,
+      }));
+
+      let res = await fetch(`${API_BASE_URL}/api/content/subcategories`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ items: currentList }),
+      });
+
+      if (!res.ok && (res.status >= 500 || res.status === 404)) {
+        try {
+          const fbRes = await fetch('/api/content/subcategories', {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ items: currentList }),
+          });
+          if (fbRes.ok || (fbRes.status >= 400 && fbRes.status < 500)) res = fbRes;
+        } catch (_) {}
+      }
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast('Subcategory display order updated.', 'success');
+        if (Array.isArray(data.data)) {
+          setSiteContent((prev) => ({
+            ...(prev || {}),
+            subcategories: data.data,
+          }));
+        }
+        fetchContent();
+        return true;
+      }
+
+      showToast(data.message || 'Failed to save sort order', 'error');
+      fetchContent();
+      return false;
+    } catch (err) {
+      showToast('Error saving sort order', 'error');
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -1003,11 +1196,13 @@ export default function AdminDashboard() {
             <AdminSubcategories
               subcategories={siteContent?.subcategories || []}
               loading={loadingContent}
+              isSaving={isSaving}
               onRefresh={fetchContent}
-              onAddItem={() => handleOpenItemModal('subcategories', false)}
+              onAddItem={(mainCategory) => handleOpenItemModal('subcategories', false, -1, { mainCategory })}
               onEditItem={(idx) => handleOpenItemModal('subcategories', true, idx)}
               onDeleteItem={(idx) => handleDeleteContentItem('subcategories', idx)}
               onToggleItem={(idx, field) => handleToggleContentItem('subcategories', idx, field)}
+              onSaveSortOrders={handleSaveSubcategorySortOrders}
             />
           )}
 

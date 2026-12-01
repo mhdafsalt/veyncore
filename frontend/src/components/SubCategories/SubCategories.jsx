@@ -41,6 +41,7 @@ const SUBCATEGORIES_CACHE_TTL_MS = 60 * 1000;
 let cachedSubcategories = null;
 let cachedSubcategoriesTimestamp = 0;
 let subcategoriesInFlight = null;
+let hasSubcategoriesHydrated = false;
 
 function getValidCachedSubcategories() {
   if (!Array.isArray(cachedSubcategories) || cachedSubcategories.length === 0) {
@@ -106,11 +107,11 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [dynamicSubcategories, setDynamicSubcategories] = useState(
-    () => (Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0 ? cachedSubcategories : [])
+    () => (hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0 ? cachedSubcategories : [])
   );
   const [productCatalog, setProductCatalog] = useState([]);
   const [isLoading, setIsLoading] = useState(
-    () => !(Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0)
+    () => !(hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0)
   );
 
   const containerRef = useRef(null);
@@ -132,6 +133,8 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
 
   // Fetch dynamic subcategories with shared in-memory cache and deduplication
   useEffect(() => {
+    hasSubcategoriesHydrated = true;
+
     const freshCached = getValidCachedSubcategories();
     if (freshCached) {
       setDynamicSubcategories((prev) => (areSubcategoryListsEqual(prev, freshCached) ? prev : freshCached));
@@ -222,19 +225,83 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       result.push(item);
     };
 
-    // 1. Add base navigation links (HOME and ALL DROPS) first so tab ordering is perfectly stable
-    baseNav.forEach((base) => {
-      addUnique(base);
-    });
+    // 1. Dynamic subcategories configured in backend / admin, strictly sorted by ascending numeric sortOrder
+    const getLockedTier = (item) => {
+      const idNorm = String(item?.id || '').toLowerCase().trim();
+      const labelNorm = norm(item?.label || '');
+      if (idNorm === 'home' || labelNorm === 'HOME') return 1;
+      if (idNorm === 'all-drops' || idNorm === 'all-drops-obj' || labelNorm === 'ALL DROPS') return 2;
+      return 3;
+    };
 
-    // 2. Dynamic subcategories configured in backend / admin
-    const adminItems = (dynamicSubcategories || []).filter(
-      (sub) => sub.mainCategory === activeMainCategory && sub.active !== false
+    const getSortOrderNum = (item) => {
+      if (item?.sortOrder === '' || item?.sortOrder === null || item?.sortOrder === undefined) {
+        return Number.MAX_SAFE_INTEGER;
+      }
+      const num = Number(item.sortOrder);
+      return Number.isFinite(num) ? num : Number.MAX_SAFE_INTEGER;
+    };
+
+    const sortedAdminItems = (dynamicSubcategories || [])
+      .filter(
+        (sub) =>
+          (sub.mainCategory || 'VEYN-SELECTS') === activeMainCategory &&
+          sub.active !== false
+      )
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const tierDiff = getLockedTier(a.item) - getLockedTier(b.item);
+        if (tierDiff !== 0) return tierDiff;
+        const diff = getSortOrderNum(a.item) - getSortOrderNum(b.item);
+        return diff !== 0 ? diff : a.idx - b.idx;
+      })
+      .map(({ item }) => item);
+
+    // 2. Lock HOME at position 1 and ALL DROPS at position 2 independently per mainCategory
+    const adminHome = sortedAdminItems.find((item) => getLockedTier(item) === 1);
+    const baseHome = baseNav.find((base) => getLockedTier(base) === 1);
+    if (adminHome || baseHome) {
+      addUnique(adminHome || baseHome);
+    }
+
+    const adminAllDrops = sortedAdminItems.find((item) => getLockedTier(item) === 2);
+    const baseAllDrops = baseNav.find((base) => getLockedTier(base) === 2);
+    if (adminAllDrops || baseAllDrops) {
+      addUnique(adminAllDrops || baseAllDrops);
+    }
+
+    // 3. Remaining categories (position 3+) in exact ascending Admin sortOrder
+    const remainingAdminItems = sortedAdminItems.filter((item) => getLockedTier(item) === 3);
+    const remainingLabels = new Set(remainingAdminItems.map((item) => norm(item.label)));
+    const remainingIds = new Set(
+      remainingAdminItems.map((item) => (item.id || toSlug(item.label)).toLowerCase().trim())
+    );
+    const remainingSlugs = new Set(
+      remainingAdminItems.map((item) => toCategorySlug(item.label || item.id)).filter(Boolean)
     );
 
-    if (adminItems && adminItems.length > 0) {
-      adminItems.forEach((item) => addUnique(item));
+    // Preserve fallback essential base tab (e.g. LAUNCH SALE) only if Admin has not configured custom tabs for this main category
+    const hasConfiguredAdminForMain = (dynamicSubcategories || []).some(
+      (sub) => (sub.mainCategory || 'VEYN-SELECTS') === activeMainCategory
+    );
+    if (!hasConfiguredAdminForMain) {
+      baseNav
+        .filter((base) => getLockedTier(base) === 3)
+        .forEach((base) => {
+          const bLabel = norm(base.label);
+          const bId = (base.id || toSlug(base.label)).toLowerCase().trim();
+          const bSlug = toCategorySlug(base.label || base.id);
+          const isConfigured =
+            remainingLabels.has(bLabel) ||
+            remainingIds.has(bId) ||
+            (bSlug && remainingSlugs.has(bSlug));
+          if (!isConfigured) {
+            addUnique(base);
+          }
+        });
     }
+
+    remainingAdminItems.forEach((item) => addUnique(item));
 
     // 3. Dynamically append any categories from real products only after dynamic subcategories finish loading
     if (!isLoading) {

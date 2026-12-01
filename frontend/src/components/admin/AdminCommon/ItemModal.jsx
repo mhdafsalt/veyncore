@@ -377,6 +377,44 @@ export default function ItemModal({
     }));
   };
 
+  const isLockedSubcategory = (sub) => {
+    const idLower = String(sub?.id || '').trim().toLowerCase();
+    const labelUpper = String(sub?.label || '').replace(/⚡|⚡️/g, '').trim().toUpperCase();
+    return (
+      idLower === 'home' ||
+      labelUpper === 'HOME' ||
+      idLower === 'all-drops' ||
+      idLower === 'all-drops-obj' ||
+      labelUpper === 'ALL DROPS'
+    );
+  };
+
+  const getOccupiedSortOrderMap = (targetMain, excludeIdx = -1, excludeId = '') => {
+    const normalizedMain = targetMain === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+    const occupied = new Map();
+    const list = Array.isArray(siteContent?.subcategories) ? siteContent.subcategories : [];
+    list.forEach((sub, idx) => {
+      if (excludeIdx >= 0 && idx === excludeIdx) return;
+      if (excludeId && sub?.id && String(sub.id) === String(excludeId)) return;
+      const itemMain = sub?.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+      if (itemMain !== normalizedMain || isLockedSubcategory(sub)) return;
+      const num = Number(sub?.sortOrder);
+      if (Number.isInteger(num) && num >= 3 && !occupied.has(num)) {
+        occupied.set(num, String(sub?.label || sub?.id || 'Assigned').trim());
+      }
+    });
+    return occupied;
+  };
+
+  const getLowestFreeSortOrder = (targetMain, excludeIdx = -1, excludeId = '') => {
+    const occupied = getOccupiedSortOrderMap(targetMain, excludeIdx, excludeId);
+    let candidate = 3;
+    while (occupied.has(candidate)) {
+      candidate += 1;
+    }
+    return candidate;
+  };
+
   // Handle Main Category Change
   const handleMainCategoryChange = (newMain) => {
     const newDropsPath =
@@ -399,10 +437,18 @@ export default function ItemModal({
         updatedHref = newHomePath;
       }
 
+      const excludeIdx = config?.isEdit ? config.index : -1;
+      const nextOccupied = getOccupiedSortOrderMap(newMain, excludeIdx, prev.id);
+      const currentOrderNum = Number(prev.sortOrder);
+      const needsNewSlot =
+        !isLockedSubcategory(prev) &&
+        (!config?.isEdit || !Number.isInteger(currentOrderNum) || currentOrderNum < 3 || nextOccupied.has(currentOrderNum));
+
       return {
         ...prev,
         mainCategory: newMain,
         href: updatedHref,
+        ...(needsNewSlot ? { sortOrder: getLowestFreeSortOrder(newMain, excludeIdx, prev.id) } : {}),
       };
     });
   };
@@ -554,6 +600,116 @@ export default function ItemModal({
                   <option value="VEYN-SELECTS">VEYN-SELECTS</option>
                   <option value="VEYN-OBJECTS">VEYN-OBJECTS</option>
                 </select>
+              </div>
+
+              <div className="admin-form-group">
+                <label className="admin-form-label" htmlFor="subcategory-sort-order">
+                  DISPLAY SORT ORDER
+                </label>
+                {(() => {
+                  const subIdLower = String(formData.id || '').trim().toLowerCase();
+                  const subLabelUpper = String(formData.label || '').replace(/⚡|⚡️/g, '').trim().toUpperCase();
+                  const lockedPos =
+                    subIdLower === 'home' || subLabelUpper === 'HOME'
+                      ? 1
+                      : subIdLower === 'all-drops' || subIdLower === 'all-drops-obj' || subLabelUpper === 'ALL DROPS'
+                      ? 2
+                      : null;
+
+                  if (lockedPos !== null) {
+                    return (
+                      <>
+                        <input
+                          id="subcategory-sort-order"
+                          type="number"
+                          className="admin-form-input"
+                          value={lockedPos}
+                          disabled
+                          readOnly
+                        />
+                        <div className="admin-route-hint">
+                          <span>
+                            Position {lockedPos} is permanently locked ({lockedPos === 1 ? 'HOME' : 'ALL DROPS'}).
+                          </span>
+                        </div>
+                      </>
+                    );
+                  }
+
+                  const currentMain =
+                    formData.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+                  const excludeIdx = config?.isEdit ? config.index : -1;
+                  const occupiedMap = getOccupiedSortOrderMap(currentMain, excludeIdx, formData.id);
+                  const numericOrder = Number(formData.sortOrder);
+                  const maxOccupied =
+                    occupiedMap.size > 0 ? Math.max(...Array.from(occupiedMap.keys())) : 3;
+                  const maxOption = Math.max(
+                    15,
+                    maxOccupied + 4,
+                    Number.isInteger(numericOrder) ? numericOrder + 2 : 3
+                  );
+                  const sortOptions = [];
+                  for (let n = 3; n <= maxOption; n++) {
+                    sortOptions.push(n);
+                  }
+                  const hasLegacySubThree =
+                    Number.isFinite(numericOrder) &&
+                    formData.sortOrder !== '' &&
+                    formData.sortOrder !== null &&
+                    numericOrder < 3;
+
+                  return (
+                    <>
+                      <select
+                        id="subcategory-sort-order"
+                        className="admin-form-select"
+                        value={
+                          formData.sortOrder === undefined || formData.sortOrder === null
+                            ? ''
+                            : formData.sortOrder
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            sortOrder: val === '' ? '' : Number(val),
+                          }));
+                        }}
+                      >
+                        {hasLegacySubThree && (
+                          <option value={numericOrder} disabled style={{ color: '#9ca3af' }}>
+                            {numericOrder} — Unavailable (Select 3 or higher)
+                          </option>
+                        )}
+                        {sortOptions.map((n) => {
+                          const occupier = occupiedMap.get(n);
+                          const isOccupied = Boolean(occupier);
+                          const isCurrent = config?.isEdit && numericOrder === n && !isOccupied;
+                          return (
+                            <option
+                              key={n}
+                              value={n}
+                              disabled={isOccupied}
+                              style={isOccupied ? { color: '#9ca3af' } : undefined}
+                            >
+                              {isOccupied
+                                ? `${n} — Unavailable (${occupier})`
+                                : isCurrent
+                                ? `${n} (Current)`
+                                : `${n}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <div className="admin-route-hint">
+                        <span>
+                          Positions 1 (HOME) and 2 (ALL DROPS) are locked. Occupied numbers in{' '}
+                          {currentMain} are disabled to keep every position unique.
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Dynamic Target Link / Route Section */}

@@ -37,7 +37,7 @@ export default function AdminProducts({
         <div>
           <h1 className="admin-view__title">PRODUCTS INVENTORY</h1>
           <p className="admin-view__subtitle">
-            Dynamic management for VEYN-SELECTS denims &amp; VEYN-OBJECTS utilitarian hardware.
+             VEYN-SELECTS  &amp; VEYN-OBJECTS 
           </p>
         </div>
         <div className="admin-view__actions">

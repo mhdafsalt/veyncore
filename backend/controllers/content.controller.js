@@ -25,6 +25,50 @@ const DEFAULT_CONTENT = {
 };
 
 /**
+ * Identify fixed-position default categories (1 = HOME, 2 = ALL DROPS) per mainCategory.
+ */
+const getLockedSubcategoryPosition = (item) => {
+  const idNorm = String(item?.id || '').trim().toLowerCase();
+  const labelNorm = String(item?.label || '')
+    .replace(/⚡|⚡️/g, '')
+    .trim()
+    .toUpperCase();
+  if (idNorm === 'home' || labelNorm === 'HOME') return 1;
+  if (idNorm === 'all-drops' || idNorm === 'all-drops-obj' || labelNorm === 'ALL DROPS') return 2;
+  return null;
+};
+
+/**
+ * Parse numeric sortOrder safely without silently overwriting valid numeric strings.
+ */
+const parseSortOrder = (value, fallback = 0) => {
+  if (value === '' || value === null || value === undefined) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+/**
+ * Stably sort subcategories with HOME (1) and ALL DROPS (2) locked first,
+ * followed by remaining categories in ascending numeric sortOrder.
+ */
+const sortSubcategoriesList = (list = []) =>
+  [...list]
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const lockA = getLockedSubcategoryPosition(a.item);
+      const lockB = getLockedSubcategoryPosition(b.item);
+      const tierA = lockA ?? 3;
+      const tierB = lockB ?? 3;
+      if (tierA !== tierB) return tierA - tierB;
+
+      const orderA = parseSortOrder(a.item?.sortOrder, Number.MAX_SAFE_INTEGER);
+      const orderB = parseSortOrder(b.item?.sortOrder, Number.MAX_SAFE_INTEGER);
+      if (orderA !== orderB) return orderA - orderB;
+      return a.idx - b.idx;
+    })
+    .map(({ item }) => item);
+
+/**
  * GET /api/content
  * Retrieve current dynamic site content (auto-creates empty structure if none exists)
  */
@@ -41,12 +85,16 @@ export const getContent = async (req, res) => {
 
     // Reflect subcategories from MongoDB Atlas subcategories collection (returns all for admin)
     try {
-      const atlasSubs = await Subcategory.find({}).sort({ sortOrder: 1 }).lean();
+      const atlasSubs = await Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean();
       if (atlasSubs && atlasSubs.length > 0) {
-        contentObj.subcategories = atlasSubs;
+        contentObj.subcategories = sortSubcategoriesList(atlasSubs);
+      } else if (Array.isArray(contentObj.subcategories)) {
+        contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
       }
     } catch (e) {
-      // Fallback to embedded array if query fails
+      if (Array.isArray(contentObj.subcategories)) {
+        contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
+      }
     }
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -91,12 +139,19 @@ export const getSectionContent = async (req, res) => {
     if (section === 'subcategories') {
       try {
         const query = req.query.activeOnly === 'true' ? { active: true } : {};
-        const atlasSubcategories = await Subcategory.find(query).sort({ sortOrder: 1 }).lean();
+        const atlasSubcategories = await Subcategory.find(query).sort({ sortOrder: 1, _id: 1 }).lean();
         if (atlasSubcategories && atlasSubcategories.length > 0) {
-          sectionData = atlasSubcategories;
+          sectionData = sortSubcategoriesList(atlasSubcategories);
+        } else if (Array.isArray(sectionData)) {
+          const filtered = req.query.activeOnly === 'true'
+            ? sectionData.filter((s) => s.active !== false)
+            : sectionData;
+          sectionData = sortSubcategoriesList(filtered);
         }
       } catch (e) {
-        // Fallback to embedded array if query fails
+        if (Array.isArray(sectionData)) {
+          sectionData = sortSubcategoriesList(sectionData);
+        }
       }
     }
 
@@ -142,6 +197,8 @@ export const updateSectionContent = async (req, res) => {
       }
     }
 
+    let syncedSubcategoriesResponse = null;
+
     // Validate and sanitize if array section
     if (section === 'announcements') {
       const list = Array.isArray(sectionData) ? sectionData : [];
@@ -155,18 +212,162 @@ export const updateSectionContent = async (req, res) => {
         }));
     } else if (section === 'subcategories') {
       const list = Array.isArray(sectionData) ? sectionData : [];
-      sectionData = list
+      let existingAtlasDocs = [];
+      try {
+        existingAtlasDocs = await Subcategory.find({}).lean();
+      } catch (_) {}
+
+      const existingByObjectId = new Map();
+      const existingByMainAndId = new Map();
+      existingAtlasDocs.forEach((doc) => {
+        if (doc._id) existingByObjectId.set(String(doc._id), doc);
+        const mainCat = doc.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+        if (doc.id) existingByMainAndId.set(`${mainCat}::${doc.id}`, doc);
+        if (doc.slug) existingByMainAndId.set(`${mainCat}::${doc.slug}`, doc);
+      });
+
+      const preparedSubcategories = list
         .filter((item) => item && (item.label || item.id))
-        .map((item, idx) => ({
-          id: String(item.id || item._id || `sub-${Date.now()}-${idx}`),
-          mainCategory: item.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS',
-          label: String(item.label || '').trim().toUpperCase(),
-          href: String(item.href || '#').trim(),
-          image: String(item.image || '').trim(),
-          isGlow: Boolean(item.isGlow),
-          sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
-          active: item.active !== false,
-        }));
+        .map((item, idx) => {
+          const mainCategory = item.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+          const rawId = String(item.id || item._id || `sub-${Date.now()}-${idx}`).trim();
+          const matchedDoc =
+            (item._id && existingByObjectId.get(String(item._id))) ||
+            existingByMainAndId.get(`${mainCategory}::${rawId}`) ||
+            null;
+
+          const labelUpper = String(item.label || '').trim().toUpperCase();
+          const lockedPos = getLockedSubcategoryPosition({ id: rawId, label: labelUpper });
+
+          const fallbackOrder =
+            matchedDoc && matchedDoc.sortOrder !== undefined && matchedDoc.sortOrder !== null
+              ? parseSortOrder(matchedDoc.sortOrder, idx + 3)
+              : idx + 3;
+
+          let resolvedSortOrder = parseSortOrder(item.sortOrder, fallbackOrder);
+          const rawExplicitSort =
+            item.sortOrder !== undefined && item.sortOrder !== null && item.sortOrder !== ''
+              ? Number(item.sortOrder)
+              : null;
+          const existingSort =
+            matchedDoc && matchedDoc.sortOrder !== undefined && matchedDoc.sortOrder !== null
+              ? parseSortOrder(matchedDoc.sortOrder, lockedPos !== null ? lockedPos : 3)
+              : null;
+          const sortModifiedOrNew =
+            !matchedDoc ||
+            matchedDoc.mainCategory !== mainCategory ||
+            (existingSort !== null && resolvedSortOrder !== existingSort);
+
+          if (lockedPos !== null) {
+            // Preserve existing DB value if untouched on an unrelated save; enforce 1/2 if new or updated
+            const untouchedExisting =
+              matchedDoc &&
+              existingSort !== null &&
+              resolvedSortOrder === existingSort;
+            resolvedSortOrder = untouchedExisting ? resolvedSortOrder : lockedPos;
+          } else if (sortModifiedOrNew && resolvedSortOrder < 3) {
+            return {
+              _validationError: `Positions 1 and 2 are locked for HOME and ALL DROPS. Sort Order for "${labelUpper || rawId}" in ${mainCategory} must be 3 or higher.`,
+            };
+          } else if (!matchedDoc && rawExplicitSort !== null && Number.isFinite(rawExplicitSort) && rawExplicitSort < 3) {
+            return {
+              _validationError: `Positions 1 and 2 are locked for HOME and ALL DROPS. Sort Order for "${labelUpper || rawId}" in ${mainCategory} must be 3 or higher.`,
+            };
+          }
+
+          return {
+            _matchedObjectId: matchedDoc?._id || null,
+            _lockedPos: lockedPos,
+            _sortChanged: sortModifiedOrNew,
+            id: rawId,
+            slug: String(item.slug || matchedDoc?.slug || rawId).trim(),
+            parentCategory: mainCategory,
+            mainCategory,
+            label: labelUpper,
+            href: String(item.href || '#').trim(),
+            image: String(item.image || '').trim(),
+            isGlow: Boolean(item.isGlow),
+            sortOrder: resolvedSortOrder,
+            active: item.active !== false,
+          };
+        });
+
+      const invalidSortEntry = preparedSubcategories.find((entry) => entry._validationError);
+      if (invalidSortEntry) {
+        return res.status(400).json({
+          success: false,
+          message: invalidSortEntry._validationError,
+        });
+      }
+
+      // Enforce unique sortOrder (>= 3) per mainCategory for non-locked subcategories
+      const occupiedByMain = {
+        'VEYN-SELECTS': new Map(),
+        'VEYN-OBJECTS': new Map(),
+      };
+      for (const entry of preparedSubcategories) {
+        if (entry._lockedPos !== null) continue;
+        const mainMap = occupiedByMain[entry.mainCategory];
+        const existingEntry = mainMap.get(entry.sortOrder);
+        if (existingEntry && (entry._sortChanged || existingEntry._sortChanged)) {
+          return res.status(400).json({
+            success: false,
+            message: `Duplicate Sort Order ${entry.sortOrder} in ${entry.mainCategory}: already assigned to "${existingEntry.label || existingEntry.id}". Each category must have a unique Sort Order starting from 3.`,
+          });
+        }
+        if (!existingEntry || entry._sortChanged) {
+          mainMap.set(entry.sortOrder, entry);
+        }
+      }
+
+      const sortedPrepared = sortSubcategoriesList(preparedSubcategories);
+      sectionData = sortedPrepared.map(
+        ({ _matchedObjectId, _lockedPos, _sortChanged, ...embeddedFields }) => embeddedFields
+      );
+
+      // Non-destructive targeted sync to MongoDB Subcategory collection (preserves existing _id & timestamps)
+      try {
+        const retainedObjectIds = new Set();
+        const bulkOps = [];
+
+        sortedPrepared.forEach((entry) => {
+          const { _matchedObjectId, _lockedPos, _sortChanged, ...docFields } = entry;
+          if (_matchedObjectId) {
+            retainedObjectIds.add(String(_matchedObjectId));
+            bulkOps.push({
+              updateOne: {
+                filter: { _id: _matchedObjectId },
+                update: { $set: docFields },
+              },
+            });
+          } else {
+            bulkOps.push({
+              insertOne: {
+                document: docFields,
+              },
+            });
+          }
+        });
+
+        existingAtlasDocs.forEach((existingDoc) => {
+          if (existingDoc._id && !retainedObjectIds.has(String(existingDoc._id))) {
+            bulkOps.push({
+              deleteOne: {
+                filter: { _id: existingDoc._id },
+              },
+            });
+          }
+        });
+
+        if (bulkOps.length > 0) {
+          await Subcategory.bulkWrite(bulkOps, { ordered: false });
+        }
+
+        const atlasAfterSync = await Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean();
+        syncedSubcategoriesResponse = sortSubcategoriesList(atlasAfterSync);
+      } catch (syncErr) {
+        console.error('[Content Controller] Error syncing subcategories to MongoDB Atlas:', syncErr);
+      }
     } else if (section === 'heroSlides') {
       const list = Array.isArray(sectionData) ? sectionData : [];
       sectionData = list
@@ -203,35 +404,10 @@ export const updateSectionContent = async (req, res) => {
     content.markModified(section);
     await content.save();
 
-    // Keep dedicated subcategories collection in MongoDB Atlas in 100% sync
-    if (section === 'subcategories' && Array.isArray(sectionData)) {
-      try {
-        await Subcategory.deleteMany({});
-        if (sectionData.length > 0) {
-          await Subcategory.insertMany(
-            sectionData.map((item, idx) => ({
-              id: String(item.id || `sub-${Date.now()}-${idx}`),
-              slug: String(item.id || `sub-${Date.now()}-${idx}`),
-              parentCategory: item.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS',
-              mainCategory: item.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS',
-              label: String(item.label || '').trim().toUpperCase(),
-              href: String(item.href || '#').trim(),
-              image: String(item.image || '').trim(),
-              isGlow: Boolean(item.isGlow),
-              sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
-              active: item.active !== false,
-            }))
-          );
-        }
-      } catch (syncErr) {
-        console.error('[Content Controller] Error syncing subcategories to MongoDB Atlas:', syncErr);
-      }
-    }
-
     return res.status(200).json({
       success: true,
       message: `Section "${section}" updated successfully.`,
-      data: content[section],
+      data: section === 'subcategories' && syncedSubcategoriesResponse ? syncedSubcategoriesResponse : content[section],
     });
   } catch (error) {
     console.error(`[Content Controller] Error updating section "${req.params?.section}":`, error);

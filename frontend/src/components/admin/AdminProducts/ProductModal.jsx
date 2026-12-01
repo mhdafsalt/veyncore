@@ -433,8 +433,8 @@ export default function ProductModal({
                   }));
                 }}
               >
-                <option value="VEYN-SELECTS">VEYN-SELECTS (Denims &amp; Apparel)</option>
-                <option value="VEYN-OBJECTS">VEYN-OBJECTS (Utilitarian Hardware &amp; Chains)</option>
+                <option value="VEYN-SELECTS">VEYN-SELECTS</option>
+                <option value="VEYN-OBJECTS">VEYN-OBJECTS </option>
               </select>
             </div>
 
