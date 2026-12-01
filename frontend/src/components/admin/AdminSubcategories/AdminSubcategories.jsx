@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import './AdminSubcategories.css';
 
 const getLockedPosition = (item) => {
@@ -38,7 +38,13 @@ export default function AdminSubcategories({
   onToggleItem,
   onSaveSortOrders,
 }) {
-  const [draftOrders, setDraftOrders] = useState({});
+  // Independent per-mainCategory draft sequence of reorderable rowKeys after drag-and-drop
+  const [draftOrderKeys, setDraftOrderKeys] = useState({
+    'VEYN-SELECTS': null,
+    'VEYN-OBJECTS': null,
+  });
+  const [dragState, setDragState] = useState(null);
+  const dragMetaRef = useRef(null);
 
   const { selectsRows, objectsRows } = useMemo(() => {
     const indexed = (subcategories || []).map((item, rawIdx) => ({
@@ -66,97 +72,147 @@ export default function AdminSubcategories({
     };
   }, [subcategories]);
 
-  const handleSortInputChange = (rowKey, value) => {
-    setDraftOrders((prev) => ({
-      ...prev,
-      [rowKey]: value,
-    }));
+  const splitAndApplyDraft = (rows, mainCategory) => {
+    const pinnedRows = rows.filter(({ item }) => getLockedPosition(item) !== null);
+    const baseReorderable = rows.filter(({ item }) => getLockedPosition(item) === null);
+
+    const draftKeys = draftOrderKeys[mainCategory];
+    if (!Array.isArray(draftKeys) || draftKeys.length === 0) {
+      return { pinnedRows, reorderableRows: baseReorderable };
+    }
+
+    const rowByKey = new Map(baseReorderable.map((r) => [r.rowKey, r]));
+    const ordered = [];
+    const seen = new Set();
+
+    draftKeys.forEach((key) => {
+      const match = rowByKey.get(key);
+      if (match && !seen.has(key)) {
+        ordered.push(match);
+        seen.add(key);
+      }
+    });
+    baseReorderable.forEach((r) => {
+      if (!seen.has(r.rowKey)) {
+        ordered.push(r);
+      }
+    });
+
+    return { pinnedRows, reorderableRows: ordered };
   };
 
-  const getEffectiveOrder = (item, rowKey) => {
-    const raw =
-      rowKey in draftOrders
-        ? draftOrders[rowKey]
-        : item?.sortOrder !== undefined && item?.sortOrder !== null
-        ? String(item.sortOrder)
-        : '';
-    if (String(raw).trim() === '') return null;
-    const num = Number(raw);
-    return Number.isInteger(num) ? num : null;
-  };
-
-  const getPendingUpdatesForSection = (rows) => {
+  const getPendingUpdatesForSection = (rows, mainCategory) => {
+    const { reorderableRows } = splitAndApplyDraft(rows, mainCategory);
     const updates = {};
+    const draftKeys = draftOrderKeys[mainCategory];
+    const hasDraft = Array.isArray(draftKeys) && draftKeys.length > 0;
     let hasChanges = false;
-    let hasInvalid = false;
-    let invalidReason = '';
-    const seenOrders = new Map();
 
-    rows.forEach(({ item, rawIdx, rowKey }) => {
-      if (getLockedPosition(item) !== null) return;
-      const effectiveOrder = getEffectiveOrder(item, rowKey);
-      const isModified = rowKey in draftOrders;
-
-      if (effectiveOrder === null || effectiveOrder < 3) {
-        if (isModified) {
-          hasInvalid = true;
-          invalidReason = 'Min Order: 3';
-        }
-        return;
-      }
-
-      const prevSeen = seenOrders.get(effectiveOrder);
-      if (prevSeen && (isModified || prevSeen.isModified)) {
-        hasInvalid = true;
-        invalidReason = `Duplicate Order (${effectiveOrder})`;
-      } else if (!prevSeen || isModified) {
-        seenOrders.set(effectiveOrder, { label: item.label || item.id, isModified });
-      }
-
-      if (!isModified) return;
+    reorderableRows.forEach(({ item, rawIdx }, idx) => {
+      const targetPos = 3 + idx;
       const savedVal =
         item.sortOrder !== undefined && item.sortOrder !== null && item.sortOrder !== ''
           ? Number(item.sortOrder)
           : null;
-      if (savedVal !== effectiveOrder) {
-        updates[rawIdx] = effectiveOrder;
-        hasChanges = true;
+      if (savedVal !== targetPos) {
+        updates[rawIdx] = targetPos;
+        if (hasDraft) {
+          hasChanges = true;
+        }
       }
     });
 
-    return { updates, hasChanges, hasInvalid, invalidReason };
+    return { updates, hasChanges, reorderableRows };
   };
 
-  const handleSaveSectionOrder = async (rows) => {
+  const handleSaveSectionOrder = async (rows, mainCategory) => {
     if (!onSaveSortOrders) return;
-    const { updates, hasChanges, hasInvalid } = getPendingUpdatesForSection(rows);
-    if (hasInvalid || !hasChanges) return;
+    const { updates, hasChanges } = getPendingUpdatesForSection(rows, mainCategory);
+    if (!hasChanges || Object.keys(updates).length === 0) return;
 
     const ok = await onSaveSortOrders(updates);
-    if (ok !== false) {
-      setDraftOrders((prev) => {
-        const next = { ...prev };
-        rows.forEach(({ rowKey }) => {
-          delete next[rowKey];
-        });
-        return next;
-      });
+    setDraftOrderKeys((prev) => ({
+      ...prev,
+      [mainCategory]: null,
+    }));
+    return ok;
+  };
+
+  const handleDiscardSectionOrder = (mainCategory) => {
+    setDraftOrderKeys((prev) => ({
+      ...prev,
+      [mainCategory]: null,
+    }));
+  };
+
+  const handleDragStartRow = (e, mainCategory, rowKey) => {
+    if (isSaving || (e.target && e.target.closest && e.target.closest('button, a'))) {
+      e.preventDefault();
+      return;
     }
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('text/plain', `${mainCategory}::${rowKey}`);
+    } catch (_) {}
+    dragMetaRef.current = { mainCategory, dragRowKey: rowKey };
+    setDragState({ mainCategory, dragRowKey: rowKey, overRowKey: null });
+  };
+
+  const handleDragOverReorderableRow = (e, mainCategory, rowKey) => {
+    const activeMeta = dragState || dragMetaRef.current;
+    if (!activeMeta || activeMeta.mainCategory !== mainCategory) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (!dragState || dragState.overRowKey !== rowKey) {
+      setDragState({ mainCategory, dragRowKey: activeMeta.dragRowKey, overRowKey: rowKey });
+    }
+  };
+
+  const handleDropOnReorderableRow = (e, mainCategory, targetRowKey, reorderableRows) => {
+    e.preventDefault();
+    const activeMeta = dragState || dragMetaRef.current;
+    const activeDragKey = activeMeta?.mainCategory === mainCategory ? activeMeta.dragRowKey : null;
+    dragMetaRef.current = null;
+    setDragState(null);
+    if (!activeDragKey || activeDragKey === targetRowKey) return;
+
+    const currentKeys = reorderableRows.map((r) => r.rowKey);
+    const fromIdx = currentKeys.indexOf(activeDragKey);
+    const toIdx = currentKeys.indexOf(targetRowKey);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const nextKeys = [...currentKeys];
+    const [moved] = nextKeys.splice(fromIdx, 1);
+    nextKeys.splice(toIdx, 0, moved);
+
+    setDraftOrderKeys((prev) => ({
+      ...prev,
+      [mainCategory]: nextKeys,
+    }));
   };
 
   const renderSection = ({ title, subtitle, mainCategory, badgeVariant, rows, addButtonLabel }) => {
-    const { hasChanges, hasInvalid, invalidReason } = getPendingUpdatesForSection(rows);
+    const { pinnedRows, reorderableRows } = splitAndApplyDraft(rows, mainCategory);
+    const { hasChanges } = getPendingUpdatesForSection(rows, mainCategory);
+    const displayRows = [
+      ...pinnedRows.map((entry) => ({
+        ...entry,
+        lockedPos: getLockedPosition(entry.item),
+        displayPosition: getLockedPosition(entry.item),
+        reorderIndex: -1,
+      })),
+      ...reorderableRows.map((entry, idx) => ({
+        ...entry,
+        lockedPos: null,
+        displayPosition: 3 + idx,
+        reorderIndex: idx,
+      })),
+    ];
 
-    const unlockedOrders = rows
-      .filter(({ item }) => getLockedPosition(item) === null)
-      .map(({ item, rowKey }) => getEffectiveOrder(item, rowKey))
-      .filter((n) => n !== null && n >= 3);
-    const maxEffective = unlockedOrders.length > 0 ? Math.max(...unlockedOrders) : 3;
-    const maxOption = Math.max(15, maxEffective + 4);
-    const baseOptions = [];
-    for (let n = 3; n <= maxOption; n++) {
-      baseOptions.push(n);
-    }
+    const dragIndexInSection =
+      dragState?.mainCategory === mainCategory
+        ? reorderableRows.findIndex((r) => r.rowKey === dragState.dragRowKey)
+        : -1;
 
     return (
       <section className="admin-card admin-subcategories__section" aria-label={title}>
@@ -165,25 +221,43 @@ export default function AdminSubcategories({
             <div className="admin-subcategories__section-title-row">
               <span className={`admin-badge admin-badge--${badgeVariant}`}>{mainCategory}</span>
               <h2 className="admin-subcategories__section-title">{title}</h2>
-              <span className="admin-subcategories__count-pill">{rows.length} tabs</span>
+              <span className="admin-subcategories__count-pill">{displayRows.length} tabs</span>
+              {hasChanges && (
+                <span className="admin-subcategories__unsaved-pill">Unsaved Order</span>
+              )}
             </div>
-            <p className="admin-subcategories__section-subtitle">{subtitle}</p>
+            <p className="admin-subcategories__section-subtitle">
+              {subtitle} Drag categories below HOME &amp; ALL DROPS to reorder, then click Save Order.
+            </p>
           </div>
 
           <div className="admin-subcategories__section-actions">
-            {(hasChanges || hasInvalid) && onSaveSortOrders && (
+            {hasChanges && (
               <button
                 type="button"
-                className="admin-btn admin-btn--outline admin-subcategories__save-order-btn"
-                onClick={() => handleSaveSectionOrder(rows)}
-                disabled={isSaving || hasInvalid}
+                className="admin-btn admin-btn--outline"
+                onClick={() => handleDiscardSectionOrder(mainCategory)}
+                disabled={isSaving}
+                title="Cancel unsaved drag changes"
+              >
+                Reset
+              </button>
+            )}
+            {onSaveSortOrders && (
+              <button
+                type="button"
+                className={`admin-btn ${
+                  hasChanges ? 'admin-btn--black' : 'admin-btn--outline'
+                } admin-subcategories__save-order-btn`}
+                onClick={() => handleSaveSectionOrder(rows, mainCategory)}
+                disabled={isSaving || !hasChanges}
                 title={
-                  hasInvalid
-                    ? 'Resolve invalid or duplicate Sort Order values (unique numbers >= 3 required).'
-                    : 'Save manual display order'
+                  hasChanges
+                    ? `Save new ${mainCategory} display order`
+                    : 'Drag categories to change order before saving'
                 }
               >
-                {isSaving ? 'Saving...' : hasInvalid ? invalidReason || 'Invalid Order' : '✓ Save Order'}
+                {isSaving ? 'Saving...' : hasChanges ? '✓ Save Order' : 'Save Order'}
               </button>
             )}
             <button
@@ -200,7 +274,7 @@ export default function AdminSubcategories({
           <table className="admin-table">
             <thead>
               <tr>
-                <th style={{ width: '110px' }}>SORT ORDER</th>
+                <th style={{ width: '132px' }}>ORDER</th>
                 <th>LABEL</th>
                 <th>TARGET ROUTE</th>
                 <th>GLOW EFFECT</th>
@@ -218,72 +292,92 @@ export default function AdminSubcategories({
                     </div>
                   </td>
                 </tr>
-              ) : rows.length > 0 ? (
-                rows.map(({ item: sub, rawIdx, rowKey }) => {
-                  const lockedPos = getLockedPosition(sub);
-                  const effectiveNum = getEffectiveOrder(sub, rowKey);
-                  const displayValue = effectiveNum !== null ? String(effectiveNum) : '';
-
-                  const occupiedByOthers = new Map();
-                  if (lockedPos === null) {
-                    rows.forEach((other) => {
-                      if (other.rowKey === rowKey || getLockedPosition(other.item) !== null) return;
-                      const otherOrder = getEffectiveOrder(other.item, other.rowKey);
-                      if (otherOrder !== null && otherOrder >= 3 && !occupiedByOthers.has(otherOrder)) {
-                        occupiedByOthers.set(otherOrder, String(other.item.label || other.item.id || 'Assigned').trim());
-                      }
-                    });
-                  }
-
-                  const isInvalidSelection =
-                    lockedPos === null &&
-                    rowKey in draftOrders &&
-                    (effectiveNum === null || effectiveNum < 3 || occupiedByOthers.has(effectiveNum));
-                  const hasLegacySubThree =
-                    lockedPos === null && effectiveNum !== null && effectiveNum < 3;
+              ) : displayRows.length > 0 ? (
+                displayRows.map(({ item: sub, rawIdx, rowKey, lockedPos, displayPosition, reorderIndex }) => {
+                  const isLocked = lockedPos !== null;
+                  const isBeingDragged =
+                    !isLocked &&
+                    dragState?.mainCategory === mainCategory &&
+                    dragState.dragRowKey === rowKey;
+                  const isDropTarget =
+                    !isLocked &&
+                    dragState?.mainCategory === mainCategory &&
+                    dragState.overRowKey === rowKey &&
+                    dragState.dragRowKey !== rowKey;
+                  const dropDirectionClass = isDropTarget
+                    ? dragIndexInSection > reorderIndex
+                      ? 'admin-subcategories__row--drop-above'
+                      : 'admin-subcategories__row--drop-below'
+                    : '';
 
                   return (
-                    <tr key={rowKey}>
+                    <tr
+                      key={rowKey}
+                      data-row-label={sub.label}
+                      data-position={displayPosition}
+                      data-locked={isLocked ? 'true' : 'false'}
+                      draggable={!isLocked && !isSaving}
+                      onDragStart={!isLocked ? (e) => handleDragStartRow(e, mainCategory, rowKey) : undefined}
+                      onDragOver={!isLocked ? (e) => handleDragOverReorderableRow(e, mainCategory, rowKey) : undefined}
+                      onDrop={
+                        !isLocked
+                          ? (e) => handleDropOnReorderableRow(e, mainCategory, rowKey, reorderableRows)
+                          : undefined
+                      }
+                      onDragEnd={() => {
+                        dragMetaRef.current = null;
+                        setDragState(null);
+                      }}
+                      className={`admin-subcategories__row ${
+                        isLocked ? 'admin-subcategories__row--locked' : 'admin-subcategories__row--draggable'
+                      } ${isBeingDragged ? 'admin-subcategories__row--dragging' : ''} ${dropDirectionClass}`}
+                    >
                       <td>
-                        {lockedPos !== null ? (
+                        {isLocked ? (
                           <span
                             className="admin-subcategories__locked-order"
-                            title={`Position ${lockedPos} is permanently fixed for ${sub.label}`}
+                            title={`Position ${lockedPos} is permanently locked (${sub.label})`}
                           >
-                            <span>{lockedPos}</span>
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                            <span>{displayPosition}</span>
                             <span className="admin-subcategories__lock-tag">FIXED</span>
                           </span>
                         ) : (
-                          <select
-                            aria-label={`Sort order for ${sub.label}`}
-                            className={`admin-subcategories__sort-input ${
-                              isInvalidSelection ? 'admin-subcategories__sort-input--invalid' : ''
-                            }`}
-                            title="Select unique display order (3 or higher; occupied slots are disabled)"
-                            value={displayValue}
-                            onChange={(e) => handleSortInputChange(rowKey, e.target.value)}
-                            disabled={isSaving}
-                          >
-                            {hasLegacySubThree && (
-                              <option value={displayValue} disabled style={{ color: '#9ca3af' }}>
-                                {displayValue} — Legacy (&lt;3)
-                              </option>
-                            )}
-                            {baseOptions.map((n) => {
-                              const occupier = occupiedByOthers.get(n);
-                              const isOccupied = Boolean(occupier);
-                              return (
-                                <option
-                                  key={n}
-                                  value={String(n)}
-                                  disabled={isOccupied}
-                                  style={isOccupied ? { color: '#9ca3af' } : undefined}
-                                >
-                                  {isOccupied ? `${n} — Occupied (${occupier})` : `${n}`}
-                                </option>
-                              );
-                            })}
-                          </select>
+                          <div className="admin-subcategories__order-cell">
+                            <span
+                              className="admin-subcategories__drag-handle"
+                              title={`Drag ${sub.label} to reorder`}
+                              aria-label={`Drag handle for ${sub.label}`}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                                <circle cx="5.5" cy="3.5" r="1.3" />
+                                <circle cx="10.5" cy="3.5" r="1.3" />
+                                <circle cx="5.5" cy="8" r="1.3" />
+                                <circle cx="10.5" cy="8" r="1.3" />
+                                <circle cx="5.5" cy="12.5" r="1.3" />
+                                <circle cx="10.5" cy="12.5" r="1.3" />
+                              </svg>
+                            </span>
+                            <span
+                              className="admin-subcategories__position-badge"
+                              aria-label={`Position ${displayPosition} for ${sub.label}`}
+                            >
+                              {displayPosition}
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td style={{ fontWeight: 700, color: '#0f172a' }}>
@@ -371,7 +465,7 @@ export default function AdminSubcategories({
               type="button"
               className="admin-btn admin-btn--outline"
               onClick={() => {
-                setDraftOrders({});
+                setDraftOrderKeys({ 'VEYN-SELECTS': null, 'VEYN-OBJECTS': null });
                 onRefresh();
               }}
               disabled={loading}

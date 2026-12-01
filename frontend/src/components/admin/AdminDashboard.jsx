@@ -707,9 +707,11 @@ export default function AdminDashboard() {
           } else {
             candidateOrder = Number(preparedData.sortOrder);
             if (!Number.isInteger(candidateOrder) || candidateOrder < 3) {
-              showToast('Positions 1 and 2 are permanently locked for HOME and ALL DROPS. Choose 3 or higher.', 'error');
-              setIsSaving(false);
-              return;
+              candidateOrder = getLowestAvailableSubcategorySortOrder(
+                currentList,
+                preparedData.mainCategory,
+                isEdit ? index : -1
+              );
             }
           }
 

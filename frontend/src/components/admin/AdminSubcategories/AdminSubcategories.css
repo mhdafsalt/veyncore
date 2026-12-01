@@ -60,6 +60,15 @@
   border-radius: 9999px;
 }
 
+.admin-subcategories__unsaved-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+  background-color: #fef3c7;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
 .admin-subcategories__section-subtitle {
   margin: 0;
   font-size: 12px;
@@ -73,44 +82,82 @@
 }
 
 .admin-subcategories__save-order-btn {
-  border-color: #0f172a;
-  color: #0f172a;
   font-weight: 700;
 }
 
-.admin-subcategories__sort-input {
-  width: 78px;
-  padding: 5px 6px;
+.admin-subcategories__row--draggable {
+  cursor: grab;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.admin-subcategories__row--draggable:active {
+  cursor: grabbing;
+}
+
+.admin-subcategories__row--dragging {
+  opacity: 0.45;
+  background-color: #f8fafc;
+}
+
+.admin-subcategories__row--drop-above td {
+  box-shadow: inset 0 2px 0 #0f172a;
+}
+
+.admin-subcategories__row--drop-below td {
+  box-shadow: inset 0 -2px 0 #0f172a;
+}
+
+.admin-subcategories__row--locked {
+  background-color: #fafafa;
+}
+
+.admin-subcategories__order-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-subcategories__drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 26px;
+  border-radius: 5px;
+  color: #94a3b8;
+  cursor: grab;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-subcategories__row--draggable:hover .admin-subcategories__drag-handle {
+  color: #0f172a;
+  background-color: #f1f5f9;
+}
+
+.admin-subcategories__position-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
+  background-color: #ffffff;
   font-size: 12.5px;
   font-weight: 700;
   color: #0f172a;
-  background-color: #ffffff;
-  text-align: center;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.admin-subcategories__sort-input:focus {
-  outline: none;
-  border-color: #0f172a;
-}
-
-.admin-subcategories__sort-input--invalid {
-  border-color: #dc2626;
-  background-color: #fef2f2;
-  color: #b91c1c;
+  user-select: none;
 }
 
 .admin-subcategories__locked-order {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
-  background-color: #f8fafc;
+  background-color: #f1f5f9;
   font-size: 12.5px;
   font-weight: 700;
   color: #475569;

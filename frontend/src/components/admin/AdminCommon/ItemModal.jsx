@@ -604,7 +604,7 @@ export default function ItemModal({
 
               <div className="admin-form-group">
                 <label className="admin-form-label" htmlFor="subcategory-sort-order">
-                  DISPLAY SORT ORDER
+                  DISPLAY POSITION
                 </label>
                 {(() => {
                   const subIdLower = String(formData.id || '').trim().toLowerCase();
@@ -621,9 +621,9 @@ export default function ItemModal({
                       <>
                         <input
                           id="subcategory-sort-order"
-                          type="number"
+                          type="text"
                           className="admin-form-input"
-                          value={lockedPos}
+                          value={`${lockedPos} — Fixed Position (${lockedPos === 1 ? 'HOME' : 'ALL DROPS'})`}
                           disabled
                           readOnly
                         />
@@ -638,73 +638,43 @@ export default function ItemModal({
 
                   const currentMain =
                     formData.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
-                  const excludeIdx = config?.isEdit ? config.index : -1;
-                  const occupiedMap = getOccupiedSortOrderMap(currentMain, excludeIdx, formData.id);
-                  const numericOrder = Number(formData.sortOrder);
-                  const maxOccupied =
-                    occupiedMap.size > 0 ? Math.max(...Array.from(occupiedMap.keys())) : 3;
-                  const maxOption = Math.max(
-                    15,
-                    maxOccupied + 4,
-                    Number.isInteger(numericOrder) ? numericOrder + 2 : 3
-                  );
-                  const sortOptions = [];
-                  for (let n = 3; n <= maxOption; n++) {
-                    sortOptions.push(n);
+                  const list = Array.isArray(siteContent?.subcategories) ? siteContent.subcategories : [];
+                  const reorderableInMain = list
+                    .filter((sub) => {
+                      const itemMain = sub?.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+                      return itemMain === currentMain && !isLockedSubcategory(sub);
+                    })
+                    .sort((a, b) => Number(a?.sortOrder ?? 999) - Number(b?.sortOrder ?? 999));
+
+                  let displayPos;
+                  if (config?.isEdit) {
+                    const idxInMain = reorderableInMain.findIndex(
+                      (sub) =>
+                        (formData._id && sub._id && String(sub._id) === String(formData._id)) ||
+                        (formData.id && sub.id && String(sub.id) === String(formData.id))
+                    );
+                    displayPos = idxInMain >= 0 ? 3 + idxInMain : 3 + reorderableInMain.length;
+                  } else {
+                    displayPos = 3 + reorderableInMain.length;
                   }
-                  const hasLegacySubThree =
-                    Number.isFinite(numericOrder) &&
-                    formData.sortOrder !== '' &&
-                    formData.sortOrder !== null &&
-                    numericOrder < 3;
 
                   return (
                     <>
-                      <select
+                      <input
                         id="subcategory-sort-order"
-                        className="admin-form-select"
+                        type="text"
+                        className="admin-form-input"
                         value={
-                          formData.sortOrder === undefined || formData.sortOrder === null
-                            ? ''
-                            : formData.sortOrder
+                          config?.isEdit
+                            ? `Position ${displayPos} (Auto-assigned)`
+                            : `Position ${displayPos} (Added after existing tabs)`
                         }
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setFormData((prev) => ({
-                            ...prev,
-                            sortOrder: val === '' ? '' : Number(val),
-                          }));
-                        }}
-                      >
-                        {hasLegacySubThree && (
-                          <option value={numericOrder} disabled style={{ color: '#9ca3af' }}>
-                            {numericOrder} — Unavailable (Select 3 or higher)
-                          </option>
-                        )}
-                        {sortOptions.map((n) => {
-                          const occupier = occupiedMap.get(n);
-                          const isOccupied = Boolean(occupier);
-                          const isCurrent = config?.isEdit && numericOrder === n && !isOccupied;
-                          return (
-                            <option
-                              key={n}
-                              value={n}
-                              disabled={isOccupied}
-                              style={isOccupied ? { color: '#9ca3af' } : undefined}
-                            >
-                              {isOccupied
-                                ? `${n} — Unavailable (${occupier})`
-                                : isCurrent
-                                ? `${n} (Current)`
-                                : `${n}`}
-                            </option>
-                          );
-                        })}
-                      </select>
+                        disabled
+                        readOnly
+                      />
                       <div className="admin-route-hint">
                         <span>
-                          Positions 1 (HOME) and 2 (ALL DROPS) are locked. Occupied numbers in{' '}
-                          {currentMain} are disabled to keep every position unique.
+                          Positions update automatically. Drag and drop categories in the {currentMain} list to change order.
                         </span>
                       </div>
                     </>
