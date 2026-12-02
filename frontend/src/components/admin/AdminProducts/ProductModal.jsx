@@ -306,6 +306,15 @@ export default function ProductModal({
     }));
   };
 
+  const publishStatus = formData?.publishStatus || 'published';
+  const minIstDate = getCurrentIstDateTimeInputs().date;
+
+  const scheduledUtcPreview = useMemo(() => {
+    if (publishStatus !== 'scheduled') return null;
+    if (!formData?.scheduledDate || !formData?.scheduledTime) return null;
+    return istDateTimeToUtcDate(formData.scheduledDate, formData.scheduledTime);
+  }, [publishStatus, formData?.scheduledDate, formData?.scheduledTime]);
+
   if (!isOpen) return null;
 
   const handleMainImageChange = (url) => {
@@ -337,15 +346,6 @@ export default function ProductModal({
       return { ...prev, images: updated.length > 0 ? updated : [''] };
     });
   };
-
-  const publishStatus = formData.publishStatus || 'published';
-  const minIstDate = getCurrentIstDateTimeInputs().date;
-
-  const scheduledUtcPreview = useMemo(() => {
-    if (publishStatus !== 'scheduled') return null;
-    if (!formData.scheduledDate || !formData.scheduledTime) return null;
-    return istDateTimeToUtcDate(formData.scheduledDate, formData.scheduledTime);
-  }, [publishStatus, formData.scheduledDate, formData.scheduledTime]);
 
   const handlePublishStatusSelect = (nextStatus) => {
     setScheduleError('');
