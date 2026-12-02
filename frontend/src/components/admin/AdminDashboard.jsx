@@ -84,6 +84,7 @@ export default function AdminDashboard() {
     comparePrice: '',
     badge: 'NEW',
     images: [''],
+    productGif: '',
     availableSizes: '28, 30, 32, 34, 36',
     description: '',
     swipeCategory: '',
@@ -393,6 +394,7 @@ export default function AdminDashboard() {
       comparePrice: '',
       badge: 'NEW',
       images: [''],
+      productGif: '',
       availableSizes: '28, 30, 32, 34, 36',
       description: '',
       swipeCategory: '',
@@ -418,6 +420,7 @@ export default function AdminDashboard() {
       comparePrice: product.comparePrice ?? '',
       badge: product.badge || '',
       images: product.images && product.images.length > 0 ? product.images : [''],
+      productGif: product.productGif || '',
       availableSizes: Array.isArray(product.availableSizes)
         ? product.availableSizes.join(', ')
         : product.availableSizes || '28, 30, 32, 34, 36',
@@ -467,6 +470,7 @@ export default function AdminDashboard() {
         images:
           cleanedImages.length > 0 ? cleanedImages : ['/images/products/artic-blue-wide.jpg'],
         thumbnail: cleanedImages[0] || '/images/products/artic-blue-wide.jpg',
+        productGif: (productFormData.productGif || '').trim(),
         availableSizes: parsedSizes,
         description: productFormData.description,
         swipeCategory:

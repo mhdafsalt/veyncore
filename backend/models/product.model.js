@@ -72,6 +72,11 @@ const productSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    productGif: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     availableSizes: {
       type: [String],
       default: ['28', '30', '32', '34'],

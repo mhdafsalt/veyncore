@@ -1,10 +1,62 @@
 import mongoose from 'mongoose';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
 import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
+import Media from '../models/media.model.js';
+import { deleteFromCloudinary } from '../config/cloudinary.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
 } from '../models/product.model.js';
+
+const isValidOptionalGifUrl = (val) => {
+  if (!val) return true;
+  const s = String(val).trim();
+  if (!s) return true;
+  return /(\.gif(\?|#|$)|[?&]format=gif\b|^data:image\/gif;)/i.test(s);
+};
+
+const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null) => {
+  const cleanUrl = typeof oldGifUrl === 'string' ? oldGifUrl.trim() : '';
+  if (!cleanUrl || cleanUrl.startsWith('data:')) return;
+  try {
+    if (typeof Product.countDocuments === 'function') {
+      const refFilter = {
+        $or: [{ productGif: cleanUrl }, { images: cleanUrl }, { thumbnail: cleanUrl }],
+      };
+      if (excludeProductId) {
+        refFilter._id = { $ne: excludeProductId };
+      }
+      const inUseCount = await Product.countDocuments(refFilter);
+      if (inUseCount > 0) return;
+    }
+
+    if (typeof Media?.findOne === 'function') {
+      const media = await Media.findOne({ $or: [{ url: cleanUrl }, { fullUrl: cleanUrl }] });
+      if (media) {
+        if (media.publicId) {
+          await deleteFromCloudinary(media.publicId).catch(() => {});
+        }
+        await Media.deleteOne({ _id: media._id }).catch(() => {});
+        const safeName = path.basename(media.filename || '');
+        if (safeName) {
+          for (const dir of [
+            path.resolve(process.cwd(), 'uploads'),
+            path.join(os.tmpdir(), 'uploads'),
+            path.resolve(process.cwd(), '../frontend/public/uploads'),
+          ]) {
+            const p = path.join(dir, safeName);
+            if (fs.existsSync(p)) fs.unlinkSync(p);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    // Non-fatal: never break product update/delete on media cleanup
+  }
+};
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
   'handpicked by veyncore',
@@ -409,6 +461,18 @@ export const createProduct = async (req, res) => {
       data.sizeChartImage = String(data.sizeChartImage).trim();
     }
 
+    if (data.productGif !== undefined) {
+      data.productGif = data.productGif === null ? '' : String(data.productGif).trim();
+      if (!isValidOptionalGifUrl(data.productGif)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+        });
+      }
+    } else {
+      data.productGif = '';
+    }
+
     if (Array.isArray(data.details)) {
       data.details = sanitizeProductDetails(data.details);
     } else {
@@ -485,6 +549,26 @@ export const updateProduct = async (req, res) => {
       updates.sizeChartImage = String(updates.sizeChartImage).trim();
     }
 
+    let previousGifUrl = '';
+    if (updates.productGif !== undefined) {
+      updates.productGif = updates.productGif === null ? '' : String(updates.productGif).trim();
+      if (!isValidOptionalGifUrl(updates.productGif)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+        });
+      }
+      const existingBeforeUpdate = mongoose.Types.ObjectId.isValid(id)
+        ? await Product.findById(id).lean()
+        : await Product.findOne({
+            $or: [
+              { handle: String(id).toLowerCase().trim() },
+              { id: String(id).trim() },
+            ],
+          }).lean();
+      previousGifUrl = existingBeforeUpdate?.productGif || '';
+    }
+
     if (Array.isArray(updates.details)) {
       updates.details = sanitizeProductDetails(updates.details);
     }
@@ -517,6 +601,10 @@ export const updateProduct = async (req, res) => {
         success: false,
         message: 'Product not found.',
       });
+    }
+
+    if (updates.productGif !== undefined && previousGifUrl && previousGifUrl !== product.productGif) {
+      await cleanupOrphanedGifAsset(previousGifUrl, product._id);
     }
 
     return res.status(200).json({
@@ -562,6 +650,10 @@ export const deleteProduct = async (req, res) => {
         success: false,
         message: 'Product not found.',
       });
+    }
+
+    if (product.productGif) {
+      await cleanupOrphanedGifAsset(product.productGif, product._id);
     }
 
     return res.status(200).json({

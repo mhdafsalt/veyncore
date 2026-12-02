@@ -1,14 +1,29 @@
 'use client';
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
+import { isGifUrl } from '@/lib/imageUtils';
 import './AdminImageUploader.css';
+
+const hasGifHeaderBytes = async (file) => {
+  try {
+    if (!file || typeof file.slice !== 'function') return true;
+    const buf = await file.slice(0, 6).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 6) return false;
+    const sig = String.fromCharCode(...bytes);
+    return sig === 'GIF87a' || sig === 'GIF89a';
+  } catch {
+    return true;
+  }
+};
 
 /**
  * AdminImageUploader Component
  * Provides complete support for both:
  * 1. File Upload (Native drag-and-drop or device file chooser with instant upload)
  * 2. URL Upload (Direct image URL input)
+ * Optionally restricts strictly to animated GIF uploads when acceptGifOnly={true}.
  */
 export default function AdminImageUploader({
   label = 'IMAGE',
@@ -19,9 +34,11 @@ export default function AdminImageUploader({
   required = false,
   helpText = '',
   onRemove = null,
+  acceptGifOnly = false,
 }) {
   // Modes: 'file' | 'url'
   const [mode, setMode] = useState('file');
+  const [urlDraft, setUrlDraft] = useState(value || '');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
@@ -29,6 +46,10 @@ export default function AdminImageUploader({
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    setUrlDraft(value || '');
+  }, [value]);
 
   // Get Auth Token from local storage
   const getAuthToken = () => {
@@ -42,16 +63,39 @@ export default function AdminImageUploader({
   const uploadFile = async (file) => {
     if (!file) return;
 
-    // Check file type
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Please select a valid image file (JPG, PNG, WEBP, GIF, SVG, AVIF).');
-      return;
-    }
+    if (acceptGifOnly) {
+      const lowerName = String(file.name || '').toLowerCase();
+      const mime = String(file.type || '').toLowerCase();
+      if (!lowerName.endsWith('.gif') || mime !== 'image/gif') {
+        setUploadError('Invalid file format. Only animated GIF (.gif) files are accepted in this field.');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
 
-    // Check file size (max 15MB)
-    if (file.size > 15 * 1024 * 1024) {
-      setUploadError('Image size exceeds 15MB limit. Please choose a smaller file.');
-      return;
+      const validMagic = await hasGifHeaderBytes(file);
+      if (!validMagic) {
+        setUploadError('Selected file is not a valid GIF image (invalid GIF signature). Static images are not accepted.');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+
+      if (file.size > 15 * 1024 * 1024) {
+        setUploadError('GIF size exceeds the 15MB limit. Please choose a smaller GIF.');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+    } else {
+      // Check file type
+      if (!file.type.startsWith('image/')) {
+        setUploadError('Please select a valid image file (JPG, PNG, WEBP, GIF, SVG, AVIF).');
+        return;
+      }
+
+      // Check file size (max 15MB)
+      if (file.size > 15 * 1024 * 1024) {
+        setUploadError('Image size exceeds 15MB limit. Please choose a smaller file.');
+        return;
+      }
     }
 
     try {
@@ -63,7 +107,11 @@ export default function AdminImageUploader({
       formData.append('image', file);
 
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/api/upload`, {
+      const uploadEndpoint = acceptGifOnly
+        ? `${API_BASE_URL}/api/upload?gifOnly=true`
+        : `${API_BASE_URL}/api/upload`;
+
+      const res = await fetch(uploadEndpoint, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -81,18 +129,23 @@ export default function AdminImageUploader({
         throw new Error(json.message || 'Server rejected file upload.');
       }
     } catch (err) {
-      console.warn('[AdminImageUploader] Upload failed, converting to data URI fallback:', err);
-      // Fallback: convert file to local data URL so admin is never blocked
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          onChange(reader.result);
-          setUploadSuccess(true);
-          setTimeout(() => setUploadSuccess(false), 3000);
-        }
-      };
-      reader.readAsDataURL(file);
-      setUploadError(err.message || 'Upload error. Converted to direct media format.');
+      if (acceptGifOnly) {
+        setUploadError(err.message || 'GIF upload failed. Please check the file and try again.');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      } else {
+        console.warn('[AdminImageUploader] Upload failed, converting to data URI fallback:', err);
+        // Fallback: convert file to local data URL so admin is never blocked
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            onChange(reader.result);
+            setUploadSuccess(true);
+            setTimeout(() => setUploadSuccess(false), 3000);
+          }
+        };
+        reader.readAsDataURL(file);
+        setUploadError(err.message || 'Upload error. Converted to direct media format.');
+      }
     } finally {
       setIsUploading(false);
     }
@@ -139,6 +192,7 @@ export default function AdminImageUploader({
 
   const handleClear = () => {
     onChange('');
+    setUrlDraft('');
     setUploadError(null);
     setUploadSuccess(false);
     if (fileInputRef.current) {
@@ -146,8 +200,53 @@ export default function AdminImageUploader({
     }
   };
 
+  const handleReplaceGifClick = () => {
+    setMode('file');
+    setUploadError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleUrlInputChange = (e) => {
+    const nextVal = e.target.value;
+    setUrlDraft(nextVal);
+    if (!acceptGifOnly) {
+      onChange(nextVal);
+      return;
+    }
+
+    const trimmed = nextVal.trim();
+    if (!trimmed) {
+      setUploadError(null);
+      onChange('');
+    } else if (isGifUrl(trimmed)) {
+      setUploadError(null);
+      onChange(trimmed);
+    } else {
+      setUploadError('Invalid GIF URL. Only .gif links are accepted in the Product GIF field.');
+    }
+  };
+
+  const handleUrlBlur = () => {
+    if (!acceptGifOnly) return;
+    const trimmed = String(urlDraft || '').trim();
+    if (trimmed && !isGifUrl(trimmed)) {
+      setUploadError('Invalid GIF URL. Static images cannot be used in the Product GIF field.');
+    }
+  };
+
   return (
     <div className="admin-uploader">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={acceptGifOnly ? 'image/gif,.gif' : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif'}
+        className="admin-uploader__file-input"
+        onChange={handleFileChange}
+      />
+
       {/* Top Header with Label & Dual-Mode Toggle */}
       <div className="admin-uploader__header">
         <label className="admin-uploader__label">
@@ -164,7 +263,7 @@ export default function AdminImageUploader({
             aria-selected={mode === 'file'}
           >
             <span className="admin-uploader__tab-icon">📁</span>
-            <span>Upload File</span>
+            <span>{acceptGifOnly ? 'Upload GIF File' : 'Upload File'}</span>
           </button>
           <button
             type="button"
@@ -173,7 +272,7 @@ export default function AdminImageUploader({
             aria-selected={mode === 'url'}
           >
             <span className="admin-uploader__tab-icon">🔗</span>
-            <span>Image URL</span>
+            <span>{acceptGifOnly ? 'GIF URL' : 'Image URL'}</span>
           </button>
         </div>
       </div>
@@ -190,18 +289,12 @@ export default function AdminImageUploader({
             onDrop={handleDrop}
             onClick={() => !isUploading && fileInputRef.current?.click()}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif"
-              className="admin-uploader__file-input"
-              onChange={handleFileChange}
-            />
-
             {isUploading ? (
               <div className="admin-uploader__loading">
                 <div className="admin-uploader__spinner" />
-                <span className="admin-uploader__loading-text">Uploading image file to server...</span>
+                <span className="admin-uploader__loading-text">
+                  {acceptGifOnly ? 'Uploading GIF file to server...' : 'Uploading image file to server...'}
+                </span>
               </div>
             ) : (
               <>
@@ -219,10 +312,20 @@ export default function AdminImageUploader({
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
                 <div className="admin-uploader__drop-title">
-                  Choose image file or <span className="admin-uploader__drop-browse">Browse Device</span>
+                  {acceptGifOnly ? (
+                    <>
+                      Upload GIF File or <span className="admin-uploader__drop-browse">Browse Device</span>
+                    </>
+                  ) : (
+                    <>
+                      Choose image file or <span className="admin-uploader__drop-browse">Browse Device</span>
+                    </>
+                  )}
                 </div>
                 <div className="admin-uploader__drop-hint">
-                  Drag & drop JPG, PNG, WEBP, GIF, SVG, AVIF (Max 15MB)
+                  {acceptGifOnly
+                    ? 'Drag & drop animated GIF (.gif, Max 15MB)'
+                    : 'Drag & drop JPG, PNG, WEBP, GIF, SVG, AVIF (Max 15MB)'}
                 </div>
               </>
             )}
@@ -233,7 +336,7 @@ export default function AdminImageUploader({
             className="admin-uploader__switch-hint-btn"
             onClick={() => setMode('url')}
           >
-            Or paste image URL directly →
+            {acceptGifOnly ? 'Or paste GIF URL directly →' : 'Or paste image URL directly →'}
           </button>
         </div>
       )}
@@ -245,12 +348,13 @@ export default function AdminImageUploader({
             <input
               type="text"
               className="admin-uploader__url-input"
-              value={value || ''}
-              onChange={(e) => onChange(e.target.value)}
+              value={acceptGifOnly ? urlDraft : (value || '')}
+              onChange={handleUrlInputChange}
+              onBlur={handleUrlBlur}
               placeholder={placeholder}
               required={required && !value}
             />
-            {value && (
+            {(acceptGifOnly ? urlDraft : value) && (
               <button
                 type="button"
                 className="admin-uploader__url-clear"
@@ -267,7 +371,9 @@ export default function AdminImageUploader({
             className="admin-uploader__switch-hint-btn"
             onClick={() => setMode('file')}
           >
-            Or upload a file from your device instead →
+            {acceptGifOnly
+              ? 'Or upload a GIF file from your device instead →'
+              : 'Or upload a file from your device instead →'}
           </button>
         </div>
       )}
@@ -276,31 +382,42 @@ export default function AdminImageUploader({
       {uploadSuccess && (
         <div className="admin-uploader__success">
           <span>✓</span>
-          <span>Image file uploaded and linked successfully.</span>
+          <span>
+            {acceptGifOnly
+              ? 'Animated GIF uploaded and linked successfully.'
+              : 'Image file uploaded and linked successfully.'}
+          </span>
         </div>
       )}
 
       {uploadError && (
-        <div className="admin-uploader__error">
+        <div className="admin-uploader__error" role="alert">
           <span>⚠️</span>
           <span>{uploadError}</span>
         </div>
       )}
 
-      {/* Live Image Preview Container */}
+      {/* Live Image / Animated GIF Preview Container */}
       {value && (
         <div className="admin-uploader__preview-wrapper">
           <div
             className="admin-uploader__preview-img-container"
             style={{ aspectRatio: aspectRatio || '16/9' }}
           >
+            {acceptGifOnly && (
+              <span className="admin-uploader__gif-badge">ANIMATED GIF</span>
+            )}
             <img
               src={value}
-              alt="Preview"
+              alt={acceptGifOnly ? 'Product GIF Preview' : 'Preview'}
               className="admin-uploader__preview-img"
               onError={(e) => {
-                e.target.onerror = null;
-                e.target.src = '/images/products/artic-blue-wide.jpg';
+                if (acceptGifOnly) {
+                  setUploadError('Unable to load GIF preview. Please check the file or GIF URL.');
+                } else {
+                  e.target.onerror = null;
+                  e.target.src = '/images/products/artic-blue-wide.jpg';
+                }
               }}
             />
           </div>
@@ -311,11 +428,22 @@ export default function AdminImageUploader({
             </span>
 
             <div className="admin-uploader__preview-actions">
+              {acceptGifOnly && (
+                <button
+                  type="button"
+                  className="admin-uploader__preview-btn"
+                  onClick={handleReplaceGifClick}
+                  title="Replace existing GIF"
+                >
+                  Replace GIF
+                </button>
+              )}
+
               <button
                 type="button"
                 className="admin-uploader__preview-btn"
                 onClick={handleCopyUrl}
-                title="Copy Image URL to clipboard"
+                title="Copy URL to clipboard"
               >
                 {copied ? '✓ Copied' : 'Copy URL'}
               </button>
@@ -325,7 +453,7 @@ export default function AdminImageUploader({
                 target="_blank"
                 rel="noreferrer"
                 className="admin-uploader__preview-btn"
-                title="Open full image in new tab"
+                title="Open full media in new tab"
               >
                 Open ↗
               </a>
@@ -334,9 +462,9 @@ export default function AdminImageUploader({
                 type="button"
                 className="admin-uploader__preview-btn admin-uploader__preview-btn--danger"
                 onClick={onRemove || handleClear}
-                title="Remove image"
+                title={acceptGifOnly ? 'Remove GIF' : 'Remove image'}
               >
-                ✕ Remove
+                {acceptGifOnly ? '✕ Remove GIF' : '✕ Remove'}
               </button>
             </div>
           </div>

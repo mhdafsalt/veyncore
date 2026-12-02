@@ -10,7 +10,7 @@ import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
 import { generateDynamicMeasurements, isTopCategory } from '@/lib/sizeChartUtils';
 import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/productsData';
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
-import { optimizeImageUrl } from '@/lib/imageUtils';
+import { optimizeImageUrl, isGifUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './ProductDetail.css';
 
@@ -136,33 +136,59 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   // Touch Swipe for Mobile & Lightbox Gallery
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
+  const [failedGifUrl, setFailedGifUrl] = useState('');
+
+  const configuredGifUrl =
+    typeof product?.productGif === 'string' ? product.productGif.trim() : '';
 
   const images = useMemo(() => {
     const cleaned = Array.isArray(product?.images)
       ? product.images.filter((src) => typeof src === 'string' && src.trim().length > 0)
       : [];
-    if (cleaned.length > 0) return cleaned;
-    if (typeof product?.thumbnail === 'string' && product.thumbnail.trim().length > 0) {
-      return [product.thumbnail.trim()];
+    const baseImages =
+      cleaned.length > 0
+        ? cleaned
+        : typeof product?.thumbnail === 'string' && product.thumbnail.trim().length > 0
+        ? [product.thumbnail.trim()]
+        : ['/images/products/artic-blue-wide.jpg'];
+
+    if (
+      configuredGifUrl &&
+      configuredGifUrl !== failedGifUrl &&
+      !baseImages.includes(configuredGifUrl)
+    ) {
+      return [...baseImages, configuredGifUrl];
     }
-    return ['/images/products/artic-blue-wide.jpg'];
-  }, [product?.images, product?.thumbnail]);
+    return baseImages;
+  }, [product?.images, product?.thumbnail, configuredGifUrl, failedGifUrl]);
 
   const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
+  const activeMediaUrl = images[safeImageIndex];
+  const isActiveGif = Boolean(
+    activeMediaUrl &&
+      (isGifUrl(activeMediaUrl) || (configuredGifUrl && activeMediaUrl === configuredGifUrl))
+  );
 
-  // Reset gallery index when product changes
+  // Reset gallery index & failed GIF state when product changes
   useEffect(() => {
     setCurrentImageIndex(0);
-  }, [product?._id, product?.handle]);
+    setFailedGifUrl('');
+  }, [product?._id, product?.handle, configuredGifUrl]);
 
-  // Preload adjacent gallery images while lightbox is open
+  // Preload adjacent static gallery images while lightbox is open (defer GIFs until navigated)
   useEffect(() => {
     if (!isLightboxOpen || images.length <= 1) return;
     const prevIdx = safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1;
     const nextIdx = safeImageIndex === images.length - 1 ? 0 : safeImageIndex + 1;
-    preloadProductImage(optimizeImageUrl(images[prevIdx], 1600));
-    preloadProductImage(optimizeImageUrl(images[nextIdx], 1600));
-  }, [isLightboxOpen, safeImageIndex, images]);
+    const prevUrl = images[prevIdx];
+    const nextUrl = images[nextIdx];
+    if (prevUrl && !isGifUrl(prevUrl) && prevUrl !== configuredGifUrl) {
+      preloadProductImage(optimizeImageUrl(prevUrl, 1600));
+    }
+    if (nextUrl && !isGifUrl(nextUrl) && nextUrl !== configuredGifUrl) {
+      preloadProductImage(optimizeImageUrl(nextUrl, 1600));
+    }
+  }, [isLightboxOpen, safeImageIndex, images, configuredGifUrl]);
 
   const sizes = product?.availableSizes && product.availableSizes.length > 0
     ? product.availableSizes
@@ -572,24 +598,28 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                   {safeImageIndex + 1}/{images.length}
                 </div>
 
-                {/* Main Image */}
+                {/* Main Image / Animated GIF */}
                 <div
                   className="product-gallery__image-wrap"
                   onClick={() => setIsLightboxOpen(true)}
                   title="Click to zoom in"
                 >
                   <img
-                    src={optimizeImageUrl(images[safeImageIndex], 1200)}
-                    alt={`${product.title} - View ${safeImageIndex + 1}`}
+                    src={optimizeImageUrl(activeMediaUrl, 1200)}
+                    alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
                     className="product-gallery__main-image"
                     loading="eager"
                     fetchPriority="high"
-                    decoding="sync"
+                    decoding={isActiveGif ? 'async' : 'sync'}
                     width={800}
                     height={1067}
                     onError={(e) => {
                       e.currentTarget.onerror = null;
-                      e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                      if (isActiveGif && activeMediaUrl === configuredGifUrl) {
+                        setFailedGifUrl(configuredGifUrl);
+                      } else {
+                        e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                      }
                     }}
                   />
                 </div>
@@ -640,26 +670,45 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
               {/* Thumbnails Strip */}
               {images.length > 1 && (
                 <div className="product-gallery__thumbnails" role="tablist" aria-label="Product thumbnails">
-                  {images.map((imgUrl, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === currentImageIndex}
-                      className={`product-gallery__thumb ${
-                        idx === currentImageIndex ? 'product-gallery__thumb--active' : ''
-                      }`}
-                      onClick={() => setCurrentImageIndex(idx)}
-                      aria-label={`Select photo ${idx + 1}`}
-                    >
-                      <img
-                        src={optimizeImageUrl(imgUrl, 240)}
-                        alt={`Thumbnail ${idx + 1}`}
-                        className="product-gallery__thumb-image"
-                        loading="lazy"
-                      />
-                    </button>
-                  ))}
+                  {images.map((imgUrl, idx) => {
+                    const isThumbGif = Boolean(
+                      imgUrl &&
+                        (isGifUrl(imgUrl) || (configuredGifUrl && imgUrl === configuredGifUrl))
+                    );
+                    return (
+                      <button
+                        key={`${imgUrl}-${idx}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={idx === safeImageIndex}
+                        className={`product-gallery__thumb ${
+                          idx === safeImageIndex ? 'product-gallery__thumb--active' : ''
+                        }`}
+                        onClick={() => setCurrentImageIndex(idx)}
+                        aria-label={isThumbGif ? `Select animated GIF view ${idx + 1}` : `Select photo ${idx + 1}`}
+                      >
+                        <img
+                          src={optimizeImageUrl(imgUrl, 240)}
+                          alt={isThumbGif ? `${product.title} GIF Thumbnail` : `Thumbnail ${idx + 1}`}
+                          className="product-gallery__thumb-image"
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            if (isThumbGif && imgUrl === configuredGifUrl) {
+                              setFailedGifUrl(configuredGifUrl);
+                            } else {
+                              e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                            }
+                          }}
+                        />
+                        {isThumbGif && (
+                          <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
+                            GIF
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1438,13 +1487,18 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
             }}
           >
             <img
-              src={optimizeImageUrl(images[safeImageIndex], 1600)}
-              alt={`${product.title} - View ${safeImageIndex + 1} of ${images.length}`}
+              src={optimizeImageUrl(activeMediaUrl, 1600)}
+              alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`} of ${images.length}`}
               className="lightbox-modal__image"
+              decoding={isActiveGif ? 'async' : 'auto'}
               draggable={false}
               onError={(e) => {
                 e.currentTarget.onerror = null;
-                e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                if (isActiveGif && activeMediaUrl === configuredGifUrl) {
+                  setFailedGifUrl(configuredGifUrl);
+                } else {
+                  e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                }
               }}
             />
           </div>

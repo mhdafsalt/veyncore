@@ -14,12 +14,26 @@ const router = Router();
 // Completely avoids writing to read-only filesystems like Vercel (/var/task)
 const storage = multer.memoryStorage();
 
-// File filter restricting uploads to valid image formats
+// File filter restricting uploads to valid image formats (or GIF-only when ?gifOnly=true)
 const fileFilter = (req, file, cb) => {
-  const allowedExts = /jpeg|jpg|png|webp|gif|svg|avif/;
-  const ext = path.extname(file.originalname).toLowerCase().replace('.', '');
+  const gifOnly = String(req.query?.gifOnly || '').toLowerCase() === 'true';
+  const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
   const mime = (file.mimetype || '').toLowerCase();
 
+  if (gifOnly) {
+    if (ext === 'gif' && mime === 'image/gif') {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          'Invalid file format. Only animated or static GIF files (.gif) are accepted in Product GIF.'
+        )
+      );
+    }
+    return;
+  }
+
+  const allowedExts = /jpeg|jpg|png|webp|gif|svg|avif/;
   if (allowedExts.test(ext) && (mime.startsWith('image/') || mime === 'image/svg+xml')) {
     cb(null, true);
   } else {
@@ -35,6 +49,22 @@ const upload = multer({
   },
 });
 
+// Convert Multer size/type errors into clean JSON 400 responses
+const handleSingleImageUpload = (req, res, next) => {
+  upload.single('image')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message:
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'File size exceeds the 15MB upload limit. Please choose a smaller file.'
+            : err.message || 'Invalid file upload.',
+      });
+    }
+    next();
+  });
+};
+
 /**
  * GET /api/upload
  * List all uploaded files in media library (Admin only)
@@ -45,7 +75,7 @@ router.get('/', authenticate, requireAdmin, getUploadedFiles);
  * POST /api/upload
  * Multipart single image upload (Admin only)
  */
-router.post('/', authenticate, requireAdmin, upload.single('image'), handleSingleUpload);
+router.post('/', authenticate, requireAdmin, handleSingleImageUpload, handleSingleUpload);
 
 /**
  * DELETE /api/upload/:filename

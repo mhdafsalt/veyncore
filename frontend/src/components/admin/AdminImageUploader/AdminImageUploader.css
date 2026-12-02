@@ -316,6 +316,21 @@
   display: block;
 }
 
+.admin-uploader__gif-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
 .admin-uploader__preview-toolbar {
   padding: 10px 14px;
   background: #f8fafc;

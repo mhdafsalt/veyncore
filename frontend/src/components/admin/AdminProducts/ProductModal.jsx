@@ -873,6 +873,24 @@ export default function ProductModal({
             </div>
           </div>
 
+          {/* Optional Product GIF */}
+          <div className="product-modal__gif-section">
+            <AdminImageUploader
+              label="PRODUCT GIF (OPTIONAL)"
+              value={formData.productGif || ''}
+              onChange={(gifUrl) =>
+                setFormData((prev) => ({ ...prev, productGif: gifUrl }))
+              }
+              onRemove={() =>
+                setFormData((prev) => ({ ...prev, productGif: '' }))
+              }
+              acceptGifOnly={true}
+              aspectRatio="3/4"
+              placeholder="https://.../product-motion.gif"
+              helpText="Upload an optional animated GIF to showcase this product. Supported format: GIF. Maximum file size: follow the existing media upload limits."
+            />
+          </div>
+
           {/* Description */}
           <div className="admin-form-group">
             <label className="admin-form-label">EDITORIAL DESCRIPTION</label>

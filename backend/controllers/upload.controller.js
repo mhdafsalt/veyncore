@@ -8,6 +8,12 @@ import {
   deleteFromCloudinary,
 } from '../config/cloudinary.js';
 
+const isValidGifSignature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 6) return false;
+  const header = buf.subarray(0, 6).toString('ascii');
+  return header === 'GIF87a' || header === 'GIF89a';
+};
+
 /**
  * POST /api/upload
  * Handles single image file upload:
@@ -24,8 +30,21 @@ export const handleSingleUpload = async (req, res) => {
       });
     }
 
+    const gifOnly = String(req.query?.gifOnly || '').toLowerCase() === 'true';
     const originalName = req.file.originalname || 'image.jpg';
     const ext = path.extname(originalName).toLowerCase() || '.jpg';
+
+    if (gifOnly) {
+      const mime = String(req.file.mimetype || '').toLowerCase();
+      if (ext !== '.gif' || mime !== 'image/gif' || !isValidGifSignature(req.file.buffer)) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Invalid file format. Please upload a valid animated GIF file (.gif). Static images cannot be used in the Product GIF field.',
+        });
+      }
+    }
+
     const cleanBase = path
       .basename(originalName, ext)
       .replace(/[^a-zA-Z0-9_-]/g, '_')
