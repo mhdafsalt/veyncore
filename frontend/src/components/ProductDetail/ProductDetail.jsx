@@ -14,6 +14,16 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import './ProductDetail.css';
 
+const LEGACY_DEFAULT_DETAILS_SET = new Set([
+  'handpicked by veyncore',
+  'not manufactured by veyncore',
+  'carefully selected from trusted suppliers',
+  'premium quality standards',
+  'quality checked before dispatch',
+  'designed for everyday comfort and style',
+  'easy 7-day returns and exchanges on eligible products',
+]);
+
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
  */
@@ -155,10 +165,20 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
     product?.selectStory ||
     (isObject ? (OBJECTS_BRAND_STORY || DEFAULT_SELECT_STORY) : DEFAULT_SELECT_STORY);
 
-  const productDetails =
-    product?.details && Array.isArray(product.details) && product.details.length > 0
-      ? product.details
-      : (isObject ? (OBJECTS_DETAILS?.length ? OBJECTS_DETAILS : DEFAULT_DETAILS) : DEFAULT_DETAILS);
+  const productDetails = useMemo(() => {
+    const raw =
+      product?.details && Array.isArray(product.details) && product.details.length > 0
+        ? product.details
+        : isObject
+        ? OBJECTS_DETAILS || DEFAULT_DETAILS
+        : DEFAULT_DETAILS;
+    return (raw || []).filter(
+      (item) =>
+        typeof item === 'string' &&
+        item.trim() &&
+        !LEGACY_DEFAULT_DETAILS_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
+    );
+  }, [product?.details, isObject]);
 
   const productShipping =
     product?.shipping && Array.isArray(product.shipping) && product.shipping.length > 0
@@ -747,14 +767,16 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                           ))}
                         </div>
                       )}
-                      <ul className="product-tabs__list">
-                        {(productDetails || []).map((item, idx) => (
-                          <li key={idx} className="product-tabs__list-item">
-                            <span className="product-tabs__bullet">&bull;</span>
-                            <span>{item.replace(/^[•\s-]+/, '')}</span>
-                          </li>
-                        ))}
-                      </ul>
+                      {productDetails.length > 0 && (
+                        <ul className="product-tabs__list">
+                          {productDetails.map((item, idx) => (
+                            <li key={idx} className="product-tabs__list-item">
+                              <span className="product-tabs__bullet">&bull;</span>
+                              <span>{item.replace(/^[•\s-]+/, '')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   )}
 

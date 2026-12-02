@@ -22,15 +22,7 @@ export const DEFAULT_MEASUREMENTS = {
 export const DEFAULT_SELECT_STORY =
   'VEYN SELECTS is an exclusive collection of carefully curated fashion pieces, handpicked to match VEYNCORE’s distinctive style and vision. Each piece is thoughtfully sourced and quality-checked, bringing together unique designs, premium appeal, and everyday comfort. A collection made for those who value individuality, detail, and effortless style.';
 
-export const DEFAULT_DETAILS = [
-  'Handpicked by VEYNCORE',
-  'Not manufactured by VEYNCORE',
-  'Carefully selected from trusted suppliers',
-  'Premium quality standards',
-  'Quality checked before dispatch',
-  'Designed for everyday comfort and style',
-  'Easy 7-day returns and exchanges on eligible products'
-];
+export const DEFAULT_DETAILS = [];
 
 export const DEFAULT_SHIPPING = [
   'Orders are carefully packed and dispatched within 24–48 business hours.',

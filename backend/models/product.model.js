@@ -1,14 +1,6 @@
 import mongoose from 'mongoose';
 
-export const DEFAULT_PRODUCT_DETAILS = [
-  'Handpicked by VEYNCORE',
-  'Not manufactured by VEYNCORE',
-  'Carefully selected from trusted suppliers',
-  'Premium quality standards',
-  'Quality checked before dispatch',
-  'Designed for everyday comfort and style',
-  'Easy 7-day returns and exchanges on eligible products'
-];
+export const DEFAULT_PRODUCT_DETAILS = [];
 
 export const DEFAULT_PRODUCT_SHIPPING = [
   'Orders are carefully packed and dispatched within 24–48 business hours.',
@@ -90,7 +82,7 @@ const productSchema = new mongoose.Schema(
     },
     details: {
       type: [String],
-      default: () => [...DEFAULT_PRODUCT_DETAILS],
+      default: () => [],
     },
     specs: [
       {
@@ -166,9 +158,6 @@ productSchema.pre('save', function (next) {
   }
   if (this.stock !== undefined) {
     this.inStock = Number(this.stock) > 0;
-  }
-  if (!this.details || this.details.length === 0) {
-    this.details = [...DEFAULT_PRODUCT_DETAILS];
   }
   if (!this.shipping || this.shipping.length === 0) {
     this.shipping = [...DEFAULT_PRODUCT_SHIPPING];

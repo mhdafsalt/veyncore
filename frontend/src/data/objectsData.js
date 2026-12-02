@@ -9,15 +9,7 @@ export const OBJECTS_HERO_SLIDES = [];
 export const OBJECTS_BRAND_STORY =
   'VEYN-OBJECTS is our dedicated research laboratory for utilitarian hardware, tactical bags, and raw architectural metal accessories. Rejecting delicate decorum, every piece is engineered from surgical-grade 316L stainless steel, high-density tactical canvas, and military-spec components to anchor and complete the brutalist streetwear silhouette.';
 
-export const OBJECTS_DETAILS = [
-  'Handpicked by VEYNCORE',
-  'Not manufactured by VEYNCORE',
-  'Carefully selected from trusted suppliers',
-  'Premium quality standards',
-  'Quality checked before dispatch',
-  'Designed for everyday comfort and style',
-  'Easy 7-day returns and exchanges on eligible products'
-];
+export const OBJECTS_DETAILS = [];
 
 export const OBJECTS_SHIPPING = [
   'Orders are carefully packed and dispatched within 24–48 business hours.',

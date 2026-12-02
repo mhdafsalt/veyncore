@@ -2,10 +2,29 @@ import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Product, {
-  DEFAULT_PRODUCT_DETAILS,
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
 } from '../models/product.model.js';
+
+const LEGACY_DEFAULT_DETAILS_SET = new Set([
+  'handpicked by veyncore',
+  'not manufactured by veyncore',
+  'carefully selected from trusted suppliers',
+  'premium quality standards',
+  'quality checked before dispatch',
+  'designed for everyday comfort and style',
+  'easy 7-day returns and exchanges on eligible products',
+]);
+
+const sanitizeProductDetails = (details) =>
+  Array.isArray(details)
+    ? details.filter(
+        (item) =>
+          typeof item === 'string' &&
+          item.trim() &&
+          !LEGACY_DEFAULT_DETAILS_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
+      )
+    : [];
 
 /**
  * Helper to escape special regex characters for safe MongoDB queries
@@ -165,14 +184,18 @@ export const getProducts = async (req, res) => {
     const skip = (pageNum - 1) * limitNum;
 
     const products = await query.skip(skip).limit(limitNum).lean();
+    const cleanedProducts = products.map((p) => ({
+      ...p,
+      details: sanitizeProductDetails(p.details),
+    }));
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.set('Pragma', 'no-cache');
     res.set('Expires', '0');
     return res.status(200).json({
       success: true,
-      count: products.length,
-      data: products,
+      count: cleanedProducts.length,
+      data: cleanedProducts,
     });
   } catch (error) {
     console.error('[Product Controller] Error fetching products:', error);
@@ -269,9 +292,7 @@ export const getProductByHandleOrId = async (req, res) => {
     }
 
     const prodObj = { ...product };
-    if (!prodObj.details || !Array.isArray(prodObj.details) || prodObj.details.length === 0) {
-      prodObj.details = [...DEFAULT_PRODUCT_DETAILS];
-    }
+    prodObj.details = sanitizeProductDetails(prodObj.details);
     if (!prodObj.shipping || !Array.isArray(prodObj.shipping) || prodObj.shipping.length === 0) {
       prodObj.shipping = [...DEFAULT_PRODUCT_SHIPPING];
     }
@@ -388,8 +409,10 @@ export const createProduct = async (req, res) => {
       data.sizeChartImage = String(data.sizeChartImage).trim();
     }
 
-    if (!data.details || !Array.isArray(data.details) || data.details.length === 0) {
-      data.details = [...DEFAULT_PRODUCT_DETAILS];
+    if (Array.isArray(data.details)) {
+      data.details = sanitizeProductDetails(data.details);
+    } else {
+      data.details = [];
     }
     if (!data.shipping || !Array.isArray(data.shipping) || data.shipping.length === 0) {
       data.shipping = [...DEFAULT_PRODUCT_SHIPPING];
@@ -460,6 +483,10 @@ export const updateProduct = async (req, res) => {
 
     if (updates.sizeChartImage !== undefined) {
       updates.sizeChartImage = String(updates.sizeChartImage).trim();
+    }
+
+    if (Array.isArray(updates.details)) {
+      updates.details = sanitizeProductDetails(updates.details);
     }
 
     let product;
