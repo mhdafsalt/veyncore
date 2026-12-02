@@ -321,24 +321,40 @@ let lastFetchTime = 0;
 const CACHE_TTL_MS = 60000; // 60 seconds TTL
 
 /**
+ * Clears the in-memory Launch Sale cache after Admin changes
+ */
+export function invalidateLaunchSalesCache() {
+  memoryLaunchSales = null;
+  lastFetchTime = 0;
+}
+
+/**
  * Main Storefront Launch Sale Collection Component
  * Strict layout and architecture parity with AllDrops
  */
 export default function LaunchSale() {
-  const [saleProducts, setSaleProducts] = useState(() => memoryLaunchSales || []);
-  const [loading, setLoading] = useState(() => !memoryLaunchSales || memoryLaunchSales.length === 0);
+  const [saleProducts, setSaleProducts] = useState(() => {
+    if (!Array.isArray(memoryLaunchSales) || Date.now() - lastFetchTime >= CACHE_TTL_MS) {
+      return [];
+    }
+    const nowMs = Date.now();
+    return memoryLaunchSales.filter(
+      (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > nowMs
+    );
+  });
+  const [loading, setLoading] = useState(() => {
+    if (!Array.isArray(memoryLaunchSales) || Date.now() - lastFetchTime >= CACHE_TTL_MS) {
+      return true;
+    }
+    return memoryLaunchSales.length === 0;
+  });
   const [loadError, setLoadError] = useState(false);
   const abortControllerRef = useRef(null);
 
   const fetchActiveSales = useCallback(async (isManualRefresh = false) => {
-    // If not manual refresh and recent cache is valid, reuse immediately
-    if (!isManualRefresh && memoryLaunchSales && Date.now() - lastFetchTime < CACHE_TTL_MS) {
-      setSaleProducts(memoryLaunchSales);
-      setLoading(false);
-      setLoadError(false);
-      return;
+    if (isManualRefresh) {
+      invalidateLaunchSalesCache();
     }
-
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -360,65 +376,30 @@ export default function LaunchSale() {
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.data)) {
-            if (data.data.length > 0) {
-              memoryLaunchSales = data.data;
-              lastFetchTime = Date.now();
-              setSaleProducts(data.data);
-              setLoadError(false);
-              setLoading(false);
-              succeeded = true;
-              break;
-            } else {
-              // Fallback to active catalog products on sale if no scheduled countdown campaigns exist
-              try {
-                const prodRes = await fetch(`${API_BASE_URL}/api/products?limit=100`, { signal: abortController.signal });
-                const prodJson = await prodRes.json();
-                if (prodJson.success && Array.isArray(prodJson.data)) {
-                  const saleItems = prodJson.data
-                    .filter((p) => (p.comparePrice && p.comparePrice > p.price) || (p.badge || '').toUpperCase().includes('SALE'))
-                    .map((p) => {
-                      const orig = Number(p.comparePrice) || Number(p.price) || 0;
-                      const disc = Number(p.price) || 0;
-                      return {
-                        _id: p._id || p.id,
-                        productId: p.handle || p._id || p.id,
-                        title: p.title,
-                        handle: p.handle,
-                        category: p.category,
-                        subCategory: p.subCategory,
-                        fit: p.fit,
-                        badge: p.badge || 'SALE',
-                        images: p.images || [],
-                        thumbnail: p.thumbnail || p.images?.[0] || '',
-                        inStock: p.inStock !== false,
-                        originalPrice: orig,
-                        price: disc,
-                        salePrice: `Rs. ${disc.toLocaleString('en-IN')}.00`,
-                        regularPrice: orig > disc ? `Rs. ${orig.toLocaleString('en-IN')}.00` : '',
-                        endDateTime: new Date(Date.now() + 86400000 * 7).toISOString(),
-                      };
-                    });
-                  if (saleItems.length > 0) {
-                    memoryLaunchSales = saleItems;
-                    lastFetchTime = Date.now();
-                    setSaleProducts(saleItems);
-                    setLoadError(false);
-                    setLoading(false);
-                    succeeded = true;
-                    break;
-                  }
-                }
-              } catch (e) {
-                // Ignore fallback error
-              }
-              memoryLaunchSales = [];
-              lastFetchTime = Date.now();
-              setSaleProducts([]);
-              setLoadError(false);
-              setLoading(false);
-              succeeded = true;
-              break;
+            const nowMs = Date.now();
+            const seenProductIds = new Set();
+            const activeSelectedSales = [];
+
+            for (const item of data.data) {
+              if (!item || !item._id || !item.productId || !item.handle) continue;
+              if (item.status && item.status !== 'active') continue;
+              if (item.startDateTime && new Date(item.startDateTime).getTime() > nowMs) continue;
+              if (item.endDateTime && new Date(item.endDateTime).getTime() <= nowMs) continue;
+
+              const productKey = String(item.productId);
+              if (seenProductIds.has(productKey)) continue;
+              seenProductIds.add(productKey);
+
+              activeSelectedSales.push(item);
             }
+
+            memoryLaunchSales = activeSelectedSales;
+            lastFetchTime = Date.now();
+            setSaleProducts(activeSelectedSales);
+            setLoadError(false);
+            setLoading(false);
+            succeeded = true;
+            break;
           }
         }
 
@@ -435,7 +416,7 @@ export default function LaunchSale() {
     }
 
     if (!succeeded && !abortController.signal.aborted) {
-      // If we already have cached items, keep showing them rather than showing a blank state
+      // Never fall back to general catalog products; preserve valid cached active launch sales only or show error state
       if (!memoryLaunchSales || memoryLaunchSales.length === 0) {
         setLoadError(true);
       }

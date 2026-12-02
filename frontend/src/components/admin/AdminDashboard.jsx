@@ -25,6 +25,7 @@ import AdminToast from './AdminCommon/AdminToast';
 import { invalidateCachedProduct } from '@/lib/productCache';
 import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
+import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
 
 import './AdminDashboard.css';
 
@@ -529,6 +530,7 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
+        invalidateLaunchSalesCache();
         showToast('Launch sale product added successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -553,6 +555,7 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
+        invalidateLaunchSalesCache();
         showToast('Launch sale updated successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -575,6 +578,7 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
+        invalidateLaunchSalesCache();
         showToast(data.message || 'Launch sale status updated.', 'success');
         fetchLaunchSales();
       } else {
@@ -596,6 +600,7 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
+        invalidateLaunchSalesCache();
         showToast('Launch sale entry removed. Product preserved in catalog.', 'success');
         fetchLaunchSales();
       } else {

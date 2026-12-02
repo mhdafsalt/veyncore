@@ -81,48 +81,58 @@ export const getActiveLaunchSales = async (req, res) => {
     const now = new Date();
 
     const sales = await LaunchSale.find({
-      status: { $ne: 'paused' },
+      status: { $nin: ['paused', 'expired'] },
       startDateTime: { $lte: now },
-      endDateTime: { $gte: now },
+      endDateTime: { $gt: now },
     })
       .populate('productId')
       .sort({ displayPriority: 1, createdAt: -1 })
       .lean();
 
-    // Filter out items where the linked product was removed or is inactive
-    const activeValid = sales
-      .filter((sale) => sale.productId && Boolean(sale.productId._id))
-      .map((sale) => {
-        const product = sale.productId;
-        const originalPrice = Number(product.price) || 0;
-        const discountedPrice = calculateDiscountedPrice(originalPrice, sale.discountPercentage);
+    // Filter out items where the linked product was removed or is inactive, and prevent duplicate products
+    const seenProductIds = new Set();
+    const activeValid = [];
 
-        return {
-          _id: sale._id,
-          saleId: sale._id,
-          productId: product._id,
-          title: product.title,
-          handle: product.handle,
-          category: product.category,
-          subCategory: product.subCategory,
-          fit: product.fit,
-          badge: product.badge || 'LAUNCH SALE',
-          images: product.images || [],
-          thumbnail: product.thumbnail || product.images?.[0] || '',
-          inStock: product.inStock !== false,
-          stock: product.stock ?? 50,
-          originalPrice,
-          price: discountedPrice,
-          salePrice: `Rs. ${discountedPrice.toLocaleString('en-IN')}.00`,
-          regularPrice: `Rs. ${originalPrice.toLocaleString('en-IN')}.00`,
-          discountPercentage: sale.discountPercentage,
-          startDateTime: sale.startDateTime,
-          endDateTime: sale.endDateTime,
-          remainingMs: Math.max(0, new Date(sale.endDateTime).getTime() - now.getTime()),
-          status: 'active',
-          displayPriority: sale.displayPriority || 0,
-        };
+    for (const sale of sales) {
+      const product = sale.productId;
+      if (!product || !product._id) continue;
+      if (product.isDeleted === true || product.isActive === false) continue;
+
+      const productKey = String(product._id);
+      if (seenProductIds.has(productKey)) continue;
+      seenProductIds.add(productKey);
+
+      const originalPrice = Number(product.price) || 0;
+      const discountedPrice = calculateDiscountedPrice(originalPrice, sale.discountPercentage);
+
+      activeValid.push({
+        _id: sale._id,
+        saleId: sale._id,
+        productId: product._id,
+        title: product.title,
+        handle: product.handle,
+        category: product.category,
+        subCategory: product.subCategory,
+        fit: product.fit,
+        badge: product.badge || 'LAUNCH SALE',
+        images: product.images || [],
+        thumbnail: product.thumbnail || product.images?.[0] || '',
+        availableSizes: product.availableSizes || [],
+        isObject: Boolean(product.isObject),
+        inStock: product.inStock !== false,
+        stock: product.stock ?? 50,
+        originalPrice,
+        price: discountedPrice,
+        salePrice: `Rs. ${discountedPrice.toLocaleString('en-IN')}.00`,
+        regularPrice: `Rs. ${originalPrice.toLocaleString('en-IN')}.00`,
+        discountPercentage: sale.discountPercentage,
+        startDateTime: sale.startDateTime,
+        endDateTime: sale.endDateTime,
+        remainingMs: Math.max(0, new Date(sale.endDateTime).getTime() - now.getTime()),
+        status: 'active',
+        displayPriority: sale.displayPriority || 0,
       });
+    }
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.set('Pragma', 'no-cache');

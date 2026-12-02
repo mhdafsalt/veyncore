@@ -360,13 +360,14 @@ export default function AdminLaunchSale({
 
                       {/* Actions */}
                       <td style={{ textAlign: 'right' }}>
-                        <div className="admin-table__actions" style={{ justifyContent: 'flex-end' }}>
+                        <div className="admin-row-actions">
                           {/* Pause / Resume Button */}
                           <button
                             type="button"
-                            className="admin-btn-icon"
+                            className="admin-icon-btn"
                             onClick={() => onToggleStatus(sale._id)}
                             title={sale.liveStatus === 'paused' ? 'Resume Sale' : 'Pause Sale'}
+                            aria-label={sale.liveStatus === 'paused' ? 'Resume Sale' : 'Pause Sale'}
                           >
                             {sale.liveStatus === 'paused' ? '▶' : '⏸'}
                           </button>
@@ -374,9 +375,10 @@ export default function AdminLaunchSale({
                           {/* Edit Button */}
                           <button
                             type="button"
-                            className="admin-btn-icon"
+                            className="admin-icon-btn"
                             onClick={() => handleOpenEditModal(sale)}
                             title="Edit Launch Sale"
+                            aria-label="Edit Launch Sale"
                           >
                             ✎
                           </button>
@@ -384,9 +386,10 @@ export default function AdminLaunchSale({
                           {/* Delete Button */}
                           <button
                             type="button"
-                            className="admin-btn-icon admin-btn-icon--danger"
+                            className="admin-icon-btn admin-icon-btn--danger"
                             onClick={() => setDeleteTarget(sale)}
                             title="Remove Launch Sale"
+                            aria-label="Remove Launch Sale"
                           >
                             ✕
                           </button>
