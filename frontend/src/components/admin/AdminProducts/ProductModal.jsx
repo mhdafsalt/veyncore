@@ -42,34 +42,34 @@ export default function ProductModal({
 
   // Derive active sizes
   const activeSizes = useMemo(() => {
-    return parseSizes(formData.availableSizes);
-  }, [formData.availableSizes]);
+    return parseSizes(formData?.availableSizes);
+  }, [formData?.availableSizes]);
 
   const isTop = useMemo(() => {
-    return isTopCategory(formData.subCategory);
-  }, [formData.subCategory]);
+    return isTopCategory(formData?.subCategory);
+  }, [formData?.subCategory]);
 
   // If formData.measurements exists, use it; otherwise compute dynamically
   const activeMeasurements = useMemo(() => {
-    if (
-      formData.measurements?.[sizeChartUnit] &&
-      Array.isArray(formData.measurements[sizeChartUnit]) &&
-      formData.measurements[sizeChartUnit].length > 0
-    ) {
-      return formData.measurements[sizeChartUnit];
+    const unitRows = formData?.measurements?.[sizeChartUnit];
+    if (Array.isArray(unitRows) && unitRows.length > 0) {
+      const validRows = unitRows.filter((row) => row && typeof row === 'object');
+      if (validRows.length > 0) {
+        return validRows;
+      }
     }
     return generateDynamicMeasurements(
       activeSizes,
       sizeChartUnit,
-      formData.subCategory,
-      formData.category
+      formData?.subCategory,
+      formData?.category
     );
   }, [
-    formData.measurements,
+    formData?.measurements,
     sizeChartUnit,
     activeSizes,
-    formData.subCategory,
-    formData.category,
+    formData?.subCategory,
+    formData?.category,
   ]);
 
   const handleAutoGenerateSizeChart = (presetType = 'auto') => {
@@ -236,10 +236,10 @@ export default function ProductModal({
     }));
   };
 
-  const currentCategory = formData.category || 'VEYN-SELECTS';
+  const currentCategory = formData?.category || 'VEYN-SELECTS';
   const isObjectCategory = useMemo(() => {
-    return String(formData.category || '').toUpperCase().includes('OBJECT');
-  }, [formData.category]);
+    return String(formData?.category || '').toUpperCase().includes('OBJECT');
+  }, [formData?.category]);
 
   // Dynamically extract available subcategories for the selected main category
   const availableSubcategories = useMemo(() => {
@@ -250,6 +250,7 @@ export default function ProductModal({
     // 1. From dynamic subcategories configured in backend
     if (siteContent?.subcategories && Array.isArray(siteContent.subcategories)) {
       siteContent.subcategories
+        .filter((s) => s && typeof s === 'object')
         .filter((s) => {
           const isSubObject = String(s.mainCategory || '').toUpperCase().includes('OBJECT');
           return isCurrentCategoryObject ? isSubObject : !isSubObject;
@@ -271,6 +272,7 @@ export default function ProductModal({
     // 2. From real products in catalog
     if (products && Array.isArray(products)) {
       products
+        .filter((p) => p && typeof p === 'object')
         .filter((p) => {
           const isProdObject = String(p.category || '').toUpperCase().includes('OBJECT');
           return isCurrentCategoryObject ? isProdObject : !isProdObject;
@@ -315,7 +317,7 @@ export default function ProductModal({
     return istDateTimeToUtcDate(formData.scheduledDate, formData.scheduledTime);
   }, [publishStatus, formData?.scheduledDate, formData?.scheduledTime]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !formData) return null;
 
   const handleMainImageChange = (url) => {
     setFormData((prev) => {
@@ -407,7 +409,7 @@ export default function ProductModal({
               <input
                 type="text"
                 className="admin-form-input"
-                value={formData.title}
+                value={formData.title ?? ''}
                 onChange={handleTitleChange}
                 placeholder="e.g. VEXO BLUE BAGGY"
                 required
@@ -521,7 +523,7 @@ export default function ProductModal({
               <input
                 type="number"
                 className="admin-form-input"
-                value={formData.price}
+                value={formData.price ?? ''}
                 onChange={(e) =>
                   setFormData((prev) => ({ ...prev, price: e.target.value }))
                 }
@@ -536,7 +538,7 @@ export default function ProductModal({
               <input
                 type="number"
                 className="admin-form-input"
-                value={formData.comparePrice}
+                value={formData.comparePrice ?? ''}
                 onChange={(e) =>
                   setFormData((prev) => ({ ...prev, comparePrice: e.target.value }))
                 }
@@ -552,7 +554,7 @@ export default function ProductModal({
               <label className="admin-form-label">BADGE (OPTIONAL)</label>
               <select
                 className="admin-form-select"
-                value={formData.badge}
+                value={formData.badge ?? ''}
                 onChange={(e) =>
                   setFormData((prev) => ({ ...prev, badge: e.target.value }))
                 }
@@ -573,7 +575,7 @@ export default function ProductModal({
                 <input
                   type="text"
                   className="admin-form-input"
-                  value={formData.availableSizes}
+                  value={formData.availableSizes ?? ''}
                   onChange={(e) =>
                     setFormData((prev) => ({ ...prev, availableSizes: e.target.value }))
                   }
@@ -891,7 +893,7 @@ export default function ProductModal({
           {/* Main Thumbnail Upload */}
           <AdminImageUploader
             label="MAIN PRODUCT THUMBNAIL *"
-            value={formData.images?.[0] || ''}
+            value={Array.isArray(formData.images) ? formData.images[0] || '' : ''}
             onChange={handleMainImageChange}
             aspectRatio="3/4"
             placeholder="/images/products/artic-blue-wide.jpg"
@@ -903,11 +905,11 @@ export default function ProductModal({
           <div className="admin-form-group">
             <label className="admin-form-label">ADDITIONAL GALLERY IMAGES</label>
             <div className="product-modal__additional-images">
-              {(formData.images || []).slice(1).map((imgUrl, idx) => (
+              {(Array.isArray(formData.images) ? formData.images : []).slice(1).map((imgUrl, idx) => (
                 <div key={idx} className="product-modal__extra-image-box">
                   <AdminImageUploader
                     label={`Gallery Angle ${idx + 2}`}
-                    value={imgUrl}
+                    value={typeof imgUrl === 'string' ? imgUrl : ''}
                     onChange={(newUrl) => handleUpdateImageSlot(idx + 1, newUrl)}
                     aspectRatio="3/4"
                     placeholder="/images/products/..."
@@ -948,7 +950,7 @@ export default function ProductModal({
             <label className="admin-form-label">EDITORIAL DESCRIPTION</label>
             <textarea
               className="admin-form-textarea"
-              value={formData.description}
+              value={formData.description ?? ''}
               onChange={(e) =>
                 setFormData((prev) => ({ ...prev, description: e.target.value }))
               }

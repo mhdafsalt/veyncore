@@ -422,35 +422,71 @@ export default function AdminDashboard() {
   };
 
   const handleOpenEditProduct = (product) => {
+    if (!product || typeof product !== 'object') return;
     setEditingProduct(product);
-    const resolvedPublishStatus = product.publishStatus || 'published';
+
+    const resolvedCategory = product.category || 'VEYN-SELECTS';
+    const isObjCat = String(resolvedCategory).toUpperCase().includes('OBJECT');
+    const resolvedPublishStatus = ['published', 'scheduled', 'draft'].includes(product.publishStatus)
+      ? product.publishStatus
+      : 'published';
     const istInputs =
       resolvedPublishStatus === 'scheduled' && product.scheduledPublishAt
         ? utcToIstDateTimeInputs(product.scheduledPublishAt)
         : { date: '', time: '' };
 
+    const rawImages = Array.isArray(product.images)
+      ? product.images.filter((img) => typeof img === 'string' && img.trim())
+      : [];
+    const initialImages =
+      rawImages.length > 0
+        ? rawImages
+        : typeof product.thumbnail === 'string' && product.thumbnail.trim()
+        ? [product.thumbnail.trim()]
+        : [''];
+
+    const initialSizes = Array.isArray(product.availableSizes)
+      ? product.availableSizes
+          .map((s) => String(s ?? '').trim())
+          .filter(Boolean)
+          .join(', ')
+      : typeof product.availableSizes === 'string' && product.availableSizes.trim()
+      ? product.availableSizes
+      : isObjCat
+      ? 'ONE SIZE'
+      : '28, 30, 32, 34, 36';
+
+    const validMeasurements =
+      product.measurements &&
+      typeof product.measurements === 'object' &&
+      !Array.isArray(product.measurements)
+        ? product.measurements
+        : null;
+
     setProductFormData({
-      title: product.title || '',
-      handle: product.handle || '',
-      category: product.category || 'VEYN-SELECTS',
-      subCategory: product.subCategory || 'BAGGY',
-      fit: product.fit || '',
+      title: product.title ?? '',
+      handle: product.handle ?? '',
+      category: resolvedCategory,
+      subCategory: product.subCategory || (isObjCat ? 'BAGS' : 'BAGGY'),
+      fit: product.fit ?? '',
       price: product.price ?? '',
       comparePrice: product.comparePrice ?? '',
-      badge: product.badge || '',
-      images: product.images && product.images.length > 0 ? product.images : [''],
-      productGif: product.productGif || '',
-      availableSizes: Array.isArray(product.availableSizes)
-        ? product.availableSizes.join(', ')
-        : product.availableSizes || '28, 30, 32, 34, 36',
-      description: product.description || '',
-      swipeCategory: product.swipeCategory || '',
+      badge: product.badge ?? '',
+      images: initialImages,
+      productGif: product.productGif ?? '',
+      availableSizes: initialSizes,
+      description: product.description ?? '',
+      swipeCategory: product.swipeCategory ?? '',
       featured: Boolean(product.featured),
       newArrival: Boolean(product.newArrival),
-      stock: product.stock !== undefined ? product.stock : (product.inStock !== false ? 50 : 0),
-      inStock: product.inStock !== false && (product.stock === undefined || product.stock > 0),
-      measurements: product.measurements || null,
-      sizeChartImage: product.sizeChartImage || '',
+      stock: product.stock !== undefined && product.stock !== null
+        ? product.stock
+        : product.inStock !== false
+        ? 50
+        : 0,
+      inStock: product.inStock !== false && (product.stock === undefined || product.stock === null || Number(product.stock) > 0),
+      measurements: validMeasurements,
+      sizeChartImage: product.sizeChartImage ?? '',
       publishStatus: resolvedPublishStatus,
       scheduledDate: istInputs.date,
       scheduledTime: istInputs.time,
@@ -484,47 +520,53 @@ export default function AdminDashboard() {
 
     try {
       setIsSaving(true);
-      const isObject = productFormData.category === 'VEYN-OBJECTS';
+      const isObject = String(productFormData.category || '').toUpperCase().includes('OBJECT');
       const parsedSizes = isObject
         ? ['ONE SIZE']
-        : productFormData.availableSizes
+        : Array.isArray(productFormData.availableSizes)
+        ? productFormData.availableSizes.map((s) => String(s ?? '').trim()).filter(Boolean)
+        : typeof productFormData.availableSizes === 'string' && productFormData.availableSizes.trim()
         ? productFormData.availableSizes.split(',').map((s) => s.trim()).filter(Boolean)
         : ['28', '30', '32', '34', '36'];
 
-      const cleanedImages = (productFormData.images || [])
-        .map((img) => img.trim())
+      const cleanedImages = (Array.isArray(productFormData.images) ? productFormData.images : [])
+        .map((img) => String(img ?? '').trim())
         .filter(Boolean);
 
+      const parsedStock = parseInt(productFormData.stock, 10);
       const stockNum =
-        productFormData.stock !== '' && productFormData.stock !== undefined
-          ? Math.max(0, parseInt(productFormData.stock, 10) || 0)
+        productFormData.stock !== '' && productFormData.stock !== undefined && productFormData.stock !== null && !Number.isNaN(parsedStock)
+          ? Math.max(0, parsedStock)
           : (productFormData.inStock !== false ? 50 : 0);
 
+      const cleanTitle = String(productFormData.title ?? '').toUpperCase().trim();
+      const cleanSubCat = String(productFormData.subCategory ?? '').trim();
+
       const payload = {
-        title: (productFormData.title || '').toUpperCase().trim(),
+        title: cleanTitle,
         handle:
-          productFormData.handle ||
-          productFormData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        category: productFormData.category,
-        subCategory: productFormData.subCategory,
-        fit: productFormData.fit || productFormData.subCategory.toLowerCase(),
+          String(productFormData.handle ?? '').trim() ||
+          cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
+        category: productFormData.category || 'VEYN-SELECTS',
+        subCategory: cleanSubCat,
+        fit: String(productFormData.fit ?? '').trim() || cleanSubCat.toLowerCase(),
         price: Number(productFormData.price) || 0,
         comparePrice: productFormData.comparePrice ? Number(productFormData.comparePrice) : null,
-        badge: productFormData.badge,
+        badge: productFormData.badge ?? '',
         images:
           cleanedImages.length > 0 ? cleanedImages : ['/images/products/artic-blue-wide.jpg'],
         thumbnail: cleanedImages[0] || '/images/products/artic-blue-wide.jpg',
-        productGif: (productFormData.productGif || '').trim(),
-        availableSizes: parsedSizes,
-        description: productFormData.description,
+        productGif: String(productFormData.productGif ?? '').trim(),
+        availableSizes: parsedSizes.length > 0 ? parsedSizes : ['28', '30', '32', '34', '36'],
+        description: productFormData.description ?? '',
         swipeCategory:
-          productFormData.swipeCategory || productFormData.subCategory.toLowerCase(),
-        featured: productFormData.featured,
-        newArrival: productFormData.newArrival,
+          String(productFormData.swipeCategory ?? '').trim() || cleanSubCat.toLowerCase(),
+        featured: Boolean(productFormData.featured),
+        newArrival: Boolean(productFormData.newArrival),
         stock: stockNum,
         inStock: stockNum > 0,
         measurements: isObject ? null : (productFormData.measurements || null),
-        sizeChartImage: isObject ? '' : (productFormData.sizeChartImage || ''),
+        sizeChartImage: isObject ? '' : (productFormData.sizeChartImage ?? ''),
         publishStatus: desiredPublishStatus,
         ...(desiredPublishStatus === 'scheduled'
           ? {
@@ -537,9 +579,10 @@ export default function AdminDashboard() {
             }),
       };
 
-      const isEdit = Boolean(editingProduct && (editingProduct._id || editingProduct.handle));
+      const isEdit = Boolean(editingProduct && (editingProduct._id || editingProduct.id || editingProduct.handle));
+      const editKey = editingProduct?.handle || editingProduct?._id || editingProduct?.id;
       const url = isEdit
-        ? `${API_BASE_URL}/api/products/${editingProduct.handle || editingProduct._id}`
+        ? `${API_BASE_URL}/api/products/${editKey}`
         : `${API_BASE_URL}/api/products`;
       const method = isEdit ? 'PUT' : 'POST';
 
