@@ -47,6 +47,9 @@
 
 .admin-app {
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--admin-bg);
   color: var(--admin-text-main);
   display: flex;
@@ -231,6 +234,8 @@
 .admin-layout {
   display: flex;
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: calc(100vh - 60px);
 }
 
@@ -376,8 +381,11 @@
    -------------------------------------------------------------------------- */
 .admin-main {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   padding: 28px 36px 64px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .admin-view {
@@ -1593,7 +1601,7 @@ input:checked + .admin-toggle-switch__thumb::after {
 /* ==========================================================================
    Responsive Adaptations
    ========================================================================== */
-@media (max-width: 991px) {
+@media (max-width: 1024px) {
   .admin-mobile-menu-btn {
     display: flex;
   }
@@ -1603,7 +1611,7 @@ input:checked + .admin-toggle-switch__thumb::after {
   }
 
   .admin-topbar__user-email {
-    max-width: 130px;
+    max-width: 140px;
   }
 
   .admin-sidebar__mobile-header {
@@ -1622,25 +1630,35 @@ input:checked + .admin-toggle-switch__thumb::after {
   .admin-sidebar {
     position: fixed;
     top: 0;
-    left: -320px;
-    width: 280px;
+    left: 0;
+    width: min(280px, 84vw);
     height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     z-index: 999;
     background-color: var(--admin-surface);
     box-shadow: none;
-    transition: left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.25s ease;
     border-right: 1px solid var(--admin-border);
-    padding: 0 16px 24px;
+    padding: 0 16px max(20px, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .admin-sidebar--mobile-open {
-    left: 0;
-    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.2);
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.22);
   }
 
   .admin-main {
     padding: 16px 16px 48px;
     width: 100%;
+    min-width: 0;
     overflow-y: visible;
   }
 

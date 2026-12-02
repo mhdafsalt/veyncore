@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import './AdminSidebar.css';
 
@@ -138,6 +138,29 @@ export default function AdminSidebar({
     return metrics?.[key] ?? null;
   };
 
+  // Lock background scroll & support Escape key when mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.overscrollBehavior = prevOverscroll;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileMenuOpen, setMobileMenuOpen]);
+
   return (
     <>
       {/* Mobile Drawer Backdrop */}
@@ -145,10 +168,14 @@ export default function AdminSidebar({
         <div
           className="admin-sidebar-backdrop"
           onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      <aside className={`admin-sidebar ${mobileMenuOpen ? 'admin-sidebar--mobile-open' : ''}`}>
+      <aside
+        className={`admin-sidebar ${mobileMenuOpen ? 'admin-sidebar--mobile-open' : ''}`}
+        aria-label="Admin sidebar navigation"
+      >
         <div>
           {/* Mobile Header Inside Drawer */}
           <div className="admin-sidebar__mobile-header">

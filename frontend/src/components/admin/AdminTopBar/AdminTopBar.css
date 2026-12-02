@@ -207,7 +207,7 @@
   transform: translateY(-5px) rotate(-45deg);
 }
 
-@media (max-width: 991px) {
+@media (max-width: 1024px) {
   .admin-mobile-menu-btn {
     display: flex;
   }
@@ -219,10 +219,12 @@
   .admin-topbar {
     padding: 0 16px;
     height: 54px;
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   .admin-topbar__user-email {
-    max-width: 130px;
+    max-width: 140px;
   }
 }
 
@@ -234,6 +236,15 @@
   .admin-topbar {
     padding: 0 12px;
     height: 52px;
+    gap: 10px;
+  }
+
+  .admin-topbar__left {
+    gap: 10px;
+  }
+
+  .admin-topbar__logo {
+    height: 18px;
   }
 
   .admin-topbar__user-role {
@@ -249,5 +260,11 @@
     height: 32px;
     padding: 0 10px;
     font-size: 10.5px;
+  }
+}
+
+@media (max-width: 420px) {
+  .admin-topbar__user {
+    display: none !important;
   }
 }
