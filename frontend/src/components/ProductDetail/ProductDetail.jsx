@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { FaWhatsapp } from 'react-icons/fa';
+import { FaWhatsapp, FaInstagram } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
@@ -129,8 +129,9 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   const [activeTab, setActiveTab] = useState('description'); // 'description' | 'shipping'
   const [isDescExpanded, setIsDescExpanded] = useState(true);
 
-  // Toast notification for clipboard copy
+  // Toast notification for clipboard copy / share
   const [copyToast, setCopyToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState('Link copied to clipboard!');
 
   // Touch Swipe for Mobile & Lightbox Gallery
   const touchStartXRef = useRef(null);
@@ -452,10 +453,42 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   // Social Sharing
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
-      navigator.clipboard.writeText(window.location.href);
+      if (navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(window.location.href).catch(() => {});
+      }
+      setToastMessage('Link copied to clipboard!');
       setCopyToast(true);
       setTimeout(() => setCopyToast(false), 2500);
     }
+  };
+
+  // Instagram Share (uses Web Share API when supported; copies link & opens Instagram otherwise)
+  const handleInstagramShare = async (e) => {
+    e.preventDefault();
+    if (typeof window === 'undefined') return;
+    const shareUrl = window.location.href;
+    const message = `Check out ${product.title} on VEYNCORE`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: product.title,
+          text: message,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(shareUrl).catch(() => {});
+    }
+    setToastMessage('Link copied! Paste to share on Instagram.');
+    setCopyToast(true);
+    setTimeout(() => setCopyToast(false), 3000);
+    window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
   };
 
   // Mobile Native Share
@@ -488,7 +521,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
             <polyline points="20 6 9 17 4 12" />
           </svg>
-          Link copied to clipboard!
+          {toastMessage}
         </div>
       )}
 
@@ -906,19 +939,16 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                     <FaWhatsapp size={18} />
                   </a>
 
-                  {/* X / Twitter */}
-                  <a
-                    href={`https://twitter.com/intent/tweet?text=${shareText}&url=${currentUrl}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  {/* Instagram */}
+                  <button
+                    type="button"
+                    onClick={handleInstagramShare}
                     className="product-share__btn"
-                    title="Share on X"
-                    aria-label="Share on X"
+                    title="Share on Instagram"
+                    aria-label="Share on Instagram"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                    </svg>
-                  </a>
+                    <FaInstagram size={18} />
+                  </button>
 
                   {/* Pinterest */}
                   <a
