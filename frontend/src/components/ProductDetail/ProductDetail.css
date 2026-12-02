@@ -665,6 +665,44 @@
   }
 }
 
+/* VEYN-OBJECTS Single-Row Size & Quantity Controls */
+.product-object-controls-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  margin-bottom: 24px;
+}
+
+.product-object-controls-row .product-size-selector {
+  margin-bottom: 0;
+  flex: 0 0 auto;
+  order: 2;
+}
+
+.product-object-controls-row .product-quantity-selector {
+  margin-bottom: 0;
+  flex: 0 0 auto;
+  order: 1;
+}
+
+.product-object-controls-row .product-size-selector__header {
+  margin-bottom: 8px;
+}
+
+.product-object-controls-row .product-size-options {
+  width: auto;
+}
+
+.product-object-controls-row .product-size-swatch {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 84px;
+  max-width: none;
+  height: 42px;
+  padding: 0 14px;
+}
+
 /* ==========================================================================
    QUANTITY SELECTOR
    ========================================================================== */

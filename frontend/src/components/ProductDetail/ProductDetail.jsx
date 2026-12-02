@@ -591,79 +591,84 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
 
               <hr className="product-details__divider" />
 
-              {/* Size Selector & Size Chart Trigger */}
-              <div className="product-size-selector">
-                <div className="product-size-selector__header">
-                  <div className="product-size-selector__label">
-                    <span>Size:</span>
-                    <strong className="product-size-selector__selected-value">{selectedSize}</strong>
+              {/* Size & Quantity Controls (Single horizontal row for VEYN-OBJECTS only) */}
+              <div className={isObject ? 'product-object-controls-row' : undefined}>
+                {/* Size Selector & Size Chart Trigger */}
+                <div className="product-size-selector">
+                  <div className="product-size-selector__header">
+                    <div className="product-size-selector__label">
+                      <span>Size:</span>
+                      <strong className="product-size-selector__selected-value">{selectedSize}</strong>
+                    </div>
+
+                    {!isObject && (
+                      <button
+                        type="button"
+                        className="product-size-chart-btn"
+                        onClick={() => setIsSizeModalOpen(true)}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <rect x="2" y="7" width="20" height="10" rx="2" />
+                          <line x1="6" y1="7" x2="6" y2="11" />
+                          <line x1="10" y1="7" x2="10" y2="13" />
+                          <line x1="14" y1="7" x2="14" y2="11" />
+                          <line x1="18" y1="7" x2="18" y2="13" />
+                        </svg>
+                        <span>SIZE CHART</span>
+                      </button>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    className="product-size-chart-btn"
-                    onClick={() => setIsSizeModalOpen(true)}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="2" y="7" width="20" height="10" rx="2" />
-                      <line x1="6" y1="7" x2="6" y2="11" />
-                      <line x1="10" y1="7" x2="10" y2="13" />
-                      <line x1="14" y1="7" x2="14" y2="11" />
-                      <line x1="18" y1="7" x2="18" y2="13" />
-                    </svg>
-                    <span>{isObject ? 'SPECIFICATIONS' : 'SIZE CHART'}</span>
-                  </button>
+                  {/* Size Swatches */}
+                  <div className="product-size-options" role="radiogroup" aria-label="Select Size">
+                    {sizes.map((size) => {
+                      const isSelected = size === selectedSize;
+                      return (
+                        <button
+                          key={size}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          className={`product-size-swatch ${
+                            isSelected ? 'product-size-swatch--active' : ''
+                          }`}
+                          onClick={() => setSelectedSize(size)}
+                        >
+                          {size}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {/* Size Swatches */}
-                <div className="product-size-options" role="radiogroup" aria-label="Select Size">
-                  {sizes.map((size) => {
-                    const isSelected = size === selectedSize;
-                    return (
-                      <button
-                        key={size}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        className={`product-size-swatch ${
-                          isSelected ? 'product-size-swatch--active' : ''
-                        }`}
-                        onClick={() => setSelectedSize(size)}
-                      >
-                        {size}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Quantity Stepper */}
-              <div className="product-quantity-selector">
-                <label className="product-quantity-selector__label" htmlFor="pdp-quantity">
-                  Quantity
-                </label>
-                <div className="product-quantity-stepper">
-                  <button
-                    type="button"
-                    className="product-quantity-stepper__btn"
-                    onClick={handleQuantityDecrease}
-                    aria-label="Decrease quantity"
-                    disabled={quantity <= 1}
-                  >
-                    −
-                  </button>
-                  <span className="product-quantity-stepper__value" id="pdp-quantity">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    className="product-quantity-stepper__btn"
-                    onClick={handleQuantityIncrease}
-                    aria-label="Increase quantity"
-                    disabled={quantity >= 10}
-                  >
-                    +
-                  </button>
+                {/* Quantity Stepper */}
+                <div className="product-quantity-selector">
+                  <label className="product-quantity-selector__label" htmlFor="pdp-quantity">
+                    Quantity
+                  </label>
+                  <div className="product-quantity-stepper">
+                    <button
+                      type="button"
+                      className="product-quantity-stepper__btn"
+                      onClick={handleQuantityDecrease}
+                      aria-label="Decrease quantity"
+                      disabled={quantity <= 1}
+                    >
+                      −
+                    </button>
+                    <span className="product-quantity-stepper__value" id="pdp-quantity">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      className="product-quantity-stepper__btn"
+                      onClick={handleQuantityIncrease}
+                      aria-label="Increase quantity"
+                      disabled={quantity >= 10}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -976,7 +981,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
       {/* =========================================================
           SIZE CHART / SPECIFICATIONS MODAL
           ========================================================= */}
-      {isSizeModalOpen && (
+      {isSizeModalOpen && !isObject && (
         <div className="size-modal" role="dialog" aria-modal="true" aria-labelledby="size-modal-title">
           <div className="size-modal__backdrop" onClick={() => setIsSizeModalOpen(false)} />
 
@@ -1268,12 +1273,6 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                           </>
                         )}
                       </ul>
-
-                      <div className="size-modal__tip">
-                        <span>
-                          💡 <strong>Streetwear Fit Tip:</strong> For our signature relaxed {product.subCategory || 'silhouette'}, select your standard size. For an extreme oversized drop, choose one size up.
-                        </span>
-                      </div>
                     </div>
                   </div>
                 </>
