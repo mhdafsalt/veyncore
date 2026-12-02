@@ -946,3 +946,8 @@
     line-height: 1.25;
   }
 }
+
+.wa-summary__row--discount {
+  color: #15803d;
+  font-weight: 600;
+}

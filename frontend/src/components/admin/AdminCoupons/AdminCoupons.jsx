@@ -1,0 +1,373 @@
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import CouponModal from './CouponModal';
+import DeleteConfirmModal from '../AdminCommon/DeleteConfirmModal';
+import './AdminCoupons.css';
+
+const formatCouponDate = (dateStr) => {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const COUPON_TYPE_LABELS = {
+  category: 'Category-Based',
+  product: 'Product-Based',
+  cart_value: 'Cart Value-Based',
+};
+
+export default function AdminCoupons({
+  coupons = [],
+  subcategories = [],
+  products = [],
+  loading = false,
+  onRefresh,
+  onCreateCoupon,
+  onUpdateCoupon,
+  onToggleStatus,
+  onDeleteCoupon,
+  isSaving = false,
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterType, setFilterType] = useState('ALL');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingCoupon, setEditingCoupon] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const couponsWithStatus = useMemo(() => {
+    const now = new Date();
+    return (coupons || []).map((c) => {
+      let liveStatus = c.status === 'paused' ? 'paused' : 'active';
+      if (liveStatus !== 'paused') {
+        if (c.startDate && now < new Date(c.startDate)) {
+          liveStatus = 'scheduled';
+        } else if (c.expiryDate && now > new Date(c.expiryDate)) {
+          liveStatus = 'expired';
+        }
+      }
+      const cType = ['category', 'product', 'cart_value'].includes(c.couponType)
+        ? c.couponType
+        : 'cart_value';
+
+      let targetDisplay = '—';
+      if (cType === 'category') {
+        const liveCat = (subcategories || []).find(
+          (s) =>
+            (c.targetCategoryId &&
+              (String(s._id || '') === String(c.targetCategoryId) ||
+                String(s.id || '') === String(c.targetCategoryId))) &&
+            (!c.targetMainCategory || (s.mainCategory || 'VEYN-SELECTS') === c.targetMainCategory)
+        );
+        const catLabel = (liveCat?.label || c.targetCategoryName || c.targetCategorySlug || '').replace(/⚡|⚡️/g, '').trim();
+        targetDisplay = c.targetMainCategory ? `${c.targetMainCategory}: ${catLabel}` : catLabel || '—';
+      } else if (cType === 'product') {
+        targetDisplay = c.targetProduct?.title || c.targetProductTitle || 'Selected Product';
+      } else {
+        targetDisplay = `Subtotal ≥ ₹${Number(c.minOrderValue || 0).toLocaleString('en-IN')}`;
+      }
+
+      return { ...c, couponType: cType, liveStatus, targetDisplay };
+    });
+  }, [coupons, subcategories]);
+
+  const counts = useMemo(() => {
+    const res = { all: 0, active: 0, scheduled: 0, paused: 0, expired: 0 };
+    couponsWithStatus.forEach((c) => {
+      res.all += 1;
+      if (res[c.liveStatus] !== undefined) res[c.liveStatus] += 1;
+    });
+    return res;
+  }, [couponsWithStatus]);
+
+  const filteredCoupons = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return couponsWithStatus.filter((c) => {
+      if (filterStatus !== 'ALL' && c.liveStatus !== filterStatus.toLowerCase()) {
+        return false;
+      }
+      if (filterType !== 'ALL' && c.couponType !== filterType) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(c.code || '').toLowerCase().includes(q) ||
+        String(c.targetDisplay || '').toLowerCase().includes(q)
+      );
+    });
+  }, [couponsWithStatus, filterStatus, filterType, searchQuery]);
+
+  const handleOpenAdd = () => {
+    setEditingCoupon(null);
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (coupon) => {
+    setEditingCoupon(coupon);
+    setIsModalOpen(true);
+  };
+
+  const handleModalSubmit = async (payload) => {
+    const result = editingCoupon
+      ? await onUpdateCoupon(editingCoupon._id, payload)
+      : await onCreateCoupon(payload);
+    if (result && result.success !== false) {
+      setIsModalOpen(false);
+      setEditingCoupon(null);
+    }
+    return result;
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    await onDeleteCoupon(deleteTarget._id);
+    setDeleteTarget(null);
+  };
+
+  return (
+    <div className="admin-view">
+      <div className="admin-view__header">
+        <div>
+          <h1 className="admin-view__title">COUPON MANAGEMENT</h1>
+          <p className="admin-view__subtitle">
+            Manage Category-Based, Product-Based, and Cart Value-Based discount codes.
+          </p>
+        </div>
+        <div className="admin-view__actions">
+          {onRefresh && (
+            <button
+              type="button"
+              className="admin-btn admin-btn--outline"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Refresh coupons from database"
+            >
+              ↻ Refresh
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-btn admin-btn--black"
+            onClick={handleOpenAdd}
+          >
+            + ADD COUPON
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Pills, Type Filter & Search */}
+      <div className="admin-coupons-toolbar">
+        <div className="admin-filter-pills">
+          {['ALL', 'ACTIVE', 'SCHEDULED', 'PAUSED', 'EXPIRED'].map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              className={`admin-filter-pill ${filterStatus === tab ? 'admin-filter-pill--active' : ''}`}
+              onClick={() => setFilterStatus(tab)}
+            >
+              {tab} ({counts[tab.toLowerCase()] ?? 0})
+            </button>
+          ))}
+        </div>
+
+        <div className="admin-coupons-controls">
+          <select
+            className="admin-form-select admin-coupons-type-filter"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            aria-label="Filter by coupon type"
+          >
+            <option value="ALL">All Types</option>
+            <option value="category">Category-Based</option>
+            <option value="product">Product-Based</option>
+            <option value="cart_value">Cart Value-Based</option>
+          </select>
+
+          <div className="admin-coupons-search">
+            <input
+              type="text"
+              placeholder="Search code or target..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search coupons"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Coupons Table */}
+      <div className="admin-card">
+        <div className="admin-table-responsive">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>COUPON CODE</th>
+                <th>COUPON TYPE</th>
+                <th>TARGET</th>
+                <th>DISCOUNT TYPE</th>
+                <th>VALUE</th>
+                <th>MIN ELIGIBLE</th>
+                <th>MAX CAP</th>
+                <th>START DATE</th>
+                <th>EXPIRY DATE</th>
+                <th>STATUS</th>
+                <th style={{ textAlign: 'right' }}>ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
+                    Loading coupons...
+                  </td>
+                </tr>
+              ) : filteredCoupons.length > 0 ? (
+                filteredCoupons.map((coupon) => {
+                  const statusClass =
+                    coupon.liveStatus === 'active'
+                      ? 'admin-badge--active'
+                      : coupon.liveStatus === 'paused'
+                      ? 'admin-badge--paused'
+                      : coupon.liveStatus === 'scheduled'
+                      ? 'admin-badge--objects'
+                      : 'admin-badge--inactive';
+
+                  return (
+                    <tr key={coupon._id}>
+                      <td>
+                        <span className="admin-coupon-code-pill">{coupon.code}</span>
+                      </td>
+                      <td>
+                        <span className="admin-coupon-type-badge">
+                          {COUPON_TYPE_LABELS[coupon.couponType] || 'Cart Value-Based'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
+                          {coupon.targetDisplay}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="admin-coupon-type-label">
+                          {coupon.discountType === 'percentage' ? 'Percentage (%)' : 'Fixed (₹)'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="admin-coupon-val-bold">
+                          {coupon.discountType === 'percentage'
+                            ? `${coupon.discountValue}%`
+                            : `₹${Number(coupon.discountValue).toLocaleString('en-IN')}`}
+                        </span>
+                      </td>
+                      <td>
+                        {coupon.minOrderValue && Number(coupon.minOrderValue) > 0
+                          ? `₹${Number(coupon.minOrderValue).toLocaleString('en-IN')}`
+                          : '—'}
+                      </td>
+                      <td>
+                        {coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
+                          ? `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
+                          : '—'}
+                      </td>
+                      <td className="admin-coupon-date">{formatCouponDate(coupon.startDate)}</td>
+                      <td className="admin-coupon-date">{formatCouponDate(coupon.expiryDate)}</td>
+                      <td>
+                        <span className={`admin-badge ${statusClass}`}>
+                          {coupon.liveStatus.toUpperCase()}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div className="admin-row-actions">
+                          <button
+                            type="button"
+                            className="admin-icon-btn"
+                            onClick={() => onToggleStatus(coupon._id)}
+                            title={coupon.status === 'paused' ? 'Activate Coupon' : 'Pause Coupon'}
+                            aria-label={coupon.status === 'paused' ? `Activate ${coupon.code}` : `Pause ${coupon.code}`}
+                          >
+                            {coupon.status === 'paused' ? '▶' : '⏸'}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-icon-btn"
+                            onClick={() => handleOpenEdit(coupon)}
+                            title="Edit Coupon"
+                            aria-label={`Edit ${coupon.code}`}
+                          >
+                            ✎
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-icon-btn admin-icon-btn--danger"
+                            onClick={() => setDeleteTarget(coupon)}
+                            title="Delete Coupon"
+                            aria-label={`Delete ${coupon.code}`}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '52px 20px', color: '#64748b' }}>
+                    <div style={{ maxWidth: '400px', margin: '0 auto' }}>
+                      <p style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>
+                        No coupons found
+                      </p>
+                      <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '18px' }}>
+                        {searchQuery
+                          ? `No coupons match "${searchQuery}".`
+                          : 'Create Category-Based, Product-Based, or Cart Value-Based coupons.'}
+                      </p>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn--black"
+                        onClick={handleOpenAdd}
+                      >
+                        + Create First Coupon
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <CouponModal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingCoupon(null);
+        }}
+        isEdit={Boolean(editingCoupon)}
+        couponData={editingCoupon}
+        subcategories={subcategories}
+        products={products}
+        onSubmit={handleModalSubmit}
+        isSaving={isSaving}
+      />
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        isDeleting={isSaving}
+        title="Delete Coupon"
+        message={`Are you sure you want to delete coupon "${deleteTarget?.code || ''}"? Existing products, cart data, and orders will not be affected.`}
+      />
+    </div>
+  );
+}

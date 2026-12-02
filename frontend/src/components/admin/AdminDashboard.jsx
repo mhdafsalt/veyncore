@@ -19,6 +19,7 @@ import AdminBottomBanner from './AdminBottomBanner/AdminBottomBanner';
 import AdminUsers from './AdminUsers/AdminUsers';
 import AdminWhatsAppOrders from './AdminWhatsAppOrders/AdminWhatsAppOrders';
 import AdminLaunchSale from './AdminLaunchSale/AdminLaunchSale';
+import AdminCoupons from './AdminCoupons/AdminCoupons';
 import ItemModal from './AdminCommon/ItemModal';
 import DeleteConfirmModal from './AdminCommon/DeleteConfirmModal';
 import AdminToast from './AdminCommon/AdminToast';
@@ -56,6 +57,7 @@ export default function AdminDashboard() {
   const [usersList, setUsersList] = useState([]);
   const [mediaFiles, setMediaFiles] = useState([]);
   const [launchSales, setLaunchSales] = useState([]);
+  const [coupons, setCoupons] = useState([]);
 
   // Loading States
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -64,6 +66,7 @@ export default function AdminDashboard() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [loadingMedia, setLoadingMedia] = useState(false);
   const [loadingLaunchSales, setLoadingLaunchSales] = useState(false);
+  const [loadingCoupons, setLoadingCoupons] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [savingSubcategorySection, setSavingSubcategorySection] = useState(null);
   const [toast, setToast] = useState(null);
@@ -269,6 +272,28 @@ export default function AdminDashboard() {
     }
   }, [getAuthHeaders]);
 
+  // Fetch Coupons
+  const fetchCoupons = useCallback(async () => {
+    setLoadingCoupons(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/coupons`, {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.data)) {
+        setCoupons(data.data);
+        setMetrics((prev) => ({
+          ...prev,
+          couponsCount: data.data.length,
+        }));
+      }
+    } catch (err) {
+      console.warn('[Admin Error] Failed to load coupons:', err);
+    } finally {
+      setLoadingCoupons(false);
+    }
+  }, [getAuthHeaders]);
+
   // Initial Load
   useEffect(() => {
     if (!isLoading && user && user.role === 'admin') {
@@ -278,8 +303,9 @@ export default function AdminDashboard() {
       fetchUsers();
       fetchMediaFiles();
       fetchLaunchSales();
+      fetchCoupons();
     }
-  }, [isLoading, user, fetchOverview, fetchProducts, fetchContent, fetchUsers, fetchMediaFiles, fetchLaunchSales]);
+  }, [isLoading, user, fetchOverview, fetchProducts, fetchContent, fetchUsers, fetchMediaFiles, fetchLaunchSales, fetchCoupons]);
 
   // Re-fetch content automatically whenever navigating to content-related sections
   useEffect(() => {
@@ -294,7 +320,12 @@ export default function AdminDashboard() {
       fetchLaunchSales();
       if (products.length === 0) fetchProducts();
     }
-  }, [activeTab, fetchContent, fetchLaunchSales, products.length, fetchProducts]);
+    if (activeTab === 'coupons') {
+      fetchCoupons();
+      fetchContent({ silent: true });
+      fetchProducts();
+    }
+  }, [activeTab, fetchContent, fetchLaunchSales, fetchCoupons, products.length, fetchProducts]);
 
   // Seed Catalog Action
   const handleSeedCatalog = async () => {
@@ -608,6 +639,96 @@ export default function AdminDashboard() {
       }
     } catch (err) {
       showToast('Error deleting launch sale.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // =========================================================================
+  // COUPON MANAGEMENT HANDLERS
+  // =========================================================================
+  const handleCreateCoupon = async (payload) => {
+    setIsSaving(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/coupons`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Coupon created successfully.', 'success');
+        fetchCoupons();
+        return { success: true };
+      }
+      showToast(data.message || 'Failed to create coupon.', 'error');
+      return { success: false, message: data.message };
+    } catch (err) {
+      showToast('Network error creating coupon.', 'error');
+      return { success: false, message: 'Network error creating coupon.' };
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleUpdateCoupon = async (id, payload) => {
+    setIsSaving(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/coupons/${id}`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Coupon updated successfully.', 'success');
+        fetchCoupons();
+        return { success: true };
+      }
+      showToast(data.message || 'Failed to update coupon.', 'error');
+      return { success: false, message: data.message };
+    } catch (err) {
+      showToast('Network error updating coupon.', 'error');
+      return { success: false, message: 'Network error updating coupon.' };
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleCouponStatus = async (id) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/coupons/${id}/status`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Coupon status updated.', 'success');
+        fetchCoupons();
+      } else {
+        showToast(data.message || 'Failed to update coupon status.', 'error');
+      }
+    } catch (err) {
+      showToast('Error updating coupon status.', 'error');
+    }
+  };
+
+  const handleDeleteCoupon = async (id) => {
+    setIsSaving(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/coupons/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message || 'Coupon deleted.', 'success');
+        fetchCoupons();
+      } else {
+        showToast(data.message || 'Failed to delete coupon.', 'error');
+      }
+    } catch (err) {
+      showToast('Error deleting coupon.', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -1204,6 +1325,25 @@ export default function AdminDashboard() {
               onUpdateSale={handleUpdateLaunchSale}
               onToggleStatus={handleToggleLaunchSaleStatus}
               onDeleteSale={handleDeleteLaunchSale}
+              isSaving={isSaving}
+            />
+          )}
+
+          {activeTab === 'coupons' && (
+            <AdminCoupons
+              coupons={coupons}
+              subcategories={siteContent?.subcategories || []}
+              products={products}
+              loading={loadingCoupons}
+              onRefresh={() => {
+                fetchCoupons();
+                fetchContent({ silent: true });
+                fetchProducts();
+              }}
+              onCreateCoupon={handleCreateCoupon}
+              onUpdateCoupon={handleUpdateCoupon}
+              onToggleStatus={handleToggleCouponStatus}
+              onDeleteCoupon={handleDeleteCoupon}
               isSaving={isSaving}
             />
           )}

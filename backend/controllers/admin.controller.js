@@ -3,6 +3,7 @@ import Product from '../models/product.model.js';
 import WhatsAppClick from '../models/whatsappClick.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Order from '../models/order.model.js';
+import Coupon from '../models/coupon.model.js';
 
 /**
  * GET /api/admin/overview
@@ -22,6 +23,13 @@ export const getAdminOverview = async (req, res) => {
       launchSalesCount = await LaunchSale.countDocuments();
     } catch (saleErr) {
       console.warn('[Admin Overview] Failed to fetch LaunchSale count:', saleErr.message);
+    }
+
+    let couponsCount = 0;
+    try {
+      couponsCount = await Coupon.countDocuments();
+    } catch (couponErr) {
+      console.warn('[Admin Overview] Failed to fetch Coupon count:', couponErr.message);
     }
 
     // Order counts and analytics
@@ -73,6 +81,7 @@ export const getAdminOverview = async (req, res) => {
         selectsCount,
         objectsCount,
         launchSalesCount,
+        couponsCount,
         totalOrders,
         pendingOrders,
         confirmedOrders,

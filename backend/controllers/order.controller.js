@@ -3,6 +3,7 @@ import connectDB from '../config/db.js';
 import Order from '../models/order.model.js';
 import Product from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
+import { evaluateCouponCodeFromDB } from './coupon.controller.js';
 
 /**
  * Clean Indian phone number to 10 digits
@@ -25,26 +26,25 @@ const isKeralaPincode = (pincode) => {
 };
 
 /**
- * Validate discount code against active promotional rules
+ * Validate discount code against database Coupon records with full verified cart item matching
  */
-const evaluateDiscount = (code, subtotal) => {
+const evaluateDiscount = async (code, resolvedItems, subtotal) => {
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!cleanCode || subtotal <= 0) {
-    return { valid: false, code: '', amount: 0 };
+    return { valid: false, code: '', amount: 0, details: null };
   }
 
-  if (cleanCode === 'VEYN10' || cleanCode === 'WELCOME10') {
-    const discount = Math.round(subtotal * 0.1);
-    return { valid: true, code: cleanCode, amount: discount };
-  }
+  const evaluation = await evaluateCouponCodeFromDB(cleanCode, resolvedItems, {
+    fallbackSubtotal: subtotal,
+    itemsAlreadyResolved: resolvedItems.length > 0,
+  });
 
-  if (cleanCode === 'FLAT100') {
-    if (subtotal >= 999) {
-      return { valid: true, code: cleanCode, amount: 100 };
-    }
-  }
-
-  return { valid: false, code: '', amount: 0 };
+  return {
+    valid: Boolean(evaluation.valid),
+    code: evaluation.valid ? evaluation.code : '',
+    amount: evaluation.valid ? evaluation.discountAmount : 0,
+    details: evaluation.valid ? evaluation : null,
+  };
 };
 
 /**
@@ -141,6 +141,7 @@ export const createOrder = async (req, res) => {
 
     // 4. Server-Side Price & Product Verification
     const verifiedItems = [];
+    const resolvedCouponItems = [];
     let calculatedSubtotal = 0;
 
     for (const item of items) {
@@ -149,31 +150,38 @@ export const createOrder = async (req, res) => {
       const color = String(item.color || item.variant || item.fit || 'Standard').trim();
       const size = String(item.size || 'ONE SIZE').trim();
       const handle = String(item.handle || item.productHandle || '').trim();
+      const rawId = String(item.productId || item._id || '').trim();
 
       let unitPrice = typeof item.price === 'number' ? item.price : parseFloat(String(item.price || 0).replace(/[^0-9.]/g, ''));
+      let matchedDbProduct = null;
 
-      // If item references a valid MongoDB product, verify canonical price
-      if (handle) {
+      // If item references a valid MongoDB product, verify canonical price & category
+      if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
         try {
-          const dbProduct = await Product.findOne({ handle }).lean();
-          if (dbProduct && typeof dbProduct.price === 'number') {
-            // Check for active launch sale discount
-            const now = new Date();
-            const activeSale = await LaunchSale.findOne({
-              $or: [{ productId: dbProduct._id }, { productHandle: handle }],
-              isActive: true,
-              startDate: { $lte: now },
-              endDate: { $gte: now },
-            }).lean();
-
-            if (activeSale && typeof activeSale.salePrice === 'number' && activeSale.salePrice > 0) {
-              unitPrice = activeSale.salePrice;
-            } else {
-              unitPrice = dbProduct.price;
-            }
-          }
+          matchedDbProduct = await Product.findOne({ _id: rawId, isDeleted: { $ne: true } }).lean();
+        } catch (dbErr) {}
+      }
+      if (!matchedDbProduct && handle) {
+        try {
+          matchedDbProduct = await Product.findOne({ handle: handle.toLowerCase(), isDeleted: { $ne: true } }).lean();
         } catch (dbErr) {
           // Fall back gracefully to provided validated price
+        }
+      }
+
+      if (matchedDbProduct && typeof matchedDbProduct.price === 'number') {
+        const now = new Date();
+        const activeSale = await LaunchSale.findOne({
+          productId: matchedDbProduct._id,
+          status: { $nin: ['paused', 'expired'] },
+          startDateTime: { $lte: now },
+          endDateTime: { $gt: now },
+        }).lean();
+
+        if (activeSale && Number(activeSale.discountPercentage) > 0) {
+          unitPrice = Math.round(matchedDbProduct.price * (1 - Number(activeSale.discountPercentage) / 100));
+        } else {
+          unitPrice = matchedDbProduct.price;
         }
       }
 
@@ -184,9 +192,18 @@ export const createOrder = async (req, res) => {
       const itemTotal = unitPrice * qty;
       calculatedSubtotal += itemTotal;
 
+      if (matchedDbProduct) {
+        resolvedCouponItems.push({
+          product: matchedDbProduct,
+          quantity: qty,
+          unitPrice,
+          itemTotal,
+        });
+      }
+
       verifiedItems.push({
-        productId: item.productId || null,
-        productHandle: handle,
+        productId: matchedDbProduct?._id || (mongoose.Types.ObjectId.isValid(rawId) ? rawId : null),
+        productHandle: matchedDbProduct?.handle || handle,
         title,
         color,
         size,
@@ -202,8 +219,12 @@ export const createOrder = async (req, res) => {
     const isKerala = isKeralaPincode(pincode);
     const shippingFee = isKerala ? 0 : 50;
 
-    // 6. Calculate Discounts
-    const discountEvaluation = evaluateDiscount(discountCode, calculatedSubtotal);
+    // 6. Calculate Discounts (authoritative DB coupon validation across category/product/cart_value)
+    const discountEvaluation = await evaluateDiscount(
+      discountCode,
+      resolvedCouponItems,
+      calculatedSubtotal
+    );
     const discountAmount = discountEvaluation.amount;
     const validatedDiscountCode = discountEvaluation.valid ? discountEvaluation.code : '';
 
@@ -253,7 +274,13 @@ export const createOrder = async (req, res) => {
         id: newOrder._id,
         orderNumber: newOrder.orderNumber,
         subtotal: newOrder.subtotal,
+        discountCode: newOrder.discountCode,
         discountAmount: newOrder.discountAmount,
+        couponType: discountEvaluation.details?.couponType || '',
+        targetCategoryName: discountEvaluation.details?.targetCategoryName || '',
+        targetProductTitle: discountEvaluation.details?.targetProductTitle || '',
+        minOrderValue: discountEvaluation.details?.minOrderValue || 0,
+        eligibleSubtotal: discountEvaluation.details?.eligibleSubtotal || 0,
         shippingFee: newOrder.shippingFee,
         totalAmount: newOrder.totalAmount,
         status: newOrder.status,

@@ -8,6 +8,7 @@ import { useCart, UPSELL_PRODUCTS } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { parseNumericPrice } from '@/lib/priceUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
 
 export default function CartDrawer() {
@@ -23,8 +24,6 @@ export default function CartDrawer() {
     appliedDiscount,
     discountAmount,
     finalTotal,
-    applyDiscount,
-    removeDiscount,
     openCheckout,
   } = useCart();
 
@@ -33,11 +32,6 @@ export default function CartDrawer() {
   const [trendingCollections, setTrendingCollections] = useState([]);
   const [featuredDrops, setFeaturedDrops] = useState([]);
   const [upsellIndex, setUpsellIndex] = useState(0);
-
-  // Discount code form state
-  const [isDiscountOpen, setIsDiscountOpen] = useState(false);
-  const [discountInput, setDiscountInput] = useState('');
-  const [discountError, setDiscountError] = useState('');
 
   // Fetch real catalog products from MongoDB backend for dynamic upsells and empty cart state
   useEffect(() => {
@@ -151,22 +145,6 @@ export default function CartDrawer() {
       };
     }
   }, [isCartOpen]);
-
-  // Discount code application handler
-  const handleApplyDiscount = (e) => {
-    e.preventDefault();
-    if (!discountInput.trim()) {
-      setDiscountError('Please enter a coupon code.');
-      return;
-    }
-    const result = applyDiscount(discountInput);
-    if (!result.success) {
-      setDiscountError(result.message);
-    } else {
-      setDiscountError('');
-      setDiscountInput('');
-    }
-  };
 
   // Direct WhatsApp Order - Opens modern Delivery Details checkout modal
   const handleDirectWhatsAppClick = (e) => {
@@ -411,79 +389,8 @@ export default function CartDrawer() {
                 </div>
               )}
 
-              {/* Dynamic Discount Code Collapsible */}
-              <div className="cart-drawer__discount">
-                <button
-                  type="button"
-                  className="cart-drawer__discount-toggle"
-                  onClick={() => setIsDiscountOpen((prev) => !prev)}
-                  aria-expanded={isDiscountOpen}
-                >
-                  <div className="cart-drawer__discount-label">
-                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-                      <path
-                        d="M2.5 10.5V4a1.5 1.5 0 0 1 1.5-1.5h6.5l7 7-7 7-8-6Z"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" />
-                    </svg>
-                    <span>Discount Code</span>
-                  </div>
-                  <span className={`cart-drawer__discount-plus ${isDiscountOpen ? 'cart-drawer__discount-plus--open' : ''}`}>
-                    +
-                  </span>
-                </button>
-
-                {isDiscountOpen && (
-                  <div className="cart-drawer__discount-form-wrap">
-                    {appliedDiscount ? (
-                      <div className="cart-drawer__discount-applied-pill">
-                        <div className="cart-drawer__discount-applied-info">
-                          <span className="cart-drawer__discount-applied-icon">✓</span>
-                          <span className="cart-drawer__discount-applied-code">{appliedDiscount.code}</span>
-                          <span className="cart-drawer__discount-applied-desc">
-                            ({appliedDiscount.label || 'Discount Applied'})
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="cart-drawer__discount-remove-btn"
-                          onClick={removeDiscount}
-                          title="Remove discount code"
-                          aria-label="Remove discount code"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ) : (
-                      <form onSubmit={handleApplyDiscount} className="cart-drawer__discount-form">
-                        <input
-                          type="text"
-                          className="cart-drawer__discount-input"
-                          placeholder="e.g. VEYN10"
-                          value={discountInput}
-                          onChange={(e) => {
-                            setDiscountInput(e.target.value);
-                            setDiscountError('');
-                          }}
-                        />
-                        <button
-                          type="submit"
-                          className="cart-drawer__discount-apply-btn"
-                        >
-                          Apply
-                        </button>
-                      </form>
-                    )}
-                    {discountError && (
-                      <p className="cart-drawer__discount-error">{discountError}</p>
-                    )}
-                  </div>
-                )}
-              </div>
+              {/* Shared Discount Code Accordion */}
+              <CouponAccordion eligibleSubtotal={subtotal} eligibleItems={cartItems} variant="cart" />
             </div>
           ) : (
             /* =========================================

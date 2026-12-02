@@ -1,0 +1,648 @@
+import mongoose from 'mongoose';
+import connectDB from '../config/db.js';
+import Coupon, {
+  evaluateCouponAgainstVerifiedItems,
+  extractSubcategorySlug,
+  toCategorySlug,
+} from '../models/coupon.model.js';
+import Product from '../models/product.model.js';
+import Subcategory from '../models/subcategory.model.js';
+import SiteContent from '../models/content.model.js';
+import LaunchSale from '../models/launchSale.model.js';
+
+/**
+ * Compute live status for Admin table display (active, paused, scheduled, expired)
+ */
+const computeLiveStatus = (coupon, now = new Date()) => {
+  if (coupon.status === 'paused') return 'paused';
+  if (coupon.startDate && now < new Date(coupon.startDate)) return 'scheduled';
+  if (coupon.expiryDate && now > new Date(coupon.expiryDate)) return 'expired';
+  return 'active';
+};
+
+/**
+ * Lookup live Subcategory record by targetCategoryId / targetMainCategory / slug
+ * Returns undefined if category system unavailable; null if specifically deleted.
+ */
+const findLiveSubcategoryForCoupon = async (coupon) => {
+  if (!coupon || coupon.couponType !== 'category') return undefined;
+
+  const targetId = String(coupon.targetCategoryId || '').trim();
+  const targetMain = String(coupon.targetMainCategory || '').trim();
+  const targetSlug = toCategorySlug(coupon.targetCategorySlug || coupon.targetCategoryName || '');
+
+  // Check primary Subcategory collection
+  const allSubs = await Subcategory.find({}).lean();
+  if (Array.isArray(allSubs) && allSubs.length > 0) {
+    const matchById = allSubs.find((s) => {
+      if (targetId && (String(s._id || '') === targetId || String(s.id || '') === targetId)) {
+        return !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
+      }
+      return false;
+    });
+    if (matchById) return matchById;
+
+    const matchBySlug = allSubs.find((s) => {
+      const sameMain = !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
+      return sameMain && extractSubcategorySlug(s) === targetSlug;
+    });
+    if (matchBySlug) return matchBySlug;
+
+    return null; // Category was deleted from DB
+  }
+
+  // Fallback to SiteContent subcategories array if Subcategory collection is empty
+  const content = await SiteContent.findOne({ key: 'main_site_content' }).lean();
+  const contentSubs = Array.isArray(content?.subcategories) ? content.subcategories : [];
+  if (contentSubs.length > 0) {
+    const match =
+      contentSubs.find((s) => {
+        const sameMain = !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
+        if (!sameMain) return false;
+        return (
+          (targetId && (String(s._id || '') === targetId || String(s.id || '') === targetId)) ||
+          (targetSlug && extractSubcategorySlug(s) === targetSlug)
+        );
+      }) || null;
+    return match;
+  }
+
+  return undefined;
+};
+
+/**
+ * Resolves cart items authoritatively against Product & LaunchSale collections in MongoDB.
+ * Never trusts client-submitted prices, categories, or handles.
+ */
+export const resolveCartItemsFromDB = async (rawItems = []) => {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+
+  const now = new Date();
+  const resolved = [];
+
+  for (const item of rawItems) {
+    const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
+    const rawId = String(item?.productId || item?._id || '').trim();
+    const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
+
+    let product = null;
+    if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
+      product = await Product.findOne({
+        _id: rawId,
+        isDeleted: { $ne: true },
+        isActive: { $ne: false },
+      }).lean();
+    }
+
+    if (!product && (rawHandle || rawId)) {
+      const handleCandidate = (rawHandle || rawId).toLowerCase();
+      product = await Product.findOne({
+        handle: handleCandidate,
+        isDeleted: { $ne: true },
+        isActive: { $ne: false },
+      }).lean();
+    }
+
+    if (!product) continue;
+
+    let unitPrice = Number(product.price) || 0;
+    try {
+      const activeSale = await LaunchSale.findOne({
+        productId: product._id,
+        status: { $nin: ['paused', 'expired'] },
+        startDateTime: { $lte: now },
+        endDateTime: { $gt: now },
+      }).lean();
+
+      if (activeSale && Number(activeSale.discountPercentage) > 0) {
+        unitPrice = Math.round(unitPrice * (1 - Number(activeSale.discountPercentage) / 100));
+      }
+    } catch (e) {}
+
+    resolved.push({
+      product,
+      quantity: qty,
+      unitPrice: Math.max(0, unitPrice),
+      itemTotal: Math.max(0, unitPrice) * qty,
+    });
+  }
+
+  return resolved;
+};
+
+/**
+ * Shared server-side validator & sanitizer for creating and updating the 3 coupon types
+ */
+const validateAndSanitizeCouponPayload = async (body = {}, existingId = null) => {
+  const rawCode = String(body.code || '').trim().toUpperCase();
+  if (!rawCode) {
+    return { error: 'Coupon code is required.' };
+  }
+  if (/\s/.test(rawCode)) {
+    return { error: 'Coupon code cannot contain spaces.' };
+  }
+  if (!/^[A-Z0-9_-]{2,32}$/.test(rawCode)) {
+    return {
+      error: 'Coupon code must be 2–32 characters using letters, numbers, hyphens, or underscores.',
+    };
+  }
+
+  const couponType = String(body.couponType || '').trim().toLowerCase();
+  if (!['category', 'product', 'cart_value'].includes(couponType)) {
+    return { error: 'Coupon type must be category, product, or cart_value.' };
+  }
+
+  const discountType = String(body.discountType || '').trim().toLowerCase();
+  if (!['percentage', 'fixed'].includes(discountType)) {
+    return { error: 'Discount type must be either percentage or fixed.' };
+  }
+
+  const discountValue = Number(body.discountValue);
+  if (isNaN(discountValue) || discountValue <= 0) {
+    return { error: 'Discount value must be greater than 0.' };
+  }
+  if (discountType === 'percentage' && discountValue > 100) {
+    return { error: 'Percentage discount cannot exceed 100%.' };
+  }
+
+  let minOrderValue = 0;
+  if (body.minOrderValue !== undefined && body.minOrderValue !== null && body.minOrderValue !== '') {
+    minOrderValue = Number(body.minOrderValue);
+    if (isNaN(minOrderValue) || minOrderValue < 0) {
+      return { error: 'Minimum order value must be 0 or a positive number.' };
+    }
+  }
+  if (couponType === 'cart_value' && minOrderValue <= 0) {
+    return { error: 'Minimum cart subtotal is required and must be greater than 0 for Cart Value-Based coupons.' };
+  }
+
+  let maxDiscountAmount = null;
+  if (
+    body.maxDiscountAmount !== undefined &&
+    body.maxDiscountAmount !== null &&
+    body.maxDiscountAmount !== ''
+  ) {
+    const parsedMax = Number(body.maxDiscountAmount);
+    if (isNaN(parsedMax) || parsedMax <= 0) {
+      return { error: 'Maximum discount amount must be greater than 0 when configured.' };
+    }
+    maxDiscountAmount = Math.round(parsedMax);
+  }
+
+  let startDate = null;
+  if (body.startDate !== undefined && body.startDate !== null && body.startDate !== '') {
+    const parsedStart = new Date(body.startDate);
+    if (isNaN(parsedStart.getTime())) {
+      return { error: 'Invalid Start Date format.' };
+    }
+    startDate = parsedStart;
+  }
+
+  let expiryDate = null;
+  if (body.expiryDate !== undefined && body.expiryDate !== null && body.expiryDate !== '') {
+    const parsedExpiry = new Date(body.expiryDate);
+    if (isNaN(parsedExpiry.getTime())) {
+      return { error: 'Invalid Expiry Date format.' };
+    }
+    expiryDate = parsedExpiry;
+  }
+
+  if (startDate && expiryDate && expiryDate <= startDate) {
+    return { error: 'Expiry date/time must be later than Start date/time.' };
+  }
+
+  const status = body.status === 'paused' ? 'paused' : 'active';
+
+  // Enforce unique coupon code
+  const conflictQuery = existingId
+    ? { code: rawCode, _id: { $ne: existingId } }
+    : { code: rawCode };
+  const duplicate = await Coupon.findOne(conflictQuery).lean();
+  if (duplicate) {
+    return { error: `Coupon code "${rawCode}" already exists.` };
+  }
+
+  // Target validation & strict cleanup of unrelated fields when couponType changes
+  let targetFields = {
+    targetMainCategory: '',
+    targetCategoryId: '',
+    targetCategorySlug: '',
+    targetCategoryName: '',
+    targetProductId: null,
+    targetProductHandle: '',
+    targetProductTitle: '',
+  };
+
+  if (couponType === 'category') {
+    const targetMainCategory = String(body.targetMainCategory || '').trim().toUpperCase();
+    if (!['VEYN-SELECTS', 'VEYN-OBJECTS'].includes(targetMainCategory)) {
+      return { error: 'Main category (VEYN-SELECTS or VEYN-OBJECTS) is required for Category-Based coupons.' };
+    }
+    const targetCategoryId = String(body.targetCategoryId || '').trim();
+    const rawSlug = toCategorySlug(body.targetCategorySlug || body.targetCategoryName || targetCategoryId);
+
+    const liveSub = await findLiveSubcategoryForCoupon({
+      couponType: 'category',
+      targetMainCategory,
+      targetCategoryId,
+      targetCategorySlug: rawSlug,
+      targetCategoryName: body.targetCategoryName,
+    });
+
+    const targetCategoryName = String(
+      liveSub?.label || body.targetCategoryName || ''
+    ).trim();
+    const targetCategorySlug =
+      (liveSub ? extractSubcategorySlug(liveSub) : '') || rawSlug;
+
+    if (!targetCategoryId || !targetCategorySlug) {
+      return { error: 'Please select a target category.' };
+    }
+
+    targetFields = {
+      ...targetFields,
+      targetMainCategory,
+      targetCategoryId: String(liveSub?.id || liveSub?._id || targetCategoryId),
+      targetCategorySlug,
+      targetCategoryName: targetCategoryName || targetCategorySlug.toUpperCase(),
+    };
+  } else if (couponType === 'product') {
+    const targetProductId = String(body.targetProductId || '').trim();
+    if (!targetProductId || !mongoose.Types.ObjectId.isValid(targetProductId)) {
+      return { error: 'Please select a valid target product.' };
+    }
+    const prod = await Product.findOne({
+      _id: targetProductId,
+      isDeleted: { $ne: true },
+      isActive: { $ne: false },
+    }).lean();
+    if (!prod) {
+      return { error: 'Selected target product is deleted or unavailable.' };
+    }
+
+    targetFields = {
+      ...targetFields,
+      targetProductId: prod._id,
+      targetProductHandle: prod.handle || '',
+      targetProductTitle: prod.title || '',
+    };
+  }
+
+  return {
+    data: {
+      code: rawCode,
+      couponType,
+      discountType,
+      discountValue: discountType === 'fixed' ? Math.round(discountValue) : Number(discountValue),
+      ...targetFields,
+      minOrderValue: Math.round(minOrderValue),
+      maxDiscountAmount,
+      startDate,
+      expiryDate,
+      status,
+    },
+  };
+};
+
+/**
+ * Shared DB-backed evaluation helper used by both /api/coupons/validate and /api/orders.
+ * Pre-resolved items may be passed from createOrder; otherwise cart items are resolved from DB.
+ */
+export const evaluateCouponCodeFromDB = async (
+  code,
+  rawOrResolvedItems = [],
+  { fallbackSubtotal = null, itemsAlreadyResolved = false } = {}
+) => {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  const safeFallback = Math.max(0, Math.round(Number(fallbackSubtotal) || 0));
+
+  if (!cleanCode) {
+    return {
+      valid: false,
+      reason: 'empty_code',
+      code: '',
+      couponType: '',
+      discountAmount: 0,
+      eligibleSubtotal: 0,
+      cartSubtotal: safeFallback,
+      finalSubtotal: safeFallback,
+      message: 'Please enter a coupon code.',
+    };
+  }
+
+  const coupon = await Coupon.findOne({ code: cleanCode }).lean();
+  if (!coupon) {
+    return evaluateCouponAgainstVerifiedItems(null, [], { fallbackSubtotal: safeFallback });
+  }
+
+  const resolvedItems = itemsAlreadyResolved
+    ? rawOrResolvedItems
+    : await resolveCartItemsFromDB(rawOrResolvedItems);
+
+  let liveSubcategory = undefined;
+  let liveTargetProduct = undefined;
+
+  if (coupon.couponType === 'category') {
+    liveSubcategory = await findLiveSubcategoryForCoupon(coupon);
+  } else if (coupon.couponType === 'product') {
+    liveTargetProduct = coupon.targetProductId
+      ? await Product.findOne({ _id: coupon.targetProductId }).lean()
+      : null;
+  }
+
+  return evaluateCouponAgainstVerifiedItems(coupon, resolvedItems, {
+    liveSubcategory,
+    liveTargetProduct,
+    fallbackSubtotal: safeFallback,
+    now: new Date(),
+  });
+};
+
+/**
+ * POST /api/coupons/validate
+ * Public route: validates coupon against verified products & quantities from MongoDB
+ */
+export const validateCoupon = async (req, res) => {
+  try {
+    await connectDB();
+    const { code, items = [], subtotal } = req.body || {};
+
+    if (!code || !String(code).trim()) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'Please enter a coupon code.',
+      });
+    }
+
+    const result = await evaluateCouponCodeFromDB(code, items, {
+      fallbackSubtotal: subtotal,
+      itemsAlreadyResolved: false,
+    });
+
+    if (!result.valid) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        reason: result.reason,
+        message: result.message,
+      });
+    }
+
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      message: result.message,
+      data: {
+        code: result.code,
+        couponType: result.couponType,
+        discountType: result.discountType,
+        discountValue: result.discountValue,
+        minOrderValue: result.minOrderValue,
+        maxDiscountAmount: result.maxDiscountAmount,
+        targetMainCategory: result.targetMainCategory,
+        targetCategoryId: result.targetCategoryId,
+        targetCategorySlug: result.targetCategorySlug,
+        targetCategoryName: result.targetCategoryName,
+        targetProductId: result.targetProductId,
+        targetProductHandle: result.targetProductHandle,
+        targetProductTitle: result.targetProductTitle,
+        eligibleSubtotal: result.eligibleSubtotal,
+        cartSubtotal: result.cartSubtotal,
+        discountAmount: result.discountAmount,
+        finalSubtotal: result.finalSubtotal,
+        label: result.label,
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Validate error:', error);
+    return res.status(500).json({
+      success: false,
+      valid: false,
+      message: 'Failed to validate coupon code. Please try again.',
+    });
+  }
+};
+
+/**
+ * GET /api/coupons
+ * Protected admin route: lists all coupons with live target labels & schedule status
+ */
+export const getAllCoupons = async (req, res) => {
+  try {
+    await connectDB();
+    const coupons = await Coupon.find()
+      .populate('targetProductId', 'title handle category subCategory price thumbnail images isDeleted isActive inStock')
+      .sort({ createdAt: -1 })
+      .lean();
+    const now = new Date();
+
+    const formatted = coupons.map((c) => {
+      const popProd = c.targetProductId && typeof c.targetProductId === 'object' ? c.targetProductId : null;
+      return {
+        ...c,
+        targetProductId: popProd ? String(popProd._id) : c.targetProductId,
+        targetProduct: popProd,
+        targetProductTitle: popProd?.title || c.targetProductTitle || '',
+        liveStatus: computeLiveStatus(c, now),
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      count: formatted.length,
+      data: formatted,
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Fetch all error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve coupons.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * POST /api/coupons
+ * Protected admin route: creates a new coupon
+ */
+export const createCoupon = async (req, res) => {
+  try {
+    await connectDB();
+    const validation = await validateAndSanitizeCouponPayload(req.body);
+    if (validation.error) {
+      return res.status(400).json({
+        success: false,
+        message: validation.error,
+      });
+    }
+
+    const coupon = await Coupon.create(validation.data);
+    return res.status(201).json({
+      success: true,
+      message: `Coupon "${coupon.code}" created successfully.`,
+      data: {
+        ...coupon.toObject(),
+        liveStatus: computeLiveStatus(coupon),
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Create error:', error);
+    if (error.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Coupon code already exists.',
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to create coupon.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * PUT /api/coupons/:id
+ * Protected admin route: updates an existing coupon record in place
+ */
+export const updateCoupon = async (req, res) => {
+  try {
+    await connectDB();
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid coupon ID.',
+      });
+    }
+
+    const existing = await Coupon.findById(id);
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: 'Coupon not found.',
+      });
+    }
+
+    const validation = await validateAndSanitizeCouponPayload(req.body, id);
+    if (validation.error) {
+      return res.status(400).json({
+        success: false,
+        message: validation.error,
+      });
+    }
+
+    Object.assign(existing, validation.data);
+    await existing.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Coupon "${existing.code}" updated successfully.`,
+      data: {
+        ...existing.toObject(),
+        liveStatus: computeLiveStatus(existing),
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Update error:', error);
+    if (error.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Coupon code already exists.',
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update coupon.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * PATCH /api/coupons/:id/status
+ * Protected admin route: toggle active / paused status
+ */
+export const toggleCouponStatus = async (req, res) => {
+  try {
+    await connectDB();
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid coupon ID.',
+      });
+    }
+
+    const coupon = await Coupon.findById(id);
+    if (!coupon) {
+      return res.status(404).json({
+        success: false,
+        message: 'Coupon not found.',
+      });
+    }
+
+    coupon.status = coupon.status === 'paused' ? 'active' : 'paused';
+    await coupon.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Coupon "${coupon.code}" ${coupon.status === 'active' ? 'activated' : 'paused'}.`,
+      data: {
+        ...coupon.toObject(),
+        liveStatus: computeLiveStatus(coupon),
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Toggle status error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to toggle coupon status.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * DELETE /api/coupons/:id
+ * Protected admin route: deletes only the Coupon record
+ */
+export const deleteCoupon = async (req, res) => {
+  try {
+    await connectDB();
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid coupon ID.',
+      });
+    }
+
+    const deleted = await Coupon.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: 'Coupon not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Coupon "${deleted.code}" deleted successfully.`,
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Delete error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to delete coupon.',
+      error: error.message,
+    });
+  }
+};

@@ -8,6 +8,7 @@ import healthRoutes from './health.routes.js';
 import analyticsRoutes from './analytics.routes.js';
 import launchSaleRoutes from './launchSale.routes.js';
 import orderRoutes from './order.routes.js';
+import couponRoutes from './coupon.routes.js';
 
 const router = Router();
 
@@ -21,5 +22,6 @@ router.use('/upload', uploadRoutes);
 router.use('/health', healthRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/launch-sales', launchSaleRoutes);
+router.use('/coupons', couponRoutes);
 
 export default router;

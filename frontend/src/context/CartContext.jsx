@@ -1,29 +1,173 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { parseNumericPrice } from '@/lib/priceUtils';
-import { WHATSAPP_NUMBER } from '@/lib/constants';
+import { toCategorySlug } from '@/lib/categoryFilterUtils';
+import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
 
 const CartContext = createContext(null);
 
 export const UPSELL_PRODUCTS = [];
+
+export function buildCouponItemsSignature(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  return items
+    .map((item) => {
+      const ref = String(item.productId || item.handle || item.id || item.title || '').trim();
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      const price = parseNumericPrice(item.price ?? item.salePrice, 0);
+      return `${ref}:${qty}:${price}`;
+    })
+    .join('|');
+}
+
+function formatCouponValidationItems(items = []) {
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => ({
+    productId: item.productId || item.id || '',
+    id: item.id || '',
+    handle: item.handle || item.productId || '',
+    title: item.title || '',
+    category: item.category || '',
+    subCategory: item.subCategory || '',
+    fit: item.fit || '',
+    swipeCategory: item.swipeCategory || '',
+    isObject: Boolean(item.isObject),
+    quantity: Math.max(1, Number(item.quantity) || 1),
+    price: parseNumericPrice(item.price ?? item.salePrice, 0),
+  }));
+}
+
+/**
+ * Shared client-side preview discount calculator mirroring backend 3-type Coupon rules.
+ * Final authoritative discount is always validated and calculated on the backend.
+ */
+export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
+  const numericSubtotal = Math.max(0, Math.round(Number(subtotal) || 0));
+  if (!coupon || numericSubtotal <= 0) {
+    return { valid: false, discountAmount: 0, eligibleSubtotal: 0, message: '' };
+  }
+
+  const couponType = coupon.couponType || 'cart_value';
+  let baseEligibleSubtotal = numericSubtotal;
+
+  if (couponType === 'category' || couponType === 'product') {
+    const itemsSig = Array.isArray(items) ? buildCouponItemsSignature(items) : null;
+    const signatureMatches =
+      !Array.isArray(items) ||
+      !coupon._evaluatedSignature ||
+      coupon._evaluatedSignature === itemsSig;
+
+    if (signatureMatches && typeof coupon.eligibleSubtotal === 'number') {
+      baseEligibleSubtotal = Math.min(
+        numericSubtotal,
+        Math.max(0, Math.round(coupon.eligibleSubtotal))
+      );
+    } else if (couponType === 'product' && Array.isArray(items)) {
+      const targetHandle = String(coupon.targetProductHandle || '').trim().toLowerCase();
+      const targetId = String(coupon.targetProductId || '').trim();
+      baseEligibleSubtotal = items.reduce((sum, item) => {
+        const itemHandle = String(item.handle || item.productId || '').trim().toLowerCase();
+        const itemId = String(item.productId || item.id || '').trim();
+        const matches =
+          (targetId && itemId && targetId === itemId) ||
+          (targetHandle && (itemHandle === targetHandle || itemId.toLowerCase() === targetHandle));
+        if (!matches) return sum;
+        const unitPrice = parseNumericPrice(item.price ?? item.salePrice, 0);
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        return sum + Math.round(unitPrice * qty);
+      }, 0);
+    } else if (couponType === 'category' && Array.isArray(items)) {
+      const targetMain = String(coupon.targetMainCategory || 'VEYN-SELECTS').trim().toUpperCase();
+      const targetSlug = toCategorySlug(coupon.targetCategorySlug || coupon.targetCategoryName || '');
+      const hasAnyCategoryMeta = items.some((item) => item.subCategory || item.fit || item.swipeCategory);
+
+      if (hasAnyCategoryMeta && targetSlug) {
+        baseEligibleSubtotal = items.reduce((sum, item) => {
+          const itemIsObj = Boolean(item.isObject) || String(item.category || '').toUpperCase() === 'VEYN-OBJECTS';
+          const itemMain = itemIsObj ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+          const itemSub = toCategorySlug(item.subCategory || item.fit || item.swipeCategory || '');
+          if (itemMain !== targetMain || itemSub !== targetSlug) return sum;
+          const unitPrice = parseNumericPrice(item.price ?? item.salePrice, 0);
+          const qty = Math.max(1, Number(item.quantity) || 1);
+          return sum + Math.round(unitPrice * qty);
+        }, 0);
+      } else if (typeof coupon.eligibleSubtotal === 'number' && Math.round(Number(coupon.cartSubtotal) || 0) === numericSubtotal) {
+        baseEligibleSubtotal = Math.min(numericSubtotal, Math.max(0, Math.round(coupon.eligibleSubtotal)));
+      }
+    }
+
+    if (baseEligibleSubtotal <= 0) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        eligibleSubtotal: 0,
+        message:
+          couponType === 'product'
+            ? `Coupon "${coupon.code}" applies only to ${coupon.targetProductTitle || 'the selected product'}.`
+            : `Coupon "${coupon.code}" applies only to ${coupon.targetCategoryName || 'the selected category'} products.`,
+      };
+    }
+  }
+
+  const minOrderValue = Number(coupon.minOrderValue) || 0;
+  if (minOrderValue > 0 && baseEligibleSubtotal < minOrderValue) {
+    const thresholdLabel = couponType === 'cart_value' ? 'Minimum order value' : 'Minimum eligible amount';
+    return {
+      valid: false,
+      discountAmount: 0,
+      eligibleSubtotal: baseEligibleSubtotal,
+      message: `${thresholdLabel} of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${coupon.code}".`,
+    };
+  }
+
+  let rawDiscount = 0;
+  if (coupon.discountType === 'percentage') {
+    const pct = Number(coupon.discountValue) || 0;
+    if (pct <= 0 || pct > 100) {
+      return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon percentage.' };
+    }
+    rawDiscount = Math.round((baseEligibleSubtotal * pct) / 100);
+    const maxCap = Number(coupon.maxDiscountAmount) || 0;
+    if (maxCap > 0) {
+      rawDiscount = Math.min(rawDiscount, Math.round(maxCap));
+    }
+  } else if (coupon.discountType === 'fixed') {
+    rawDiscount = Math.round(Number(coupon.discountValue) || 0);
+  } else {
+    return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon format.' };
+  }
+
+  const discountAmount = Math.min(baseEligibleSubtotal, Math.max(0, rawDiscount));
+  return {
+    valid: discountAmount > 0,
+    discountAmount,
+    eligibleSubtotal: baseEligibleSubtotal,
+    message: '',
+  };
+}
 
 export function CartProvider({ children }) {
   // Start empty on SSR and load real persistent items from localStorage on client mount
   const [cartItems, setCartItems] = useState([]);
   const [isCartLoaded, setIsCartLoaded] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [whatsappNumber, setWhatsappNumber] = useState(WHATSAPP_NUMBER); // Official WhatsApp Business number: 919446391166
+  const [whatsappNumber, setWhatsappNumber] = useState(WHATSAPP_NUMBER);
 
-  // Dynamic Discount State
+  // Single Shared Applied Coupon State (synchronized across Cart Drawer & Delivery Details)
   const [appliedDiscount, setAppliedDiscount] = useState(null);
+  const [isCouponValidating, setIsCouponValidating] = useState(false);
+  const [couponNotice, setCouponNotice] = useState(null);
 
   // WhatsApp Checkout Modal State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutItems, setCheckoutItems] = useState([]);
   const [checkoutSource, setCheckoutSource] = useState('product_detail');
 
-  // Hydrate cart and discount from localStorage on client mount
+  const hasHydratedRevalidatedRef = useRef(false);
+  const prevCartSignatureRef = useRef(null);
+
+  // Hydrate cart and valid coupon shape from localStorage on client mount
   useEffect(() => {
     try {
       const storedCart = localStorage.getItem('veyncore_cart');
@@ -36,8 +180,16 @@ export function CartProvider({ children }) {
       const storedDiscount = localStorage.getItem('veyncore_discount');
       if (storedDiscount) {
         const parsedDiscount = JSON.parse(storedDiscount);
-        if (parsedDiscount && parsedDiscount.code) {
+        // Only retain DB-backed coupons (with explicit discountType & discountValue)
+        if (
+          parsedDiscount &&
+          parsedDiscount.code &&
+          ['percentage', 'fixed'].includes(parsedDiscount.discountType) &&
+          Number(parsedDiscount.discountValue) > 0
+        ) {
           setAppliedDiscount(parsedDiscount);
+        } else {
+          localStorage.removeItem('veyncore_discount');
         }
       }
     } catch (e) {
@@ -57,7 +209,7 @@ export function CartProvider({ children }) {
     }
   }, [cartItems, isCartLoaded]);
 
-  // Persist applied discount
+  // Persist applied coupon
   useEffect(() => {
     if (!isCartLoaded) return;
     try {
@@ -78,6 +230,7 @@ export function CartProvider({ children }) {
   const clearCart = () => {
     setCartItems([]);
     setAppliedDiscount(null);
+    setCouponNotice(null);
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem('veyncore_cart');
@@ -141,47 +294,214 @@ export function CartProvider({ children }) {
     return cartItems.reduce((acc, item) => acc + parseNumericPrice(item.price, 0) * item.quantity, 0);
   }, [cartItems]);
 
-  // Apply Coupon / Promo Code
-  const applyDiscount = (code) => {
-    if (!code || !code.trim()) {
-      return { success: false, message: 'Please enter a valid discount code.' };
+  const clearCouponNotice = useCallback(() => {
+    setCouponNotice(null);
+  }, []);
+
+  // Keep checkoutItems synced if checkout was opened from cart drawer and cart changed
+  useEffect(() => {
+    if (isCheckoutOpen && checkoutSource === 'cart_drawer') {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      setCheckoutItems(
+        cartItems.map((item) => ({
+          productId: item.productId || item.id,
+          id: item.id,
+          title: item.title,
+          handle: item.handle || item.productId || item.id,
+          category: item.category || '',
+          subCategory: item.subCategory || '',
+          fit: item.fit || '',
+          swipeCategory: item.swipeCategory || '',
+          isObject: Boolean(item.isObject),
+          variant: item.variant || item.fit || item.color || 'Standard',
+          size: item.size || 'ONE SIZE',
+          quantity: item.quantity || 1,
+          price: parseNumericPrice(item.price, 1299),
+          image: item.image,
+          url: `${origin}/products/${item.handle || item.productId || item.id}`,
+        }))
+      );
     }
-    const cleanCode = code.trim().toUpperCase();
+  }, [cartItems, isCheckoutOpen, checkoutSource]);
 
-    // Standard high-converting discount rules
-    const DISCOUNT_MAP = {
-      'VEYN10': { code: 'VEYN10', percent: 10, label: '10% OFF' },
-      'WELCOME10': { code: 'WELCOME10', percent: 10, label: '10% OFF' },
-      'FIRST10': { code: 'FIRST10', percent: 10, label: '10% OFF' },
-      'VEYN15': { code: 'VEYN15', percent: 15, label: '15% OFF' },
-      'VEYN20': { code: 'VEYN20', percent: 20, label: '20% OFF' },
-      'FLAT100': { code: 'FLAT100', flat: 100, label: '₹100 OFF' },
-      'FREESHIP': { code: 'FREESHIP', flat: 50, label: 'FREE SHIPPING BONUS' },
-    };
+  /**
+   * Authoritative Backend Coupon Validation & Application
+   */
+  const applyDiscount = useCallback(
+    async (code, eligibleSubtotal = subtotal, eligibleItems = cartItems) => {
+      if (!code || !String(code).trim()) {
+        return { success: false, message: 'Please enter a valid discount code.' };
+      }
 
-    const match = DISCOUNT_MAP[cleanCode];
-    if (match) {
-      setAppliedDiscount(match);
-      return { success: true, message: `Coupon "${cleanCode}" applied!`, discount: match };
+      const cleanCode = String(code).trim().toUpperCase();
+      const targetSubtotal = Math.max(0, Math.round(Number(eligibleSubtotal) || 0));
+      const formattedItems = formatCouponValidationItems(eligibleItems);
+
+      if (targetSubtotal <= 0) {
+        return { success: false, message: 'Add items to your order before applying a coupon.' };
+      }
+
+      setIsCouponValidating(true);
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/coupons/validate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: cleanCode,
+            items: formattedItems,
+            subtotal: targetSubtotal,
+          }),
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success && data.valid && data.data) {
+          const enrichedDiscount = {
+            ...data.data,
+            _evaluatedSignature: buildCouponItemsSignature(eligibleItems),
+          };
+          setAppliedDiscount(enrichedDiscount);
+          setCouponNotice({ type: 'success', text: data.message });
+          return {
+            success: true,
+            message: data.message || `Coupon "${cleanCode}" applied!`,
+            discount: enrichedDiscount,
+          };
+        }
+
+        return {
+          success: false,
+          message: data.message || `Coupon "${cleanCode}" is not valid.`,
+        };
+      } catch (err) {
+        return {
+          success: false,
+          message: 'Unable to validate coupon right now. Please try again.',
+        };
+      } finally {
+        setIsCouponValidating(false);
+      }
+    },
+    [subtotal, cartItems]
+  );
+
+  /**
+   * Revalidate currently applied coupon against backend for given items & subtotal
+   */
+  const revalidateCoupon = useCallback(
+    async (eligibleSubtotal = subtotal, eligibleItems = cartItems) => {
+      if (!appliedDiscount?.code) {
+        return { valid: false, discountAmount: 0, message: '' };
+      }
+
+      const targetSubtotal = Math.max(0, Math.round(Number(eligibleSubtotal) || 0));
+      if (targetSubtotal <= 0) {
+        setAppliedDiscount(null);
+        return { valid: false, discountAmount: 0, message: '' };
+      }
+
+      const formattedItems = formatCouponValidationItems(eligibleItems);
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/coupons/validate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: appliedDiscount.code,
+            items: formattedItems,
+            subtotal: targetSubtotal,
+          }),
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success && data.valid && data.data) {
+          const enrichedDiscount = {
+            ...data.data,
+            _evaluatedSignature: buildCouponItemsSignature(eligibleItems),
+          };
+          setAppliedDiscount(enrichedDiscount);
+          return {
+            valid: true,
+            discount: enrichedDiscount,
+            discountAmount: enrichedDiscount.discountAmount,
+            message: '',
+          };
+        }
+
+        // Backend rejected (paused, expired, deleted, unavailable product, or eligibility/minOrder not met)
+        setAppliedDiscount(null);
+        const reasonMsg = data.message || `Coupon "${appliedDiscount.code}" is no longer valid.`;
+        setCouponNotice({ type: 'error', text: reasonMsg });
+        return { valid: false, discountAmount: 0, message: reasonMsg };
+      } catch (err) {
+        // Fallback to local rule calculation only if offline
+        const localEval = calculateDiscountForSubtotal(appliedDiscount, targetSubtotal, eligibleItems);
+        if (!localEval.valid) {
+          setAppliedDiscount(null);
+          if (localEval.message) setCouponNotice({ type: 'error', text: localEval.message });
+        }
+        return localEval;
+      }
+    },
+    [appliedDiscount, subtotal, cartItems]
+  );
+
+  const cartItemsSignature = useMemo(() => buildCouponItemsSignature(cartItems), [cartItems]);
+
+  // Automatically revalidate coupon when cart hydrates or cart items/quantities change
+  useEffect(() => {
+    if (!isCartLoaded) return;
+
+    const currentSig = `${subtotal}::${cartItemsSignature}`;
+    const prevSig = prevCartSignatureRef.current;
+    prevCartSignatureRef.current = currentSig;
+
+    if (!appliedDiscount?.code) {
+      hasHydratedRevalidatedRef.current = true;
+      return;
     }
 
-    return { success: false, message: `Invalid code "${cleanCode}". Try VEYN10 for 10% off.` };
-  };
+    // Do not wipe a coupon being used for a direct product-detail checkout if cart is empty
+    if (cartItems.length === 0 && isCheckoutOpen && checkoutSource === 'product_detail') {
+      hasHydratedRevalidatedRef.current = true;
+      return;
+    }
 
-  const removeDiscount = () => {
+    if (cartItems.length === 0) {
+      setAppliedDiscount(null);
+      hasHydratedRevalidatedRef.current = true;
+      return;
+    }
+
+    const shouldRevalidateOnMount = !hasHydratedRevalidatedRef.current;
+    const signatureChanged = prevSig !== null && prevSig !== currentSig;
+    hasHydratedRevalidatedRef.current = true;
+
+    if (!shouldRevalidateOnMount && !signatureChanged) return;
+
+    const timer = setTimeout(() => {
+      revalidateCoupon(subtotal, cartItems);
+    }, 120);
+
+    return () => clearTimeout(timer);
+  }, [
+    isCartLoaded,
+    cartItems,
+    cartItemsSignature,
+    subtotal,
+    appliedDiscount?.code,
+    isCheckoutOpen,
+    checkoutSource,
+    revalidateCoupon,
+  ]);
+
+  const removeDiscount = useCallback(() => {
     setAppliedDiscount(null);
-  };
+    setCouponNotice(null);
+  }, []);
 
   const discountAmount = useMemo(() => {
-    if (!appliedDiscount || subtotal <= 0) return 0;
-    if (appliedDiscount.percent) {
-      return Math.round((subtotal * appliedDiscount.percent) / 100);
-    }
-    if (appliedDiscount.flat) {
-      return Math.min(subtotal, appliedDiscount.flat);
-    }
-    return 0;
-  }, [appliedDiscount, subtotal]);
+    return calculateDiscountForSubtotal(appliedDiscount, subtotal, cartItems).discountAmount;
+  }, [appliedDiscount, subtotal, cartItems]);
 
   const finalTotal = useMemo(() => {
     return Math.max(0, subtotal - discountAmount);
@@ -219,7 +539,11 @@ export function CartProvider({ children }) {
         appliedDiscount,
         discountAmount,
         finalTotal,
+        isCouponValidating,
+        couponNotice,
+        clearCouponNotice,
         applyDiscount,
+        revalidateCoupon,
         removeDiscount,
         whatsappNumber,
         setWhatsappNumber,

@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useCart } from '@/context/CartContext';
+import { useCart, calculateDiscountForSubtotal } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
 import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
+import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './WhatsAppCheckoutModal.css';
 
 /**
@@ -111,7 +112,7 @@ export default function WhatsAppCheckoutModal() {
     checkoutSource,
     closeCheckout,
     appliedDiscount,
-    discountAmount,
+    revalidateCoupon,
   } = useCart();
 
   const { user, isAuthenticated, addresses } = useAuth();
@@ -285,6 +286,32 @@ export default function WhatsAppCheckoutModal() {
     setErrors((prev) => ({ ...prev, [field]: fieldError }));
   };
 
+  // Revalidate any applied coupon when checkout opens against actual checkout items (Direct Buy vs Cart)
+  const lastValidatedCheckoutKeyRef = useRef('');
+  useEffect(() => {
+    if (!isCheckoutOpen) {
+      lastValidatedCheckoutKeyRef.current = '';
+      return;
+    }
+    if (!appliedDiscount?.code || checkoutItems.length === 0) return;
+
+    const checkoutSub = checkoutItems.reduce(
+      (sum, item) => sum + parseNumericPrice(item.price) * (Number(item.quantity) || 1),
+      0
+    );
+    const itemsSig = checkoutItems
+      .map((i) => `${i.productId || i.handle || i.id || i.title}:${i.quantity || 1}:${parseNumericPrice(i.price)}`)
+      .join('|');
+    const key = `${appliedDiscount.code}::${checkoutSource}::${checkoutSub}::${itemsSig}`;
+
+    if (lastValidatedCheckoutKeyRef.current === key) return;
+    lastValidatedCheckoutKeyRef.current = key;
+
+    if (checkoutSource === 'product_detail' || appliedDiscount._evaluatedSignature !== itemsSig) {
+      revalidateCoupon(checkoutSub, checkoutItems);
+    }
+  }, [isCheckoutOpen, checkoutSource, checkoutItems, appliedDiscount, revalidateCoupon]);
+
   // Safe items fallback
   const items = Array.isArray(checkoutItems) && checkoutItems.length > 0 ? checkoutItems : [];
 
@@ -298,13 +325,39 @@ export default function WhatsAppCheckoutModal() {
   // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50)
   const shippingInfo = getShippingDetails(formData.pincode);
   const shippingCharge = shippingInfo.charge;
-  const discountVal = discountAmount || 0;
+  const discountEval = calculateDiscountForSubtotal(appliedDiscount, subtotal, items);
+  const discountVal = discountEval.valid ? discountEval.discountAmount : 0;
   const grandTotal = Math.max(0, subtotal - discountVal + shippingCharge);
 
   /**
-   * Builds the formatted WhatsApp order text in the exact requested structure
+   * Builds the formatted WhatsApp order text with server-verified totals and coupon discount
    */
-  const buildWhatsAppMessage = (currentRef) => {
+  const buildWhatsAppMessage = (currentRef, verifiedSummary = null) => {
+    const msgSubtotal = verifiedSummary?.subtotal ?? subtotal;
+    const msgDiscountCode = verifiedSummary?.discountCode ?? (discountVal > 0 ? appliedDiscount?.code || '' : '');
+    const msgDiscountVal = verifiedSummary?.discountAmount ?? discountVal;
+    const msgCouponType = verifiedSummary?.couponType ?? (appliedDiscount?.couponType || '');
+    const msgTargetCategoryName =
+      verifiedSummary?.targetCategoryName ?? (appliedDiscount?.targetCategoryName || '');
+    const msgTargetProductTitle =
+      verifiedSummary?.targetProductTitle ?? (appliedDiscount?.targetProductTitle || '');
+    const msgMinOrderValue =
+      verifiedSummary?.minOrderValue ?? (Number(appliedDiscount?.minOrderValue) || 0);
+    const msgEligibleSubtotal =
+      verifiedSummary?.eligibleSubtotal ??
+      discountEval.eligibleSubtotal ??
+      appliedDiscount?.eligibleSubtotal ??
+      msgSubtotal;
+    const msgShipping = verifiedSummary?.shippingFee ?? shippingCharge;
+    const msgFinalTotal =
+      verifiedSummary?.totalAmount ?? Math.max(0, msgSubtotal - msgDiscountVal + msgShipping);
+
+    const typeLabelMap = {
+      category: 'Category-Based',
+      product: 'Product-Based',
+      cart_value: 'Cart Value-Based',
+    };
+
     const lines = [
       '*Hello VEYNCORE!*',
       '',
@@ -337,12 +390,32 @@ export default function WhatsAppCheckoutModal() {
     // ORDER SUMMARY
     lines.push('*ORDER SUMMARY*');
     lines.push('');
-    lines.push(`*Subtotal:* ₹${subtotal.toLocaleString('en-IN')}`);
-    if (appliedDiscount && discountVal > 0) {
-      lines.push(`*Discount (${appliedDiscount.code}):* -₹${discountVal.toLocaleString('en-IN')}`);
+    lines.push(`*Subtotal:* ₹${msgSubtotal.toLocaleString('en-IN')}`);
+    if (msgDiscountCode && msgDiscountVal > 0) {
+      lines.push(`*Coupon:* ${msgDiscountCode}`);
+      if (msgCouponType && typeLabelMap[msgCouponType]) {
+        lines.push(`*Type:* ${typeLabelMap[msgCouponType]}`);
+      }
+      if (msgCouponType === 'category') {
+        if (msgTargetCategoryName) {
+          lines.push(`*Category:* ${msgTargetCategoryName}`);
+        }
+        lines.push(`*Eligible Subtotal:* ₹${Number(msgEligibleSubtotal).toLocaleString('en-IN')}`);
+      } else if (msgCouponType === 'product') {
+        if (msgTargetProductTitle) {
+          lines.push(`*Product:* ${msgTargetProductTitle}`);
+        }
+        lines.push(`*Eligible Subtotal:* ₹${Number(msgEligibleSubtotal).toLocaleString('en-IN')}`);
+      } else if (msgCouponType === 'cart_value') {
+        if (msgMinOrderValue > 0) {
+          lines.push(`*Minimum Cart Subtotal:* ₹${Number(msgMinOrderValue).toLocaleString('en-IN')}`);
+        }
+        lines.push(`*Cart Subtotal:* ₹${msgSubtotal.toLocaleString('en-IN')}`);
+      }
+      lines.push(`*Discount:* -₹${msgDiscountVal.toLocaleString('en-IN')}`);
     }
-    lines.push(`*Shipping Charges:* ₹${shippingCharge}`);
-    lines.push(`*Grand Total:* ₹${grandTotal.toLocaleString('en-IN')}`);
+    lines.push(`*Shipping:* ₹${msgShipping}`);
+    lines.push(`*Final Total:* ₹${msgFinalTotal.toLocaleString('en-IN')}`);
     lines.push('');
 
     // CUSTOMER DETAILS
@@ -404,7 +477,19 @@ export default function WhatsAppCheckoutModal() {
     setIsSubmitting(true);
 
     try {
+      // Revalidate applied coupon against backend before generating final order
+      let activeDiscountCode = appliedDiscount?.code || '';
+      if (activeDiscountCode) {
+        const recheck = await revalidateCoupon(subtotal, items);
+        if (!recheck.valid) {
+          setIsSubmitting(false);
+          return;
+        }
+        activeDiscountCode = recheck.discount?.code || activeDiscountCode;
+      }
+
       let currentRef = orderId || generateOrderReference();
+      let verifiedSummary = null;
 
       // 1. Prepare Order Payload for Server Persistence
       const orderPayload = {
@@ -429,7 +514,7 @@ export default function WhatsAppCheckoutModal() {
           url: item.url || '',
           thumbnail: item.image || item.thumbnail || '',
         })),
-        discountCode: appliedDiscount?.code || '',
+        discountCode: activeDiscountCode,
         source: checkoutSource || 'whatsapp_checkout',
         orderNumber: currentRef,
         orderRef: currentRef,
@@ -443,17 +528,34 @@ export default function WhatsAppCheckoutModal() {
           body: JSON.stringify(orderPayload),
         });
         const orderJson = await orderRes.json();
-        if (orderRes.ok && orderJson.success && orderJson.orderNumber) {
-          currentRef = orderJson.orderNumber;
-          setOrderId(currentRef);
+        if (orderRes.ok && orderJson.success) {
+          if (orderJson.orderNumber) {
+            currentRef = orderJson.orderNumber;
+            setOrderId(currentRef);
+          }
+          if (orderJson.order) {
+            verifiedSummary = {
+              subtotal: orderJson.order.subtotal,
+              discountCode: orderJson.order.discountCode,
+              discountAmount: orderJson.order.discountAmount,
+              couponType: orderJson.order.couponType,
+              targetCategoryName: orderJson.order.targetCategoryName,
+              targetProductTitle: orderJson.order.targetProductTitle,
+              minOrderValue: orderJson.order.minOrderValue,
+              eligibleSubtotal: orderJson.order.eligibleSubtotal,
+              shippingFee: orderJson.order.shippingFee,
+              totalAmount: orderJson.order.totalAmount,
+            };
+          }
         }
       } catch (persistErr) {
         console.warn('[WhatsApp Checkout] Backend order persist warning:', persistErr.message);
         // Fail-safe: continue with client reference so customer is never blocked
       }
 
-      // 3. Construct WhatsApp Message with Order Reference
-      const message = buildWhatsAppMessage(currentRef);
+      // 3. Construct WhatsApp Message with Order Reference & Verified Totals
+      const finalPayable = verifiedSummary?.totalAmount ?? grandTotal;
+      const message = buildWhatsAppMessage(currentRef, verifiedSummary);
       const targetNumber = WHATSAPP_NUMBER || '919446391166';
       const whatsappUrl = `https://wa.me/${targetNumber}?text=${encodeURIComponent(message)}`;
 
@@ -462,7 +564,7 @@ export default function WhatsAppCheckoutModal() {
         productHandle: items.map((i) => i.handle || i.id || '').join(', '),
         productTitle: items.map((i) => i.title || '').join(', '),
         size: items.map((i) => i.size || '').join(', '),
-        price: grandTotal,
+        price: finalPayable,
         quantity: totalQuantity,
         source: checkoutSource || 'product_detail',
         userPhone: formData.phone,
@@ -684,6 +786,9 @@ export default function WhatsAppCheckoutModal() {
               )}
             </div>
 
+            {/* Discount Code Accordion (Directly below Pincode, before Order Summary) */}
+            <CouponAccordion eligibleSubtotal={subtotal} eligibleItems={items} variant="checkout" />
+
             {/* Order Summary Box */}
             <div className="wa-summary">
               <h4 className="wa-summary__title">ORDER SUMMARY</h4>
@@ -692,6 +797,12 @@ export default function WhatsAppCheckoutModal() {
                   <span>Subtotal</span>
                   <span>{formatINR(subtotal)}</span>
                 </div>
+                {discountVal > 0 && (
+                  <div className="wa-summary__row wa-summary__row--discount">
+                    <span>Discount ({appliedDiscount?.code})</span>
+                    <span>-{formatINR(discountVal)}</span>
+                  </div>
+                )}
                 <div className="wa-summary__row">
                   <span>Delivery</span>
                   {shippingInfo.isCalculated ? (
@@ -704,12 +815,6 @@ export default function WhatsAppCheckoutModal() {
                     <span className="wa-summary__shipping-pending">Enter 6-digit pincode</span>
                   )}
                 </div>
-                {discountVal > 0 && (
-                  <div className="wa-summary__row" style={{ color: '#16a34a', fontWeight: 600 }}>
-                    <span>Discount ({appliedDiscount?.code})</span>
-                    <span>-{formatINR(discountVal)}</span>
-                  </div>
-                )}
                 <div className="wa-summary__divider" />
                 <div className="wa-summary__row wa-summary__row--total">
                   <span>Total</span>
