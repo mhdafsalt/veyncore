@@ -16,10 +16,26 @@ if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env
 
 const { default: app } = await import('./app.js');
 const { default: connectDB } = await import('./config/db.js');
+const { publishDueScheduledProducts } = await import('./models/product.model.js');
 
 const PORT = process.env.PORT || 5000;
 
 await connectDB();
+
+// Periodically publish due scheduled products in long-running Node runtimes
+let schedulerTimer = null;
+const isServerless = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.AWS_EXECUTION_ENV
+);
+if (!isServerless) {
+  publishDueScheduledProducts().catch(() => {});
+  schedulerTimer = setInterval(() => {
+    publishDueScheduledProducts().catch(() => {});
+  }, 30 * 1000);
+  if (typeof schedulerTimer.unref === 'function') {
+    schedulerTimer.unref();
+  }
+}
 
 const server = app.listen(PORT, () => {
   console.log(`[Server] Backend server running on port ${PORT}`);
@@ -32,6 +48,10 @@ process.on('unhandledRejection', (err) => {
 
 const gracefulShutdown = () => {
   console.log('[Server] Gracefully shutting down...');
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
   server.close(() => {
     console.log('[Server] HTTP server closed.');
     process.exit(0);

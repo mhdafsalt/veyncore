@@ -1,7 +1,10 @@
 import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
-import Product from '../models/product.model.js';
+import Product, {
+  isProductPubliclyVisible,
+  publishDueScheduledProducts,
+} from '../models/product.model.js';
 
 /**
  * Helper to compute discounted price
@@ -79,6 +82,7 @@ export const getActiveLaunchSales = async (req, res) => {
   try {
     await connectDB();
     const now = new Date();
+    await publishDueScheduledProducts(now);
 
     const sales = await LaunchSale.find({
       status: { $nin: ['paused', 'expired'] },
@@ -89,14 +93,14 @@ export const getActiveLaunchSales = async (req, res) => {
       .sort({ displayPriority: 1, createdAt: -1 })
       .lean();
 
-    // Filter out items where the linked product was removed or is inactive, and prevent duplicate products
+    // Filter out items where the linked product was removed, inactive, or still scheduled for future publishing
     const seenProductIds = new Set();
     const activeValid = [];
 
     for (const sale of sales) {
       const product = sale.productId;
       if (!product || !product._id) continue;
-      if (product.isDeleted === true || product.isActive === false) continue;
+      if (!isProductPubliclyVisible(product, now)) continue;
 
       const productKey = String(product._id);
       if (seenProductIds.has(productKey)) continue;
@@ -159,6 +163,9 @@ export const getActiveLaunchSales = async (req, res) => {
 export const getLaunchSaleByProductId = async (req, res) => {
   try {
     await connectDB();
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
     const { productIdOrHandle } = req.params;
     let product = null;
     const rawParam = String(productIdOrHandle).trim();
@@ -185,14 +192,13 @@ export const getLaunchSaleByProductId = async (req, res) => {
       }).lean();
     }
 
-    if (!product) {
+    if (!product || !isProductPubliclyVisible(product, now)) {
       return res.status(404).json({
         success: false,
         message: 'Product not found.',
       });
     }
 
-    const now = new Date();
     const activeSale = await LaunchSale.findOne({
       productId: product._id,
       status: { $ne: 'paused' },

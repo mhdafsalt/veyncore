@@ -116,6 +116,19 @@ const productSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    publishStatus: {
+      type: String,
+      enum: ['published', 'scheduled', 'draft'],
+      default: 'published',
+    },
+    scheduledPublishAt: {
+      type: Date,
+      default: null,
+    },
+    publishedAt: {
+      type: Date,
+      default: null,
+    },
     featured: {
       type: Boolean,
       default: false,
@@ -186,6 +199,7 @@ productSchema.index({ featured: 1, createdAt: -1 });
 productSchema.index({ newArrival: 1, createdAt: -1 });
 productSchema.index({ isObject: 1, createdAt: -1 });
 productSchema.index({ inStock: 1 });
+productSchema.index({ publishStatus: 1, scheduledPublishAt: 1 });
 productSchema.index({ swipeCategory: 1 });
 
 // Standalone price and timestamp sorting
@@ -194,5 +208,99 @@ productSchema.index({ price: -1 });
 productSchema.index({ createdAt: -1 });
 
 const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
+
+/**
+ * MongoDB query filter ensuring only publicly eligible products appear on the storefront.
+ * Backward compatible: legacy docs missing publishStatus are treated as published.
+ */
+export const buildPublicProductVisibilityFilter = (now = new Date()) => ({
+  isDeleted: { $ne: true },
+  isActive: { $ne: false },
+  $or: [
+    { publishStatus: { $exists: false } },
+    { publishStatus: 'published' },
+    {
+      publishStatus: 'scheduled',
+      scheduledPublishAt: { $ne: null, $lte: now },
+    },
+  ],
+});
+
+/**
+ * Authoritative runtime visibility check for populated or fetched Product objects.
+ */
+export const isProductPubliclyVisible = (product, now = new Date()) => {
+  if (!product) return false;
+  if (product.isDeleted === true || product.isActive === false) return false;
+  const status = product.publishStatus || 'published';
+  if (status === 'published') return true;
+  if (status === 'scheduled' && product.scheduledPublishAt) {
+    const publishDate = new Date(product.scheduledPublishAt);
+    return !isNaN(publishDate.getTime()) && publishDate.getTime() <= now.getTime();
+  }
+  return false;
+};
+
+/**
+ * Converts explicit IST (Asia/Kolkata, +05:30) date/time strings or ISO string into UTC Date.
+ */
+export const parseScheduledPublishTimestamp = ({
+  scheduledPublishAt,
+  scheduledDate,
+  scheduledTime,
+} = {}) => {
+  if (scheduledDate && scheduledTime) {
+    const cleanDate = String(scheduledDate).trim();
+    const cleanTime = String(scheduledTime).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) && /^\d{2}:\d{2}(:\d{2})?$/.test(cleanTime)) {
+      const normalizedTime = cleanTime.length === 5 ? `${cleanTime}:00` : cleanTime;
+      const parsed = new Date(`${cleanDate}T${normalizedTime}+05:30`);
+      return isNaN(parsed.getTime()) ? null : parsed;
+    }
+    return null;
+  }
+
+  if (scheduledPublishAt) {
+    const raw = String(scheduledPublishAt).trim();
+    const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+    const parsed = new Date(hasOffset ? raw : `${raw}+05:30`);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  return null;
+};
+
+/**
+ * Atomic, race-safe transition promoting due scheduled products to published.
+ * Safe across concurrent requests, serverless cold starts, restarts, and cron sweeps.
+ */
+export const publishDueScheduledProducts = async (now = new Date()) => {
+  try {
+    if (typeof Product.updateMany !== 'function') {
+      return { modifiedCount: 0 };
+    }
+    if (Product.updateMany === mongoose.Model.updateMany && !mongoose.connection?.db) {
+      return { modifiedCount: 0 };
+    }
+    const result = await Product.updateMany(
+      {
+        publishStatus: 'scheduled',
+        scheduledPublishAt: { $ne: null, $lte: now },
+        isDeleted: { $ne: true },
+      },
+      {
+        $set: {
+          publishStatus: 'published',
+          publishedAt: now,
+          scheduledPublishAt: null,
+        },
+      }
+    );
+    return result;
+  } catch (err) {
+    console.warn('[Product Scheduler] Atomic publish sweep warning:', err.message);
+    return { modifiedCount: 0 };
+  }
+};
 
 export default Product;

@@ -1,5 +1,5 @@
 import User from '../models/user.model.js';
-import Product from '../models/product.model.js';
+import Product, { publishDueScheduledProducts } from '../models/product.model.js';
 import WhatsAppClick from '../models/whatsappClick.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Order from '../models/order.model.js';
@@ -11,6 +11,7 @@ import Coupon from '../models/coupon.model.js';
  */
 export const getAdminOverview = async (req, res) => {
   try {
+    await publishDueScheduledProducts();
     const totalUsers = await User.countDocuments();
     const vipUsers = await User.countDocuments({ vipNotifications: true });
     const adminCount = await User.countDocuments({ role: 'admin' });

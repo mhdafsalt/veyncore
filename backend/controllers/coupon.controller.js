@@ -5,7 +5,10 @@ import Coupon, {
   extractSubcategorySlug,
   toCategorySlug,
 } from '../models/coupon.model.js';
-import Product from '../models/product.model.js';
+import Product, {
+  isProductPubliclyVisible,
+  publishDueScheduledProducts,
+} from '../models/product.model.js';
 import Subcategory from '../models/subcategory.model.js';
 import SiteContent from '../models/content.model.js';
 import LaunchSale from '../models/launchSale.model.js';
@@ -78,6 +81,7 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
   if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
 
   const now = new Date();
+  await publishDueScheduledProducts(now);
   const resolved = [];
 
   for (const item of rawItems) {
@@ -103,7 +107,7 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
       }).lean();
     }
 
-    if (!product) continue;
+    if (!product || !isProductPubliclyVisible(product, now)) continue;
 
     let unitPrice = Number(product.price) || 0;
     try {

@@ -27,6 +27,11 @@ import { invalidateCachedProduct } from '@/lib/productCache';
 import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
+import {
+  istDateTimeToUtcIso,
+  utcToIstDateTimeInputs,
+  isFutureIstDateTime,
+} from '@/lib/istDateUtils';
 
 import './AdminDashboard.css';
 
@@ -92,6 +97,9 @@ export default function AdminDashboard() {
     newArrival: false,
     stock: 50,
     inStock: true,
+    publishStatus: 'published',
+    scheduledDate: '',
+    scheduledTime: '',
     measurements: null,
     sizeChartImage: '',
   });
@@ -152,11 +160,13 @@ export default function AdminDashboard() {
     }
   }, [getAuthHeaders]);
 
-  // Fetch Products
+  // Fetch Products (Admin list includes Published, Scheduled, and Draft products)
   const fetchProducts = useCallback(async () => {
     try {
       setLoadingProducts(true);
-      const res = await fetch(`${API_BASE_URL}/api/products?limit=250`);
+      const res = await fetch(`${API_BASE_URL}/api/products/admin/list?limit=250`, {
+        headers: getAuthHeaders(),
+      });
       const data = await res.json();
       if (res.ok && data.success) {
         setProducts(data.data);
@@ -166,7 +176,7 @@ export default function AdminDashboard() {
     } finally {
       setLoadingProducts(false);
     }
-  }, []);
+  }, [getAuthHeaders]);
 
   // Fetch Site Content
   const fetchContent = useCallback(async ({ silent = false } = {}) => {
@@ -404,12 +414,21 @@ export default function AdminDashboard() {
       inStock: true,
       measurements: null,
       sizeChartImage: '',
+      publishStatus: 'published',
+      scheduledDate: '',
+      scheduledTime: '',
     });
     setIsProductModalOpen(true);
   };
 
   const handleOpenEditProduct = (product) => {
     setEditingProduct(product);
+    const resolvedPublishStatus = product.publishStatus || 'published';
+    const istInputs =
+      resolvedPublishStatus === 'scheduled' && product.scheduledPublishAt
+        ? utcToIstDateTimeInputs(product.scheduledPublishAt)
+        : { date: '', time: '' };
+
     setProductFormData({
       title: product.title || '',
       handle: product.handle || '',
@@ -432,12 +451,37 @@ export default function AdminDashboard() {
       inStock: product.inStock !== false && (product.stock === undefined || product.stock > 0),
       measurements: product.measurements || null,
       sizeChartImage: product.sizeChartImage || '',
+      publishStatus: resolvedPublishStatus,
+      scheduledDate: istInputs.date,
+      scheduledTime: istInputs.time,
     });
     setIsProductModalOpen(true);
   };
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    const desiredPublishStatus = productFormData.publishStatus || 'published';
+    let scheduledPublishAtIso = null;
+
+    if (desiredPublishStatus === 'scheduled') {
+      if (!productFormData.scheduledDate || !productFormData.scheduledTime) {
+        showToast('Please select both a scheduled publish date and time (IST).', 'error');
+        return;
+      }
+      if (!isFutureIstDateTime(productFormData.scheduledDate, productFormData.scheduledTime)) {
+        showToast('Scheduled publish date and time must be in the future (IST).', 'error');
+        return;
+      }
+      scheduledPublishAtIso = istDateTimeToUtcIso(
+        productFormData.scheduledDate,
+        productFormData.scheduledTime
+      );
+      if (!scheduledPublishAtIso) {
+        showToast('Invalid scheduled date or time.', 'error');
+        return;
+      }
+    }
+
     try {
       setIsSaving(true);
       const isObject = productFormData.category === 'VEYN-OBJECTS';
@@ -481,6 +525,16 @@ export default function AdminDashboard() {
         inStock: stockNum > 0,
         measurements: isObject ? null : (productFormData.measurements || null),
         sizeChartImage: isObject ? '' : (productFormData.sizeChartImage || ''),
+        publishStatus: desiredPublishStatus,
+        ...(desiredPublishStatus === 'scheduled'
+          ? {
+              scheduledDate: productFormData.scheduledDate,
+              scheduledTime: productFormData.scheduledTime,
+              scheduledPublishAt: scheduledPublishAtIso,
+            }
+          : {
+              scheduledPublishAt: null,
+            }),
       };
 
       const isEdit = Boolean(editingProduct && (editingProduct._id || editingProduct.handle));
@@ -499,10 +553,17 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
-        showToast(
-          isEdit ? 'Product updated successfully.' : 'Product created and listed live!',
-          'success'
-        );
+        const successMsg =
+          desiredPublishStatus === 'scheduled'
+            ? isEdit
+              ? 'Product schedule updated.'
+              : 'Product scheduled for automatic publishing!'
+            : desiredPublishStatus === 'draft'
+            ? 'Product saved as unpublished draft.'
+            : isEdit
+            ? 'Product updated successfully.'
+            : 'Product created and listed live!';
+        showToast(successMsg, 'success');
         setIsProductModalOpen(false);
         fetchProducts();
         fetchOverview();
@@ -513,6 +574,28 @@ export default function AdminDashboard() {
       showToast('Error saving product', 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handlePublishProductNow = async (product) => {
+    try {
+      const targetId = product._id || product.id || product.handle;
+      const res = await fetch(`${API_BASE_URL}/api/products/${targetId}/publish-now`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        invalidateCachedProduct();
+        invalidateProductsCache();
+        showToast(`"${product.title}" is now published live!`, 'success');
+        fetchProducts();
+        fetchOverview();
+      } else {
+        showToast(data.message || 'Could not publish product', 'error');
+      }
+    } catch (err) {
+      showToast('Error publishing product', 'error');
     }
   };
 
@@ -1316,6 +1399,7 @@ export default function AdminDashboard() {
               onEditProduct={handleOpenEditProduct}
               onDeleteProduct={handleDeleteProduct}
               onToggleStock={handleToggleStock}
+              onPublishNow={handlePublishProductNow}
             />
           )}
 

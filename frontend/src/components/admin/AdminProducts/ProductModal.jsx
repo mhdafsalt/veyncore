@@ -8,6 +8,12 @@ import {
   generateDynamicMeasurements,
   buildCompleteMeasurements,
 } from '@/lib/sizeChartUtils';
+import {
+  getCurrentIstDateTimeInputs,
+  istDateTimeToUtcDate,
+  isFutureIstDateTime,
+  formatIstDisplay,
+} from '@/lib/istDateUtils';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -24,11 +30,13 @@ export default function ProductModal({
   const [isCustomSlug, setIsCustomSlug] = useState(false);
   const [sizeChartUnit, setSizeChartUnit] = useState('inches'); // 'inches' | 'cm'
   const [isCustomizingSizeChart, setIsCustomizingSizeChart] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setIsCustomSlug(Boolean(editingProduct && editingProduct.handle));
       setIsCustomizingSizeChart(false);
+      setScheduleError('');
     }
   }, [isOpen, editingProduct]);
 
@@ -330,6 +338,50 @@ export default function ProductModal({
     });
   };
 
+  const publishStatus = formData.publishStatus || 'published';
+  const minIstDate = getCurrentIstDateTimeInputs().date;
+
+  const scheduledUtcPreview = useMemo(() => {
+    if (publishStatus !== 'scheduled') return null;
+    if (!formData.scheduledDate || !formData.scheduledTime) return null;
+    return istDateTimeToUtcDate(formData.scheduledDate, formData.scheduledTime);
+  }, [publishStatus, formData.scheduledDate, formData.scheduledTime]);
+
+  const handlePublishStatusSelect = (nextStatus) => {
+    setScheduleError('');
+    setFormData((prev) => {
+      if (nextStatus === 'scheduled') {
+        return {
+          ...prev,
+          publishStatus: 'scheduled',
+        };
+      }
+      return {
+        ...prev,
+        publishStatus: nextStatus,
+        scheduledDate: '',
+        scheduledTime: '',
+      };
+    });
+  };
+
+  const handleFormSubmit = (e) => {
+    if ((formData.publishStatus || 'published') === 'scheduled') {
+      if (!formData.scheduledDate || !formData.scheduledTime) {
+        e.preventDefault();
+        setScheduleError('Please select both Scheduled Publish Date and Scheduled Publish Time (IST).');
+        return;
+      }
+      if (!isFutureIstDateTime(formData.scheduledDate, formData.scheduledTime)) {
+        e.preventDefault();
+        setScheduleError('Scheduled Publish Date & Time must be in the future (IST / Asia/Kolkata).');
+        return;
+      }
+    }
+    setScheduleError('');
+    onSubmit(e);
+  };
+
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
       <div className="admin-modal admin-modal--lg" onClick={(e) => e.stopPropagation()}>
@@ -347,7 +399,7 @@ export default function ProductModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="admin-modal__form">
+        <form onSubmit={handleFormSubmit} className="admin-modal__form">
           {/* Main Info */}
           <div className="admin-form-grid">
             <div className="admin-form-group">
@@ -1087,6 +1139,136 @@ export default function ProductModal({
                 Set available product inventory. When stock is 0, product is marked as SOLD OUT on catalog and WhatsApp ordering.
               </span>
             </div>
+          </div>
+
+          {/* PRODUCT SCHEDULING (OPTIONAL) */}
+          <div className="product-modal__scheduling-box" id="product-scheduling-section">
+            <div className="product-modal__schedule-header">
+              <label className="admin-form-label" style={{ marginBottom: 0 }}>
+                PRODUCT SCHEDULING (OPTIONAL)
+              </label>
+              <span className="product-modal__schedule-badge">
+                TIMEZONE: IST (ASIA/KOLKATA)
+              </span>
+            </div>
+
+            <div className="product-modal__schedule-options" role="radiogroup" aria-label="Publishing option">
+              <button
+                type="button"
+                className={`product-modal__schedule-btn ${
+                  publishStatus === 'published' ? 'product-modal__schedule-btn--active' : ''
+                }`}
+                onClick={() => handlePublishStatusSelect('published')}
+                data-schedule-option="published"
+              >
+                Publish Immediately (Default)
+              </button>
+
+              <button
+                type="button"
+                className={`product-modal__schedule-btn ${
+                  publishStatus === 'scheduled' ? 'product-modal__schedule-btn--active' : ''
+                }`}
+                onClick={() => handlePublishStatusSelect('scheduled')}
+                data-schedule-option="scheduled"
+              >
+                Schedule for Later
+              </button>
+
+              {(editingProduct || publishStatus === 'draft') && (
+                <button
+                  type="button"
+                  className={`product-modal__schedule-btn ${
+                    publishStatus === 'draft' ? 'product-modal__schedule-btn--active' : ''
+                  }`}
+                  onClick={() => handlePublishStatusSelect('draft')}
+                  data-schedule-option="draft"
+                >
+                  Keep as Draft (Unpublished)
+                </button>
+              )}
+            </div>
+
+            {publishStatus === 'published' && (
+              <p className="product-modal__schedule-hint">
+                Product will be published and visible on the public storefront right away after saving.
+              </p>
+            )}
+
+            {publishStatus === 'draft' && (
+              <p className="product-modal__schedule-hint">
+                Product stays hidden from all storefront pages, categories, search, and Launch Sale until you publish or schedule it.
+              </p>
+            )}
+
+            {publishStatus === 'scheduled' && (
+              <>
+                <div className="product-modal__schedule-grid">
+                  <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                    <label
+                      htmlFor="product-schedule-date"
+                      className="admin-form-label"
+                    >
+                      SCHEDULED PUBLISH DATE (IST) *
+                    </label>
+                    <input
+                      id="product-schedule-date"
+                      type="date"
+                      className="admin-form-input"
+                      min={minIstDate}
+                      value={formData.scheduledDate || ''}
+                      onChange={(e) => {
+                        setScheduleError('');
+                        setFormData((prev) => ({
+                          ...prev,
+                          scheduledDate: e.target.value,
+                        }));
+                      }}
+                      required
+                    />
+                  </div>
+
+                  <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                    <label
+                      htmlFor="product-schedule-time"
+                      className="admin-form-label"
+                    >
+                      SCHEDULED PUBLISH TIME (IST) *
+                    </label>
+                    <input
+                      id="product-schedule-time"
+                      type="time"
+                      className="admin-form-input"
+                      value={formData.scheduledTime || ''}
+                      onChange={(e) => {
+                        setScheduleError('');
+                        setFormData((prev) => ({
+                          ...prev,
+                          scheduledTime: e.target.value,
+                        }));
+                      }}
+                      required
+                    />
+                  </div>
+                </div>
+
+                {scheduledUtcPreview && !scheduleError && isFutureIstDateTime(formData.scheduledDate, formData.scheduledTime) && (
+                  <div className="product-modal__schedule-preview" id="product-schedule-preview">
+                    Scheduled to auto-publish on: {formatIstDisplay(scheduledUtcPreview)}
+                  </div>
+                )}
+
+                {scheduleError && (
+                  <div className="product-modal__schedule-error" role="alert" id="product-schedule-error">
+                    {scheduleError}
+                  </div>
+                )}
+
+                <p className="product-modal__schedule-hint">
+                  Product remains hidden from all public storefront sections, search, categories, Swipe Area, and Launch Sale until this exact IST time arrives, then publishes automatically without requiring you to stay signed in.
+                </p>
+              </>
+            )}
           </div>
 
           <div className="admin-modal__footer">

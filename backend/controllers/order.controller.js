@@ -1,7 +1,10 @@
 import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
 import Order from '../models/order.model.js';
-import Product from '../models/product.model.js';
+import Product, {
+  isProductPubliclyVisible,
+  publishDueScheduledProducts,
+} from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import { evaluateCouponCodeFromDB } from './coupon.controller.js';
 
@@ -144,6 +147,9 @@ export const createOrder = async (req, res) => {
     const resolvedCouponItems = [];
     let calculatedSubtotal = 0;
 
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
     for (const item of items) {
       const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
       const title = String(item.title || 'Product').trim();
@@ -167,6 +173,10 @@ export const createOrder = async (req, res) => {
         } catch (dbErr) {
           // Fall back gracefully to provided validated price
         }
+      }
+
+      if (matchedDbProduct && !isProductPubliclyVisible(matchedDbProduct, now)) {
+        matchedDbProduct = null;
       }
 
       if (matchedDbProduct && typeof matchedDbProduct.price === 'number') {

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { formatIstDateParts } from '@/lib/istDateUtils';
 import './AdminProducts.css';
 
 export default function AdminProducts({
@@ -11,14 +12,31 @@ export default function AdminProducts({
   onEditProduct,
   onDeleteProduct,
   onToggleStock,
+  onPublishNow,
 }) {
-  const [categoryFilter, setCategoryFilter] = useState('ALL'); // 'ALL' | 'VEYN-SELECTS' | 'VEYN-OBJECTS'
+  const [categoryFilter, setCategoryFilter] = useState('ALL'); // 'ALL' | 'VEYN-SELECTS' | 'VEYN-OBJECTS' | 'SCHEDULED' | 'DRAFT'
   const [searchQuery, setSearchQuery] = useState('');
+
+  const scheduledCount = useMemo(
+    () => products.filter((p) => p.publishStatus === 'scheduled').length,
+    [products]
+  );
+
+  const draftCount = useMemo(
+    () => products.filter((p) => p.publishStatus === 'draft').length,
+    [products]
+  );
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       const matchCat =
-        categoryFilter === 'ALL' || p.category === categoryFilter;
+        categoryFilter === 'ALL'
+          ? true
+          : categoryFilter === 'SCHEDULED'
+          ? p.publishStatus === 'scheduled'
+          : categoryFilter === 'DRAFT'
+          ? p.publishStatus === 'draft'
+          : p.category === categoryFilter;
       const query = searchQuery.trim().toLowerCase();
       const matchSearch =
         !query ||
@@ -81,6 +99,26 @@ export default function AdminProducts({
           >
             VEYN-OBJECTS ({products.filter((p) => p.category === 'VEYN-OBJECTS').length})
           </button>
+          <button
+            type="button"
+            className={`admin-filter-pill ${
+              categoryFilter === 'SCHEDULED' ? 'admin-filter-pill--active' : ''
+            }`}
+            onClick={() => setCategoryFilter('SCHEDULED')}
+          >
+            SCHEDULED ({scheduledCount})
+          </button>
+          {draftCount > 0 && (
+            <button
+              type="button"
+              className={`admin-filter-pill ${
+                categoryFilter === 'DRAFT' ? 'admin-filter-pill--active' : ''
+              }`}
+              onClick={() => setCategoryFilter('DRAFT')}
+            >
+              DRAFTS ({draftCount})
+            </button>
+          )}
         </div>
 
         <div className="admin-search-wrap">
@@ -116,12 +154,21 @@ export default function AdminProducts({
                 <th>PRICE</th>
                 <th>BADGE</th>
                 <th>STOCK</th>
+                <th>STATUS / SCHEDULE</th>
                 <th style={{ textAlign: 'right' }}>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
               {filteredProducts.length > 0 ? (
-                filteredProducts.map((p) => (
+                filteredProducts.map((p) => {
+                  const status = p.publishStatus || 'published';
+                  const istParts =
+                    status === 'scheduled' && p.scheduledPublishAt
+                      ? formatIstDateParts(p.scheduledPublishAt)
+                      : { dateLabel: '', timeLabel: '' };
+                  const isUnreleased = status === 'scheduled' || status === 'draft';
+
+                  return (
                   <tr key={p._id || p.handle}>
                     <td style={{ width: '64px' }}>
                       <img
@@ -187,16 +234,52 @@ export default function AdminProducts({
                           : '✕ SOLD OUT'}
                       </button>
                     </td>
+                    <td>
+                      <div className="admin-products__status-col">
+                        <span
+                          className={`admin-products__status-pill admin-products__status-pill--${
+                            status === 'scheduled'
+                              ? 'scheduled'
+                              : status === 'draft'
+                              ? 'draft'
+                              : 'published'
+                          }`}
+                        >
+                          {status === 'scheduled'
+                            ? 'SCHEDULED'
+                            : status === 'draft'
+                            ? 'DRAFT'
+                            : 'PUBLISHED'}
+                        </span>
+                        {status === 'scheduled' && istParts.dateLabel && (
+                          <span className="admin-products__schedule-meta">
+                            {istParts.dateLabel} • {istParts.timeLabel}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td style={{ textAlign: 'right' }}>
                       <div className="admin-row-actions">
-                        <Link
-                          href={`/products/${p.handle}`}
-                          target="_blank"
-                          className="admin-icon-btn"
-                          title="View Live Product"
-                        >
-                          ↗
-                        </Link>
+                        {isUnreleased && onPublishNow && (
+                          <button
+                            type="button"
+                            className="admin-products__publish-now-btn"
+                            title="Publish immediately to storefront"
+                            onClick={() => onPublishNow(p)}
+                          >
+                            Publish Now
+                          </button>
+                        )}
+                        {!isUnreleased && (
+                          <Link
+                            href={`/products/${p.handle}`}
+                            target="_blank"
+                            className="admin-icon-btn"
+                            title="View Live Product"
+                          >
+                            ↗
+                          </Link>
+                        )}
                         <button
                           type="button"
                           className="admin-icon-btn"
@@ -216,10 +299,11 @@ export default function AdminProducts({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '40px' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '40px' }}>
                     <p style={{ color: '#64748b', marginBottom: '12px' }}>
                       {loading ? 'Loading catalog items...' : 'No products found matching filters.'}
                     </p>

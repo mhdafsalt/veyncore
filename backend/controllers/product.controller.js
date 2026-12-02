@@ -9,7 +9,74 @@ import { deleteFromCloudinary } from '../config/cloudinary.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
+  buildPublicProductVisibilityFilter,
+  isProductPubliclyVisible,
+  parseScheduledPublishTimestamp,
+  publishDueScheduledProducts,
 } from '../models/product.model.js';
+
+const resolveProductScheduling = (body = {}, existingProduct = null) => {
+  const hasExplicitStatus = body.publishStatus !== undefined;
+  const hasScheduleDateTime =
+    (body.scheduledPublishAt !== undefined && body.scheduledPublishAt !== null && body.scheduledPublishAt !== '') ||
+    Boolean(body.scheduledDate) ||
+    Boolean(body.scheduledTime);
+
+  // On partial updates without explicit scheduling changes (e.g. toggling stock), preserve existing schedule
+  if (existingProduct && !hasExplicitStatus && !hasScheduleDateTime) {
+    return { updates: {} };
+  }
+
+  const rawStatus = hasExplicitStatus
+    ? String(body.publishStatus || '').trim().toLowerCase()
+    : existingProduct?.publishStatus || 'published';
+
+  if (!['published', 'scheduled', 'draft'].includes(rawStatus)) {
+    return { error: 'Invalid publishStatus. Must be published, scheduled, or draft.' };
+  }
+
+  if (rawStatus === 'scheduled') {
+    const parsedDate = hasScheduleDateTime
+      ? parseScheduledPublishTimestamp(body)
+      : existingProduct?.scheduledPublishAt
+      ? new Date(existingProduct.scheduledPublishAt)
+      : null;
+
+    if (!parsedDate || isNaN(parsedDate.getTime())) {
+      return { error: 'Scheduled publish date and time are required when Schedule for Later is selected.' };
+    }
+
+    if (parsedDate.getTime() <= Date.now()) {
+      return { error: 'Scheduled publish date and time must be in the future (IST).' };
+    }
+
+    return {
+      updates: {
+        publishStatus: 'scheduled',
+        scheduledPublishAt: parsedDate,
+        publishedAt: null,
+      },
+    };
+  }
+
+  if (rawStatus === 'draft') {
+    return {
+      updates: {
+        publishStatus: 'draft',
+        scheduledPublishAt: null,
+        publishedAt: null,
+      },
+    };
+  }
+
+  return {
+    updates: {
+      publishStatus: 'published',
+      scheduledPublishAt: null,
+      publishedAt: existingProduct?.publishedAt || new Date(),
+    },
+  };
+};
 
 const isValidOptionalGifUrl = (val) => {
   if (!val) return true;
@@ -209,11 +276,11 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    // 7. Base product visibility: ensure isDeleted/isActive do not exclude valid items
-    andConditions.push({
-      isDeleted: { $ne: true },
-      isActive: { $ne: false },
-    });
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
+    // 7. Public storefront product visibility: exclude deleted, inactive, drafts, and un-elapsed scheduled items
+    andConditions.push(buildPublicProductVisibilityFilter(now));
 
     const filter = andConditions.length > 0 ? { $and: andConditions } : {};
 
@@ -236,10 +303,12 @@ export const getProducts = async (req, res) => {
     const skip = (pageNum - 1) * limitNum;
 
     const products = await query.skip(skip).limit(limitNum).lean();
-    const cleanedProducts = products.map((p) => ({
-      ...p,
-      details: sanitizeProductDetails(p.details),
-    }));
+    const cleanedProducts = products
+      .filter((p) => isProductPubliclyVisible(p, now))
+      .map((p) => ({
+        ...p,
+        details: sanitizeProductDetails(p.details),
+      }));
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.set('Pragma', 'no-cache');
@@ -266,6 +335,9 @@ export const getProducts = async (req, res) => {
 export const getProductByHandleOrId = async (req, res) => {
   try {
     await connectDB();
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
     const { handleOrId } = req.params;
 
     if (!handleOrId) {
@@ -336,7 +408,8 @@ export const getProductByHandleOrId = async (req, res) => {
       }).lean();
     }
 
-    if (!product) {
+    if (!product || !isProductPubliclyVisible(product, now)) {
+      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
       return res.status(404).json({
         success: false,
         message: 'Product not found.',
@@ -396,6 +469,136 @@ export const getProductByHandleOrId = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve product details.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * GET /api/products/admin/list
+ * Admin only: returns all non-deleted products including published, scheduled, and draft states
+ */
+export const getAdminProducts = async (req, res) => {
+  try {
+    await connectDB();
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
+    const limitNum = Math.min(500, Math.max(1, parseInt(req.query?.limit, 10) || 250));
+    const products = await Product.find({ isDeleted: { $ne: true } })
+      .sort({ sortOrder: 1, createdAt: -1 })
+      .limit(limitNum)
+      .lean();
+
+    const cleanedProducts = products.map((p) => ({
+      ...p,
+      details: sanitizeProductDetails(p.details),
+    }));
+
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.status(200).json({
+      success: true,
+      count: cleanedProducts.length,
+      data: cleanedProducts,
+    });
+  } catch (error) {
+    console.error('[Product Controller] Error fetching admin products:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve admin product catalog.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * GET / POST /api/products/cron/publish-scheduled
+ * Idempotent scheduler endpoint: atomically promotes due scheduled products to published
+ */
+export const publishScheduledProductsCron = async (req, res) => {
+  try {
+    const cronSecret = process.env.CRON_SECRET;
+    if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}` && req.user?.role !== 'admin') {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized scheduler request.',
+      });
+    }
+
+    await connectDB();
+    const now = new Date();
+    const result = await publishDueScheduledProducts(now);
+
+    return res.status(200).json({
+      success: true,
+      publishedCount: result?.modifiedCount || 0,
+      checkedAt: now.toISOString(),
+    });
+  } catch (error) {
+    console.error('[Product Controller] Scheduler sweep error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Scheduler execution failed.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * PATCH /api/products/:id/publish-now
+ * Admin only: immediately publish a scheduled or draft product
+ */
+export const publishProductNow = async (req, res) => {
+  try {
+    await connectDB();
+    const { id } = req.params;
+    const now = new Date();
+
+    const updateDoc = {
+      publishStatus: 'published',
+      scheduledPublishAt: null,
+      publishedAt: now,
+    };
+
+    let product = null;
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      product = await Product.findOneAndUpdate(
+        { _id: id, isDeleted: { $ne: true } },
+        updateDoc,
+        { new: true }
+      );
+    }
+    if (!product) {
+      product = await Product.findOneAndUpdate(
+        {
+          $or: [
+            { handle: String(id).toLowerCase().trim() },
+            { id: String(id).trim() },
+          ],
+          isDeleted: { $ne: true },
+        },
+        updateDoc,
+        { new: true }
+      );
+    }
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: 'Product not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Product "${product.title}" published immediately.`,
+      data: product,
+    });
+  } catch (error) {
+    console.error('[Product Controller] Error publishing product immediately:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to publish product.',
       error: error.message,
     });
   }
@@ -485,6 +688,15 @@ export const createProduct = async (req, res) => {
       data.selectStory = DEFAULT_SELECT_STORY;
     }
 
+    const scheduleCheck = resolveProductScheduling(data, null);
+    if (scheduleCheck.error) {
+      return res.status(400).json({
+        success: false,
+        message: scheduleCheck.error,
+      });
+    }
+    Object.assign(data, scheduleCheck.updates);
+
     const product = await Product.create(data);
 
     return res.status(201).json({
@@ -549,6 +761,22 @@ export const updateProduct = async (req, res) => {
       updates.sizeChartImage = String(updates.sizeChartImage).trim();
     }
 
+    const existingBeforeUpdate = mongoose.Types.ObjectId.isValid(id)
+      ? await Product.findById(id).lean()
+      : await Product.findOne({
+          $or: [
+            { handle: String(id).toLowerCase().trim() },
+            { id: String(id).trim() },
+          ],
+        }).lean();
+
+    if (!existingBeforeUpdate) {
+      return res.status(404).json({
+        success: false,
+        message: 'Product not found.',
+      });
+    }
+
     let previousGifUrl = '';
     if (updates.productGif !== undefined) {
       updates.productGif = updates.productGif === null ? '' : String(updates.productGif).trim();
@@ -558,16 +786,19 @@ export const updateProduct = async (req, res) => {
           message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
         });
       }
-      const existingBeforeUpdate = mongoose.Types.ObjectId.isValid(id)
-        ? await Product.findById(id).lean()
-        : await Product.findOne({
-            $or: [
-              { handle: String(id).toLowerCase().trim() },
-              { id: String(id).trim() },
-            ],
-          }).lean();
-      previousGifUrl = existingBeforeUpdate?.productGif || '';
+      previousGifUrl = existingBeforeUpdate.productGif || '';
     }
+
+    const scheduleCheck = resolveProductScheduling(updates, existingBeforeUpdate);
+    if (scheduleCheck.error) {
+      return res.status(400).json({
+        success: false,
+        message: scheduleCheck.error,
+      });
+    }
+    Object.assign(updates, scheduleCheck.updates);
+    delete updates.scheduledDate;
+    delete updates.scheduledTime;
 
     if (Array.isArray(updates.details)) {
       updates.details = sanitizeProductDetails(updates.details);
