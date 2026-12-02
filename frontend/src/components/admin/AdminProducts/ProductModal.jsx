@@ -535,7 +535,7 @@ export default function ProductModal({
           {!isObjectCategory && (
             <div className="admin-sizechart-box">
             <div className="admin-sizechart-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <label className="admin-form-label" style={{ marginBottom: 0, fontWeight: 700 }}>
                   DYNAMIC SIZE CHART &amp; MEASUREMENTS
                 </label>
@@ -995,7 +995,7 @@ export default function ProductModal({
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
                   type="number"
                   className="admin-form-input"
@@ -1024,11 +1024,12 @@ export default function ProductModal({
                     height: '38px',
                     fontWeight: 600,
                     fontSize: '13px',
-                    flex: '1',
+                    flex: '1 1 120px',
+                    minWidth: 0,
                   }}
                 />
 
-                <div style={{ display: 'flex', gap: '4px' }}>
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                   {[
                     { label: 'Out of Stock', val: 0 },
                     { label: '10', val: 10 },

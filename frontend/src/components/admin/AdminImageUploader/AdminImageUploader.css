@@ -5,6 +5,7 @@
    ========================================================================== */
 
 .admin-uploader {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -119,13 +120,7 @@
 }
 
 .admin-uploader__file-input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-  z-index: 5;
+  display: none;
 }
 
 .admin-uploader__drop-icon {

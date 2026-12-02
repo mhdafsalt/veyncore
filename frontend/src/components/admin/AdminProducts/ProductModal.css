@@ -117,10 +117,17 @@
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   padding: 14px;
-  margin-top: 10px;
+  margin-top: 2px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.product-modal__gif-section {
+  min-width: 0;
+  width: 100%;
 }
 
 .admin-sizechart-header {
