@@ -49,7 +49,7 @@
   min-height: 100vh;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   background-color: var(--admin-bg);
   color: var(--admin-text-main);
   display: flex;
@@ -61,7 +61,7 @@
    -------------------------------------------------------------------------- */
 .admin-topbar {
   height: 60px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--admin-border);
@@ -69,9 +69,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 50;
+  left: 0;
+  right: 0;
+  z-index: 60;
   gap: 16px;
   width: 100%;
 }
@@ -236,7 +238,8 @@
   flex: 1;
   width: 100%;
   min-width: 0;
-  min-height: calc(100vh - 60px);
+  min-height: 100vh;
+  padding-top: 60px;
 }
 
 .admin-sidebar {
@@ -246,11 +249,16 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 12px;
-  position: sticky;
+  padding: 16px 12px;
+  position: fixed;
   top: 60px;
+  left: 0;
+  bottom: 0;
   height: calc(100vh - 60px);
+  height: calc(100dvh - 60px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 40;
   flex-shrink: 0;
 }
 
@@ -382,10 +390,11 @@
 .admin-main {
   flex: 1;
   min-width: 0;
-  width: 100%;
+  margin-left: 250px;
+  width: calc(100% - 250px);
   padding: 28px 36px 64px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow-y: visible;
+  overflow-x: clip;
 }
 
 .admin-view {
@@ -1625,12 +1634,14 @@ input:checked + .admin-toggle-switch__thumb::after {
   .admin-layout {
     flex-direction: column;
     min-height: auto;
+    padding-top: 54px;
   }
 
   .admin-sidebar {
     position: fixed;
     top: 0;
     left: 0;
+    bottom: auto;
     width: min(280px, 84vw);
     height: 100vh;
     height: 100dvh;
@@ -1656,6 +1667,7 @@ input:checked + .admin-toggle-switch__thumb::after {
   }
 
   .admin-main {
+    margin-left: 0;
     padding: 16px 16px 48px;
     width: 100%;
     min-width: 0;
