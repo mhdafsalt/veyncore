@@ -132,13 +132,36 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   // Toast notification for clipboard copy
   const [copyToast, setCopyToast] = useState(false);
 
-  // Touch Swipe for Mobile Gallery
+  // Touch Swipe for Mobile & Lightbox Gallery
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
 
-  const images = product?.images && product.images.length > 0
-    ? product.images
-    : ['/images/products/artic-blue-wide.jpg'];
+  const images = useMemo(() => {
+    const cleaned = Array.isArray(product?.images)
+      ? product.images.filter((src) => typeof src === 'string' && src.trim().length > 0)
+      : [];
+    if (cleaned.length > 0) return cleaned;
+    if (typeof product?.thumbnail === 'string' && product.thumbnail.trim().length > 0) {
+      return [product.thumbnail.trim()];
+    }
+    return ['/images/products/artic-blue-wide.jpg'];
+  }, [product?.images, product?.thumbnail]);
+
+  const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
+
+  // Reset gallery index when product changes
+  useEffect(() => {
+    setCurrentImageIndex(0);
+  }, [product?._id, product?.handle]);
+
+  // Preload adjacent gallery images while lightbox is open
+  useEffect(() => {
+    if (!isLightboxOpen || images.length <= 1) return;
+    const prevIdx = safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1;
+    const nextIdx = safeImageIndex === images.length - 1 ? 0 : safeImageIndex + 1;
+    preloadProductImage(optimizeImageUrl(images[prevIdx], 1600));
+    preloadProductImage(optimizeImageUrl(images[nextIdx], 1600));
+  }, [isLightboxOpen, safeImageIndex, images]);
 
   const sizes = product?.availableSizes && product.availableSizes.length > 0
     ? product.availableSizes
@@ -217,16 +240,42 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
     };
   }, [product?.handle, product?.category]);
 
+  // Gallery Navigation Handlers (defined before keyboard effect)
+  const handlePrevImage = useCallback(() => {
+    if (images.length <= 1) return;
+    setCurrentImageIndex((prev) => {
+      const normalized = prev >= images.length ? 0 : prev;
+      return normalized === 0 ? images.length - 1 : normalized - 1;
+    });
+  }, [images.length]);
+
+  const handleNextImage = useCallback(() => {
+    if (images.length <= 1) return;
+    setCurrentImageIndex((prev) => {
+      const normalized = prev >= images.length ? 0 : prev;
+      return normalized >= images.length - 1 ? 0 : normalized + 1;
+    });
+  }, [images.length]);
+
   // Keyboard navigation & modal escape
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setIsSizeModalOpen(false);
         setIsLightboxOpen(false);
-      } else if (isLightboxOpen || document.activeElement.tagName !== 'INPUT') {
+        return;
+      }
+
+      const activeTag = document.activeElement?.tagName;
+      const isFormField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (isLightboxOpen || !isFormField) {
+        if (images.length <= 1) return;
         if (e.key === 'ArrowLeft') {
+          if (isLightboxOpen) e.preventDefault();
           handlePrevImage();
         } else if (e.key === 'ArrowRight') {
+          if (isLightboxOpen) e.preventDefault();
           handleNextImage();
         }
       }
@@ -234,37 +283,73 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLightboxOpen, images.length]);
+  }, [isLightboxOpen, images.length, handlePrevImage, handleNextImage]);
 
-  // Lock body scroll when modals open
+  // Lock background scroll & preserve exact scroll position when modals open
   useEffect(() => {
-    if (isSizeModalOpen || isLightboxOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
+    if (!(isSizeModalOpen || isLightboxOpen)) return undefined;
+
+    const scrollY = window.scrollY;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+
+    const prevHtmlOverflow = htmlEl.style.overflow;
+    const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    const prevBodyPosition = bodyEl.style.position;
+    const prevBodyTop = bodyEl.style.top;
+    const prevBodyLeft = bodyEl.style.left;
+    const prevBodyRight = bodyEl.style.right;
+    const prevBodyWidth = bodyEl.style.width;
+    const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
+
+    htmlEl.style.overflow = 'hidden';
+    htmlEl.style.overscrollBehavior = 'none';
+    bodyEl.style.overflow = 'hidden';
+    bodyEl.style.position = 'fixed';
+    bodyEl.style.top = `-${scrollY}px`;
+    bodyEl.style.left = '0';
+    bodyEl.style.right = '0';
+    bodyEl.style.width = '100%';
+    bodyEl.style.overscrollBehavior = 'none';
+
     return () => {
-      document.body.style.overflow = '';
+      htmlEl.style.overflow = prevHtmlOverflow;
+      htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
+      bodyEl.style.overflow = prevBodyOverflow;
+      bodyEl.style.position = prevBodyPosition;
+      bodyEl.style.top = prevBodyTop;
+      bodyEl.style.left = prevBodyLeft;
+      bodyEl.style.right = prevBodyRight;
+      bodyEl.style.width = prevBodyWidth;
+      bodyEl.style.overscrollBehavior = prevBodyOverscroll;
+      window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
     };
   }, [isSizeModalOpen, isLightboxOpen]);
 
-  // Gallery Navigation Handlers
-  const handlePrevImage = useCallback(() => {
-    setCurrentImageIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
-  }, [images.length]);
-
-  const handleNextImage = useCallback(() => {
-    setCurrentImageIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
-  }, [images.length]);
-
-  // Touch handlers for fluid swipe on mobile
+  // Touch handlers for fluid swipe on mobile and tablet (gallery + lightbox)
   const handleTouchStart = (e) => {
+    if (!e.touches || e.touches.length !== 1) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
   };
 
+  const handleTouchCancel = () => {
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
   const handleTouchEnd = (e) => {
-    if (touchStartXRef.current === null) return;
+    if (touchStartXRef.current === null || !e.changedTouches || e.changedTouches.length === 0) return;
+    if (images.length <= 1) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
     const diffX = touchStartXRef.current - e.changedTouches[0].clientX;
     const diffY = touchStartYRef.current - e.changedTouches[0].clientY;
 
@@ -420,6 +505,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                 className="product-gallery__viewer"
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
+                onTouchCancel={handleTouchCancel}
               >
                 {/* Product Badge */}
                 {product.badge && (
@@ -450,7 +536,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
 
                 {/* Counter Pill */}
                 <div className="product-gallery__counter">
-                  {currentImageIndex + 1}/{images.length}
+                  {safeImageIndex + 1}/{images.length}
                 </div>
 
                 {/* Main Image */}
@@ -460,14 +546,18 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                   title="Click to zoom in"
                 >
                   <img
-                    src={optimizeImageUrl(images[currentImageIndex], 1200)}
-                    alt={`${product.title} - View ${currentImageIndex + 1}`}
+                    src={optimizeImageUrl(images[safeImageIndex], 1200)}
+                    alt={`${product.title} - View ${safeImageIndex + 1}`}
                     className="product-gallery__main-image"
                     loading="eager"
                     fetchPriority="high"
                     decoding="sync"
                     width={800}
                     height={1067}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                    }}
                   />
                 </div>
 
@@ -1286,7 +1376,15 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
           LIGHTBOX / FULLSCREEN IMAGE MODAL
           ========================================================= */}
       {isLightboxOpen && (
-        <div className="lightbox-modal" role="dialog" aria-modal="true">
+        <div
+          className={`lightbox-modal ${images.length <= 1 ? 'lightbox-modal--single' : ''}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${product.title} full screen image gallery`}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
+        >
           <div className="lightbox-modal__backdrop" onClick={() => setIsLightboxOpen(false)} />
 
           <button
@@ -1295,17 +1393,29 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
             onClick={() => setIsLightboxOpen(false)}
             aria-label="Close zoom modal"
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
 
-          <div className="lightbox-modal__content">
+          <div
+            className="lightbox-modal__content"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setIsLightboxOpen(false);
+              }
+            }}
+          >
             <img
-              src={images[currentImageIndex]}
-              alt={`${product.title} zoomed view`}
+              src={optimizeImageUrl(images[safeImageIndex], 1600)}
+              alt={`${product.title} - View ${safeImageIndex + 1} of ${images.length}`}
               className="lightbox-modal__image"
+              draggable={false}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+              }}
             />
           </div>
 
@@ -1317,7 +1427,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                 onClick={handlePrevImage}
                 aria-label="Previous image"
               >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="15 18 9 12 15 6" />
                 </svg>
               </button>
@@ -1327,15 +1437,15 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                 onClick={handleNextImage}
                 aria-label="Next image"
               >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="9 18 15 12 9 6" />
                 </svg>
               </button>
             </>
           )}
 
-          <div className="lightbox-modal__counter">
-            {currentImageIndex + 1} / {images.length}
+          <div className="lightbox-modal__counter" aria-live="polite">
+            {safeImageIndex + 1} / {images.length}
           </div>
         </div>
       )}
