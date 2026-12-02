@@ -771,7 +771,7 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
 
                   {/* Status transition buttons */}
                   {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status]?.length > 0 && (
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div className="admin-order-detail-transitions">
                       <span style={{ fontSize: '11px', color: '#64748b' }}>Transition to:</span>
                       {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status].map((nextSt) => (
                         <button
