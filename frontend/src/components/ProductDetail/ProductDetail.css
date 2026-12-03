@@ -1133,6 +1133,31 @@
   line-height: 1;
 }
 
+/* Mobile-Only Stacked Accordions (Hidden on Desktop >= 769px) */
+.product-mobile-accordions {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .product-accordion {
+    margin-bottom: 0;
+  }
+
+  .product-tabs {
+    display: none;
+  }
+
+  .product-mobile-accordions {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 24px;
+  }
+
+  .product-mobile-accordion {
+    border-bottom: 1px solid #e5e5e5;
+  }
+}
+
 /* ==========================================================================
    SOCIAL SHARE STRIP
    ========================================================================== */
@@ -1508,6 +1533,85 @@
   color: #000000;
   background-color: #000000;
   color: #ffffff;
+}
+
+@media (max-width: 600px) {
+  .size-modal {
+    padding: 10px;
+  }
+
+  .size-modal__container {
+    max-height: 92vh;
+  }
+
+  .size-modal__header {
+    padding: 14px 14px;
+  }
+
+  .size-modal__title {
+    font-size: 13px;
+  }
+
+  .size-modal__subtitle {
+    font-size: 11px;
+  }
+
+  .size-modal__actions {
+    gap: 10px;
+  }
+
+  .size-modal__unit-btn {
+    padding: 4px 10px;
+    font-size: 10.5px;
+  }
+
+  .size-modal__body {
+    padding: 12px 10px;
+  }
+
+  .size-modal__table-wrap {
+    overflow-x: visible;
+    margin-bottom: 16px;
+  }
+
+  .size-modal__table {
+    font-size: 11px;
+  }
+
+  .size-modal__table--measurements {
+    table-layout: fixed;
+  }
+
+  .size-modal__table th {
+    padding: 8px 3px;
+    font-size: 9px;
+    letter-spacing: 0.01em;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .size-modal__table td {
+    padding: 9px 3px;
+    font-size: 11px;
+    white-space: normal;
+  }
+
+  .size-modal__table--measurements th:first-child,
+  .size-modal__table--measurements td:first-child {
+    width: 14%;
+  }
+}
+
+@media (max-width: 375px) {
+  .size-modal__table th {
+    font-size: 8px;
+    padding: 7px 2px;
+  }
+
+  .size-modal__table td {
+    font-size: 10.5px;
+    padding: 8px 2px;
+  }
 }
 
 /* How to Measure guide */

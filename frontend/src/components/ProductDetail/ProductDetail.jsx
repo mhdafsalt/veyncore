@@ -126,7 +126,8 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
 
   // Accordions state
   const [isBrandStoryOpen, setIsBrandStoryOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('description'); // 'description' | 'shipping'
+  const [activeTab, setActiveTab] = useState('description'); // 'description' | 'shipping' (Desktop)
+  const [mobileOpenSection, setMobileOpenSection] = useState(null); // null | 'description' | 'shipping' | 'returns' (Mobile)
   const [isDescExpanded, setIsDescExpanded] = useState(true);
 
   // Toast notification for clipboard copy / share
@@ -234,6 +235,10 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
     product?.shipping && Array.isArray(product.shipping) && product.shipping.length > 0
       ? product.shipping
       : (isObject ? (OBJECTS_SHIPPING?.length ? OBJECTS_SHIPPING : DEFAULT_SHIPPING) : DEFAULT_SHIPPING);
+
+  const toggleMobileSection = (key) => {
+    setMobileOpenSection((prev) => (prev === key ? null : key));
+  };
 
   // Get Related Products dynamically from MongoDB (deferred to prioritize above-the-fold main content)
   const [relatedProducts, setRelatedProducts] = useState([]);
@@ -972,6 +977,98 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                 </div>
               </div>
 
+              {/* Mobile-Only Stacked Accordions (Matching WHAT IS VEYN-OBJECTS? style) */}
+              <div className="product-mobile-accordions" aria-label="Product Information">
+                {/* DESCRIPTION */}
+                <div className="product-mobile-accordion">
+                  <button
+                    type="button"
+                    className="product-accordion__header"
+                    onClick={() => toggleMobileSection('description')}
+                    aria-expanded={mobileOpenSection === 'description'}
+                  >
+                    <span className="product-accordion__title">DESCRIPTION</span>
+                    <span
+                      className={`product-accordion__icon ${
+                        mobileOpenSection === 'description' ? 'product-accordion__icon--open' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </span>
+                  </button>
+
+                  {mobileOpenSection === 'description' && (
+                    <div className="product-accordion__content">
+                      {product.description ? (
+                        <p className="product-tabs__description-text">{product.description}</p>
+                      ) : productDetails.length === 0 ? (
+                        <p className="product-tabs__description-text">{brandStoryText}</p>
+                      ) : null}
+
+                      {product.specs && product.specs.length > 0 && (
+                        <div className="product-tabs__specs-grid">
+                          {product.specs.map((item, idx) => (
+                            <div key={idx} className="product-tabs__spec-row">
+                              <span className="product-tabs__spec-key">{item.label}:</span>
+                              <span className="product-tabs__spec-val">{item.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {productDetails.length > 0 && (
+                        <ul className="product-tabs__list">
+                          {productDetails.map((item, idx) => (
+                            <li key={idx} className="product-tabs__list-item">
+                              <span className="product-tabs__bullet">&bull;</span>
+                              <span>{item.replace(/^[•\s-]+/, '')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* SHIPPING & RETURN */}
+                <div className="product-mobile-accordion">
+                  <button
+                    type="button"
+                    className="product-accordion__header"
+                    onClick={() => toggleMobileSection('shipping')}
+                    aria-expanded={mobileOpenSection === 'shipping'}
+                  >
+                    <span className="product-accordion__title">SHIPPING &amp; RETURN</span>
+                    <span
+                      className={`product-accordion__icon ${
+                        mobileOpenSection === 'shipping' ? 'product-accordion__icon--open' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </span>
+                  </button>
+
+                  {mobileOpenSection === 'shipping' && (
+                    <div className="product-accordion__content">
+                      <ul className="product-tabs__list">
+                        {(productShipping || []).map((item, idx) => (
+                          <li key={idx} className="product-tabs__list-item">
+                            <span className="product-tabs__bullet">&bull;</span>
+                            <span>{item.replace(/^[•\s-]+/, '')}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Social Share Strip */}
               <div className="product-share">
                 <span className="product-share__label">Share this piece:</span>
@@ -1335,7 +1432,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                   )}
 
                   <div className="size-modal__table-wrap">
-                    <table className="size-modal__table">
+                    <table className="size-modal__table size-modal__table--measurements">
                       <thead>
                         {isTop ? (
                           <tr>
