@@ -1697,7 +1697,7 @@
 /* How to Measure guide */
 .size-modal__guide {
   display: grid;
-  grid-template-columns: 140px 1fr;
+  grid-template-columns: 210px 1fr;
   gap: 24px;
   align-items: center;
   background-color: #fafafa;
@@ -1705,23 +1705,52 @@
   padding: 20px;
 }
 
-@media (max-width: 580px) {
-  .size-modal__guide {
-    grid-template-columns: 1fr;
-    text-align: left;
-  }
+.size-modal__guide--top {
+  grid-template-columns: 230px 1fr;
 }
 
 .size-modal__guide-illustration {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
 }
 
-.size-modal__pants-svg {
+.size-modal__pants-svg,
+.size-modal__pants-img {
   width: 100%;
-  max-width: 130px;
+  max-width: 195px;
   height: auto;
+  display: block;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.size-modal__tshirt-img {
+  width: 100%;
+  max-width: 230px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+@media (max-width: 580px) {
+  .size-modal__guide,
+  .size-modal__guide--top {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 18px 14px;
+    text-align: left;
+  }
+
+  .size-modal__pants-img {
+    max-width: 210px;
+  }
+
+  .size-modal__tshirt-img {
+    max-width: 250px;
+  }
 }
 
 .size-modal__guide-title {

@@ -1506,6 +1506,8 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 <p className="size-modal__subtitle">
                   {isObject
                     ? `${product.subCategory || 'HARDWARE'} DIMENSION & ENGINEERING GUIDE`
+                    : isTop
+                    ? 'Tops & T-Shirts Fit Specification'
                     : 'Pants & Jeans Fit Specification'}
                 </p>
               </div>
@@ -1727,21 +1729,21 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </table>
                   </div>
 
-                  <div className="size-modal__guide">
+                  <div className={`size-modal__guide ${isTop ? 'size-modal__guide--top' : ''}`}>
                     <div className="size-modal__guide-illustration">
-                      <svg className="size-modal__pants-svg" viewBox="0 0 200 240" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path
-                          d="M 50 20 L 150 20 L 155 70 L 170 220 L 120 220 L 100 95 L 80 220 L 30 220 L 45 70 Z"
-                          fill="#f8f9fa"
-                          stroke="#111"
-                          strokeWidth="2.5"
+                      {isTop ? (
+                        <img
+                          src="/images/tshirt-measure-guide.png"
+                          alt="How to Measure Tops & T-Shirts diagram showing Shoulder, Sleeve, Chest, and Length"
+                          className="size-modal__tshirt-img"
                         />
-                        <line x1="50" y1="32" x2="150" y2="32" stroke="#666" strokeDasharray="3 3" />
-                        <line x1="100" y1="20" x2="100" y2="95" stroke="#000" strokeWidth="2" />
-                        <line x1="52" y1="105" x2="98" y2="105" stroke="#000" strokeDasharray="2 2" />
-                        <line x1="175" y1="20" x2="175" y2="220" stroke="#000" strokeWidth="1.5" />
-                        <line x1="30" y1="228" x2="80" y2="228" stroke="#000" strokeWidth="2" />
-                      </svg>
+                      ) : (
+                        <img
+                          src="/images/pants-measure-guide.png"
+                          alt="How to Measure Pants & Jeans diagram showing Waist, Rise, Thighs, Length, and Leg Opening"
+                          className="size-modal__pants-img"
+                        />
+                      )}
                     </div>
 
                     <div className="size-modal__guide-text">
