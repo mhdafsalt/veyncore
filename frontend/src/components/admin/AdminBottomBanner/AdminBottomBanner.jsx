@@ -114,11 +114,11 @@ export default function AdminBottomBanner({
 
       <div className="admin-card">
         <form onSubmit={handleSubmit} className="admin-banner-editor">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, textTransform: 'uppercase' }}>
+          <div className="admin-banner-editor__top">
+            <h3 className="admin-banner-editor__heading">
               {isObjects ? 'VEYN-OBJECTS Bottom Banner' : 'VEYN-SELECTS Bottom Banner'}
             </h3>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>
+            <span className="admin-banner-editor__target">
               Target: {isObjects ? 'veyncore.in/veyn-objects' : 'veyncore.in/'}
             </span>
           </div>
@@ -142,7 +142,7 @@ export default function AdminBottomBanner({
 
           <div className="admin-form-grid">
             <AdminImageUploader
-              label="DESKTOP HERO BANNER IMAGE *"
+              label="DESKTOP HERO BANNER IMAGE"
               value={currentForm.imageDesktop}
               onChange={(newUrl) =>
                 setCurrentForm((prev) => ({ ...prev, imageDesktop: newUrl }))
@@ -154,7 +154,7 @@ export default function AdminBottomBanner({
             />
 
             <AdminImageUploader
-              label="MOBILE BANNER IMAGE (PORTRAIT/SQUARE) *"
+              label="MOBILE BANNER IMAGE (PORTRAIT/SQUARE)"
               value={currentForm.imageMobile}
               onChange={(newUrl) =>
                 setCurrentForm((prev) => ({ ...prev, imageMobile: newUrl }))

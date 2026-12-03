@@ -1,8 +1,68 @@
 /* AdminBottomBanner Styles */
+.admin-banner-editor__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.admin-banner-editor__heading {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+.admin-banner-editor__target {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  word-break: break-word;
+}
+
 .admin-bottom-banner__preview-box {
   width: 100%;
+  max-width: 100%;
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid #e2e8f0;
   background-color: #0f172a;
+}
+
+@media (max-width: 768px) {
+  .admin-banner-editor {
+    padding: 18px 16px;
+    gap: 16px;
+  }
+
+  .admin-banner-preview__img {
+    aspect-ratio: 16 / 9;
+    max-height: 220px;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-banner-editor {
+    padding: 16px 14px;
+    gap: 14px;
+  }
+
+  .admin-banner-editor__top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .admin-banner-editor__heading {
+    font-size: 14px;
+  }
+
+  .admin-banner-preview__img {
+    aspect-ratio: 16 / 9;
+    max-height: 180px;
+  }
 }

@@ -10,6 +10,9 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin-bottom: 4px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
 }
@@ -18,8 +21,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
 }
 
 .admin-uploader__label {
@@ -85,6 +90,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .admin-uploader__dropzone {
@@ -93,6 +101,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 136px;
   padding: 22px 16px;
   background: #f8fafc;
@@ -186,6 +197,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .admin-uploader__url-box {
@@ -193,10 +207,15 @@
   display: flex;
   align-items: center;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .admin-uploader__url-input {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 40px;
   padding: 0 36px 0 14px;
   background: #ffffff;
@@ -286,6 +305,10 @@
 /* Live Image Preview Wrapper */
 .admin-uploader__preview-wrapper {
   margin-top: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   overflow: hidden;
@@ -295,6 +318,8 @@
 
 .admin-uploader__preview-img-container {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   max-height: 300px;
   background-color: #0f172a;
   overflow: hidden;
@@ -306,6 +331,7 @@
 
 .admin-uploader__preview-img {
   width: 100%;
+  max-width: 100%;
   height: 100%;
   max-height: 300px;
   object-fit: cover;
@@ -403,10 +429,32 @@ video.admin-uploader__preview-img {
 }
 
 @media (max-width: 640px) {
+  .admin-uploader__header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .admin-uploader__tabs {
+    width: 100%;
+  }
+
+  .admin-uploader__tab {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 10px;
+  }
+
+  .admin-uploader__dropzone {
+    min-height: 116px;
+    padding: 16px 12px;
+  }
+
   .admin-uploader__preview-toolbar {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+    padding: 10px 12px;
   }
 
   .admin-uploader__preview-path {
