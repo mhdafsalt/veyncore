@@ -6,6 +6,7 @@ import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Media from '../models/media.model.js';
 import { deleteFromCloudinary } from '../config/cloudinary.js';
+import { validateProductGifForSave } from '../utils/gifValidation.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
@@ -76,13 +77,6 @@ const resolveProductScheduling = (body = {}, existingProduct = null) => {
       publishedAt: existingProduct?.publishedAt || new Date(),
     },
   };
-};
-
-const isValidOptionalGifUrl = (val) => {
-  if (!val) return true;
-  const s = String(val).trim();
-  if (!s) return true;
-  return /(\.gif(\?|#|$)|[?&]format=gif\b|^data:image\/gif;)/i.test(s);
 };
 
 const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null) => {
@@ -665,13 +659,16 @@ export const createProduct = async (req, res) => {
     }
 
     if (data.productGif !== undefined) {
-      data.productGif = data.productGif === null ? '' : String(data.productGif).trim();
-      if (!isValidOptionalGifUrl(data.productGif)) {
+      const gifCheck = await validateProductGifForSave(data.productGif);
+      if (!gifCheck.valid) {
         return res.status(400).json({
           success: false,
-          message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+          message:
+            gifCheck.message ||
+            'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
         });
       }
+      data.productGif = gifCheck.url;
     } else {
       data.productGif = '';
     }
@@ -779,13 +776,16 @@ export const updateProduct = async (req, res) => {
 
     let previousGifUrl = '';
     if (updates.productGif !== undefined) {
-      updates.productGif = updates.productGif === null ? '' : String(updates.productGif).trim();
-      if (!isValidOptionalGifUrl(updates.productGif)) {
+      const gifCheck = await validateProductGifForSave(updates.productGif);
+      if (!gifCheck.valid) {
         return res.status(400).json({
           success: false,
-          message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+          message:
+            gifCheck.message ||
+            'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
         });
       }
+      updates.productGif = gifCheck.url;
       previousGifUrl = existingBeforeUpdate.productGif || '';
     }
 

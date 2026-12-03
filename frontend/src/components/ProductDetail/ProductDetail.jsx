@@ -605,7 +605,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                   title="Click to zoom in"
                 >
                   <img
-                    src={optimizeImageUrl(activeMediaUrl, 1200)}
+                    src={isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1200)}
                     alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
                     className="product-gallery__main-image"
                     loading="eager"
@@ -688,7 +688,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                         aria-label={isThumbGif ? `Select animated GIF view ${idx + 1}` : `Select photo ${idx + 1}`}
                       >
                         <img
-                          src={optimizeImageUrl(imgUrl, 240)}
+                          src={isThumbGif ? imgUrl : optimizeImageUrl(imgUrl, 240)}
                           alt={isThumbGif ? `${product.title} GIF Thumbnail` : `Thumbnail ${idx + 1}`}
                           className="product-gallery__thumb-image"
                           loading="lazy"
@@ -1487,7 +1487,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
             }}
           >
             <img
-              src={optimizeImageUrl(activeMediaUrl, 1600)}
+              src={isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600)}
               alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`} of ${images.length}`}
               className="lightbox-modal__image"
               decoding={isActiveGif ? 'async' : 'auto'}

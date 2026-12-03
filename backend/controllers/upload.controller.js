@@ -7,11 +7,50 @@ import {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
 } from '../config/cloudinary.js';
+import {
+  isValidGifSignature,
+  verifyRemoteGifResource,
+} from '../utils/gifValidation.js';
 
-const isValidGifSignature = (buf) => {
-  if (!Buffer.isBuffer(buf) || buf.length < 6) return false;
-  const header = buf.subarray(0, 6).toString('ascii');
-  return header === 'GIF87a' || header === 'GIF89a';
+/**
+ * POST /api/upload/verify-gif-url
+ * Admin only: safely validates a remote/Cloudinary GIF URL without exposing credentials or SSRF vectors
+ */
+export const handleVerifyGifUrl = async (req, res) => {
+  try {
+    const rawUrl = req.body?.url;
+    if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
+      return res.status(200).json({
+        success: true,
+        valid: true,
+        url: '',
+      });
+    }
+
+    const result = await verifyRemoteGifResource(rawUrl);
+    if (!result.valid) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: result.message || 'Invalid GIF URL.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      url: result.url,
+      format: result.format || 'gif',
+      source: result.source || 'verified',
+    });
+  } catch (error) {
+    console.error('[Upload Controller] GIF URL verification error:', error);
+    return res.status(500).json({
+      success: false,
+      valid: false,
+      message: 'Failed to verify GIF URL.',
+    });
+  }
 };
 
 /**
@@ -36,7 +75,7 @@ export const handleSingleUpload = async (req, res) => {
 
     if (gifOnly) {
       const mime = String(req.file.mimetype || '').toLowerCase();
-      if (ext !== '.gif' || mime !== 'image/gif' || !isValidGifSignature(req.file.buffer)) {
+      if (ext !== '.gif' || (mime && mime !== 'image/gif') || !isValidGifSignature(req.file.buffer)) {
         return res.status(400).json({
           success: false,
           message:
@@ -56,6 +95,9 @@ export const handleSingleUpload = async (req, res) => {
     let savedFullUrl = '';
     let publicId = null;
     let storageType = 'cloudinary';
+    let resolvedFormat = gifOnly ? 'gif' : ext.replace('.', '');
+    let resolvedResourceType = 'image';
+    let resolvedPages = null;
 
     if (isCloudinaryConfigured()) {
       // 1. Production Persistent Storage: Cloudinary
@@ -63,11 +105,16 @@ export const handleSingleUpload = async (req, res) => {
         const cloudinaryResult = await uploadBufferToCloudinary(req.file.buffer, {
           folder: 'veyncore_uploads',
           publicId: `${cleanBase}-${uniqueSuffix}`,
+          resourceType: gifOnly ? 'image' : 'auto',
+          format: gifOnly ? 'gif' : undefined,
         });
 
         savedUrl = cloudinaryResult.secure_url;
         savedFullUrl = cloudinaryResult.secure_url;
         publicId = cloudinaryResult.public_id;
+        resolvedFormat = cloudinaryResult.format || resolvedFormat;
+        resolvedResourceType = cloudinaryResult.resource_type || 'image';
+        resolvedPages = cloudinaryResult.pages ?? null;
         storageType = 'cloudinary';
       } catch (cloudErr) {
         console.error('[Upload Controller] Cloudinary upload failed:', cloudErr.message);
@@ -124,7 +171,7 @@ export const handleSingleUpload = async (req, res) => {
         fullUrl: savedFullUrl,
         publicId,
         size: req.file.size,
-        mimetype: req.file.mimetype,
+        mimetype: gifOnly ? 'image/gif' : req.file.mimetype,
         storage: storageType,
       });
     } catch (dbErr) {
@@ -143,7 +190,10 @@ export const handleSingleUpload = async (req, res) => {
         fullUrl: savedFullUrl,
         publicId,
         size: req.file.size,
-        mimetype: req.file.mimetype,
+        mimetype: gifOnly ? 'image/gif' : req.file.mimetype,
+        format: resolvedFormat,
+        resourceType: resolvedResourceType,
+        pages: resolvedPages,
         storage: storageType,
       },
     });

@@ -6,6 +6,7 @@ import {
   handleSingleUpload,
   getUploadedFiles,
   deleteUploadedFile,
+  handleVerifyGifUrl,
 } from '../controllers/upload.controller.js';
 
 const router = Router();
@@ -21,7 +22,7 @@ const fileFilter = (req, file, cb) => {
   const mime = (file.mimetype || '').toLowerCase();
 
   if (gifOnly) {
-    if (ext === 'gif' && mime === 'image/gif') {
+    if (ext === 'gif' && (mime === 'image/gif' || !mime)) {
       cb(null, true);
     } else {
       cb(
@@ -76,6 +77,12 @@ router.get('/', authenticate, requireAdmin, getUploadedFiles);
  * Multipart single image upload (Admin only)
  */
 router.post('/', authenticate, requireAdmin, handleSingleImageUpload, handleSingleUpload);
+
+/**
+ * POST /api/upload/verify-gif-url
+ * Safe backend GIF URL format & remote header verification (Admin only)
+ */
+router.post('/verify-gif-url', authenticate, requireAdmin, handleVerifyGifUrl);
 
 /**
  * DELETE /api/upload/:filename

@@ -4,13 +4,71 @@
  * perceptual quality compression, and size capping for ultra-fast loading.
  */
 
+const NON_GIF_EXTENSION_RE = /\.(mp4|webm|mov|m4v|avi|mkv|ogv|jpg|jpeg|png|webp|svg|avif|bmp|ico|heic|heif)$/i;
+const CLOUDINARY_NON_GIF_FORMAT_RE = /(?:^|[\/,])f_(?:mp4|webm|mov|jpg|jpeg|png|webp|avif|svg|auto)(?:$|[\/,])/i;
+const CLOUDINARY_GIF_FORMAT_RE = /(?:^|[\/,])f_gif(?:$|[\/,])/i;
+
 /**
- * Returns true if the media URL points to a GIF image (by extension, query format, or data URI).
+ * Returns true if the URL explicitly references a non-GIF asset (e.g., MP4, WebM, JPG, PNG, WEBP).
+ */
+export function isExplicitNonGifUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const s = url.trim();
+  if (!s) return false;
+  if (s.startsWith('data:')) {
+    return !/^data:image\/gif\b/i.test(s);
+  }
+
+  try {
+    const u = new URL(s, 'http://localhost');
+    const cleanPath = (u.pathname || '').toLowerCase();
+
+    if (/(^|\.)cloudinary\.com$/i.test(u.hostname)) {
+      if (/\/(video|raw)\/upload\//i.test(cleanPath)) return true;
+      const hasGifTransform = CLOUDINARY_GIF_FORMAT_RE.test(cleanPath);
+      if (CLOUDINARY_NON_GIF_FORMAT_RE.test(cleanPath) && !hasGifTransform) return true;
+      if (NON_GIF_EXTENSION_RE.test(cleanPath) && !hasGifTransform) return true;
+    } else if (NON_GIF_EXTENSION_RE.test(cleanPath)) {
+      return true;
+    }
+
+    const qFmt = (u.searchParams.get('format') || u.searchParams.get('f') || '').toLowerCase();
+    if (qFmt && qFmt !== 'gif') return true;
+  } catch {
+    const base = s.split(/[?#]/)[0];
+    if (NON_GIF_EXTENSION_RE.test(base)) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true if the media URL points to a GIF image (by extension, query format, Cloudinary transform, or data URI).
  * Animated GIFs must bypass lossy/static CDN format transformations to preserve animation frames.
  */
 export function isGifUrl(url) {
   if (!url || typeof url !== 'string') return false;
-  return /(\.gif(\?|#|$)|[?&]format=gif\b|^data:image\/gif;)/i.test(url.trim());
+  const s = url.trim();
+  if (!s) return false;
+  if (/^data:image\/gif;/i.test(s)) return true;
+  if (isExplicitNonGifUrl(s)) return false;
+
+  try {
+    const u = new URL(s, 'http://localhost');
+    const cleanPath = (u.pathname || '').toLowerCase();
+    if (cleanPath.endsWith('.gif')) return true;
+
+    const qFmt = (u.searchParams.get('format') || u.searchParams.get('f') || '').toLowerCase();
+    if (qFmt === 'gif') return true;
+
+    if (/(^|\.)cloudinary\.com$/i.test(u.hostname) && CLOUDINARY_GIF_FORMAT_RE.test(cleanPath)) {
+      return true;
+    }
+  } catch {
+    return /(\.gif(\?|#|$)|[?&](?:format|f)=gif\b|^data:image\/gif;)/i.test(s);
+  }
+
+  return false;
 }
 
 export function optimizeImageUrl(url, width = 800) {

@@ -42,6 +42,7 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
       public_id: options.publicId,
       overwrite: options.overwrite !== false,
       use_filename: true,
+      ...(options.format ? { format: options.format } : {}),
     };
 
     const stream = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {

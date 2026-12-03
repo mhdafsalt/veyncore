@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
-import { isGifUrl } from '@/lib/imageUtils';
+import { isGifUrl, isExplicitNonGifUrl } from '@/lib/imageUtils';
 import './AdminImageUploader.css';
 
 const hasGifHeaderBytes = async (file) => {
@@ -35,21 +35,55 @@ export default function AdminImageUploader({
   helpText = '',
   onRemove = null,
   acceptGifOnly = false,
+  onValidationStateChange = null,
 }) {
   // Modes: 'file' | 'url'
   const [mode, setMode] = useState('file');
   const [urlDraft, setUrlDraft] = useState(value || '');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
   const [uploadError, setUploadError] = useState(null);
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const fileInputRef = useRef(null);
+  const verifiedUrlsRef = useRef(new Set());
+  const verifyTimerRef = useRef(null);
+  const verifyAbortRef = useRef(null);
+  const onValidationRef = useRef(onValidationStateChange);
+  onValidationRef.current = onValidationStateChange;
+
+  const notifyValidation = useCallback((state) => {
+    if (typeof onValidationRef.current === 'function') {
+      onValidationRef.current(state);
+    }
+  }, []);
 
   useEffect(() => {
     setUrlDraft(value || '');
-  }, [value]);
+    if (verifyTimerRef.current) {
+      clearTimeout(verifyTimerRef.current);
+      verifyTimerRef.current = null;
+    }
+    if (verifyAbortRef.current) {
+      verifyAbortRef.current.abort();
+      verifyAbortRef.current = null;
+    }
+    setIsVerifying(false);
+    setUploadError(null);
+    if (value && typeof value === 'string') {
+      verifiedUrlsRef.current.add(value.trim());
+    }
+    notifyValidation({ isValid: true, isVerifying: false, error: null });
+  }, [value, notifyValidation]);
+
+  useEffect(() => {
+    return () => {
+      if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
+      if (verifyAbortRef.current) verifyAbortRef.current.abort();
+    };
+  }, []);
 
   // Get Auth Token from local storage
   const getAuthToken = () => {
@@ -66,8 +100,8 @@ export default function AdminImageUploader({
     if (acceptGifOnly) {
       const lowerName = String(file.name || '').toLowerCase();
       const mime = String(file.type || '').toLowerCase();
-      if (!lowerName.endsWith('.gif') || mime !== 'image/gif') {
-        setUploadError('Invalid file format. Only animated GIF (.gif) files are accepted in this field.');
+      if (!lowerName.endsWith('.gif') || (mime && mime !== 'image/gif')) {
+        setUploadError('Invalid file format. Only animated or static GIF (.gif) files are accepted in this field.');
         if (fileInputRef.current) fileInputRef.current.value = '';
         return;
       }
@@ -122,6 +156,11 @@ export default function AdminImageUploader({
       const json = await res.json();
 
       if (res.ok && json.success && json.data?.url) {
+        if (acceptGifOnly) {
+          verifiedUrlsRef.current.add(json.data.url);
+          notifyValidation({ isValid: true, isVerifying: false, error: null });
+        }
+        setUploadError(null);
         onChange(json.data.url);
         setUploadSuccess(true);
         setTimeout(() => setUploadSuccess(false), 3000);
@@ -191,12 +230,186 @@ export default function AdminImageUploader({
   };
 
   const handleClear = () => {
+    if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
+    if (verifyAbortRef.current) verifyAbortRef.current.abort();
+    setIsVerifying(false);
     onChange('');
     setUrlDraft('');
     setUploadError(null);
     setUploadSuccess(false);
+    notifyValidation({ isValid: true, isVerifying: false, error: null });
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemovePreview = () => {
+    if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
+    if (verifyAbortRef.current) verifyAbortRef.current.abort();
+    setIsVerifying(false);
+    setUrlDraft('');
+    setUploadError(null);
+    setUploadSuccess(false);
+    notifyValidation({ isValid: true, isVerifying: false, error: null });
+    if (onRemove) {
+      onRemove();
+    } else {
+      handleClear();
+    }
+  };
+
+  const handleRestoreSavedGif = () => {
+    if (verifyTimerRef.current) clearTimeout(verifyTimerRef.current);
+    if (verifyAbortRef.current) verifyAbortRef.current.abort();
+    setIsVerifying(false);
+    setUrlDraft(value || '');
+    setUploadError(null);
+    notifyValidation({ isValid: true, isVerifying: false, error: null });
+  };
+
+  const verifyManualGifUrl = async (rawStr) => {
+    const trimmed = String(rawStr || '').trim();
+
+    if (verifyAbortRef.current) {
+      verifyAbortRef.current.abort();
+      verifyAbortRef.current = null;
+    }
+
+    if (!trimmed) {
+      setIsVerifying(false);
+      setUploadError(null);
+      notifyValidation({ isValid: true, isVerifying: false, error: null });
+      onChange('');
+      return;
+    }
+
+    if (isExplicitNonGifUrl(trimmed)) {
+      const msg =
+        'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    if (trimmed.startsWith('data:')) {
+      if (/^data:image\/gif(?:;charset=[^;,]+)?;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+        setIsVerifying(false);
+        setUploadError(null);
+        notifyValidation({ isValid: true, isVerifying: false, error: null });
+        onChange(trimmed);
+        return;
+      }
+      const msg = 'Invalid GIF data URI. Only image/gif base64 data URIs are supported.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    if (verifiedUrlsRef.current.has(trimmed)) {
+      setIsVerifying(false);
+      setUploadError(null);
+      notifyValidation({ isValid: true, isVerifying: false, error: null });
+      onChange(trimmed);
+      return;
+    }
+
+    if (trimmed.startsWith('/')) {
+      if (isGifUrl(trimmed)) {
+        verifiedUrlsRef.current.add(trimmed);
+        setIsVerifying(false);
+        setUploadError(null);
+        notifyValidation({ isValid: true, isVerifying: false, error: null });
+        onChange(trimmed);
+        return;
+      }
+      const msg = 'Invalid local GIF path. Only .gif files are accepted in the Product GIF field.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(trimmed);
+    } catch {
+      const msg = 'Please enter a valid https:// GIF URL.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      const msg = 'Only HTTP/HTTPS GIF URLs are supported.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    const abortController = new AbortController();
+    verifyAbortRef.current = abortController;
+    setIsVerifying(true);
+    setUploadError(null);
+    notifyValidation({ isValid: false, isVerifying: true, error: null });
+
+    try {
+      const token = getAuthToken();
+      const res = await fetch(`${API_BASE_URL}/api/upload/verify-gif-url`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ url: trimmed }),
+        signal: abortController.signal,
+      });
+
+      if (abortController.signal.aborted) return;
+
+      // Graceful fallback only if backend endpoint is unavailable (404/405 in stripped test mocks)
+      if (res.status === 404 || res.status === 405) {
+        if (isGifUrl(trimmed)) {
+          verifiedUrlsRef.current.add(trimmed);
+          setIsVerifying(false);
+          setUploadError(null);
+          notifyValidation({ isValid: true, isVerifying: false, error: null });
+          onChange(trimmed);
+          return;
+        }
+        const msg = 'Invalid GIF URL. Only verified GIF image URLs are accepted in the Product GIF field.';
+        setIsVerifying(false);
+        setUploadError(msg);
+        notifyValidation({ isValid: false, isVerifying: false, error: msg });
+        return;
+      }
+
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.valid) {
+        const verifiedUrl = json.url || trimmed;
+        verifiedUrlsRef.current.add(trimmed);
+        verifiedUrlsRef.current.add(verifiedUrl);
+        setIsVerifying(false);
+        setUploadError(null);
+        notifyValidation({ isValid: true, isVerifying: false, error: null });
+        onChange(verifiedUrl);
+        setUploadSuccess(true);
+        setTimeout(() => setUploadSuccess(false), 3000);
+      } else {
+        const msg = json.message || 'Invalid GIF URL. Resource could not be verified as a GIF.';
+        setIsVerifying(false);
+        setUploadError(msg);
+        notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      const msg = 'Could not verify GIF URL right now. Check the link and try again.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
     }
   };
 
@@ -218,22 +431,46 @@ export default function AdminImageUploader({
     }
 
     const trimmed = nextVal.trim();
-    if (!trimmed) {
-      setUploadError(null);
-      onChange('');
-    } else if (isGifUrl(trimmed)) {
-      setUploadError(null);
-      onChange(trimmed);
-    } else {
-      setUploadError('Invalid GIF URL. Only .gif links are accepted in the Product GIF field.');
+    if (verifyTimerRef.current) {
+      clearTimeout(verifyTimerRef.current);
+      verifyTimerRef.current = null;
     }
+
+    if (!trimmed) {
+      if (verifyAbortRef.current) verifyAbortRef.current.abort();
+      setIsVerifying(false);
+      setUploadError(null);
+      notifyValidation({ isValid: true, isVerifying: false, error: null });
+      onChange('');
+      return;
+    }
+
+    if (isExplicitNonGifUrl(trimmed)) {
+      const msg =
+        'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
+      setIsVerifying(false);
+      setUploadError(msg);
+      notifyValidation({ isValid: false, isVerifying: false, error: msg });
+      return;
+    }
+
+    setUploadError(null);
+    notifyValidation({ isValid: false, isVerifying: true, error: null });
+    verifyTimerRef.current = setTimeout(() => {
+      verifyManualGifUrl(trimmed);
+    }, 350);
   };
 
   const handleUrlBlur = () => {
     if (!acceptGifOnly) return;
+    if (verifyTimerRef.current) {
+      clearTimeout(verifyTimerRef.current);
+      verifyTimerRef.current = null;
+    }
     const trimmed = String(urlDraft || '').trim();
-    if (trimmed && !isGifUrl(trimmed)) {
-      setUploadError('Invalid GIF URL. Static images cannot be used in the Product GIF field.');
+    if (!trimmed) return;
+    if (!verifiedUrlsRef.current.has(trimmed)) {
+      verifyManualGifUrl(trimmed);
     }
   };
 
@@ -379,12 +616,18 @@ export default function AdminImageUploader({
       )}
 
       {/* Upload Feedback Alerts */}
+      {isVerifying && (
+        <div className="admin-uploader__help" style={{ color: '#0369a1', fontWeight: 600 }}>
+          Verifying GIF URL format...
+        </div>
+      )}
+
       {uploadSuccess && (
         <div className="admin-uploader__success">
           <span>✓</span>
           <span>
             {acceptGifOnly
-              ? 'Animated GIF uploaded and linked successfully.'
+              ? 'Animated GIF verified and linked successfully.'
               : 'Image file uploaded and linked successfully.'}
           </span>
         </div>
@@ -394,6 +637,25 @@ export default function AdminImageUploader({
         <div className="admin-uploader__error" role="alert">
           <span>⚠️</span>
           <span>{uploadError}</span>
+          {acceptGifOnly && value && urlDraft && urlDraft.trim() !== value && (
+            <button
+              type="button"
+              onClick={handleRestoreSavedGif}
+              style={{
+                marginLeft: 'auto',
+                background: 'none',
+                border: '1px solid #fca5a5',
+                borderRadius: '4px',
+                color: '#991b1b',
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 7px',
+                cursor: 'pointer',
+              }}
+            >
+              Restore Saved GIF
+            </button>
+          )}
         </div>
       )}
 
@@ -461,7 +723,7 @@ export default function AdminImageUploader({
               <button
                 type="button"
                 className="admin-uploader__preview-btn admin-uploader__preview-btn--danger"
-                onClick={onRemove || handleClear}
+                onClick={handleRemovePreview}
                 title={acceptGifOnly ? 'Remove GIF' : 'Remove image'}
               >
                 {acceptGifOnly ? '✕ Remove GIF' : '✕ Remove'}

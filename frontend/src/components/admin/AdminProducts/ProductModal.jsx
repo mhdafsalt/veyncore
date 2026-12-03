@@ -31,12 +31,16 @@ export default function ProductModal({
   const [sizeChartUnit, setSizeChartUnit] = useState('inches'); // 'inches' | 'cm'
   const [isCustomizingSizeChart, setIsCustomizingSizeChart] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
+  const [gifValidation, setGifValidation] = useState({ isValid: true, isVerifying: false, error: null });
+  const [gifSubmitError, setGifSubmitError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setIsCustomSlug(Boolean(editingProduct && editingProduct.handle));
       setIsCustomizingSizeChart(false);
       setScheduleError('');
+      setGifValidation({ isValid: true, isVerifying: false, error: null });
+      setGifSubmitError('');
     }
   }, [isOpen, editingProduct]);
 
@@ -368,6 +372,20 @@ export default function ProductModal({
   };
 
   const handleFormSubmit = (e) => {
+    if (gifValidation.isVerifying) {
+      e.preventDefault();
+      setGifSubmitError('Please wait while the Product GIF URL is being verified.');
+      return;
+    }
+    if (!gifValidation.isValid) {
+      e.preventDefault();
+      setGifSubmitError(
+        gifValidation.error || 'Please fix or clear the invalid Product GIF URL before saving.'
+      );
+      return;
+    }
+    setGifSubmitError('');
+
     if ((formData.publishStatus || 'published') === 'scheduled') {
       if (!formData.scheduledDate || !formData.scheduledTime) {
         e.preventDefault();
@@ -932,17 +950,31 @@ export default function ProductModal({
             <AdminImageUploader
               label="PRODUCT GIF (OPTIONAL)"
               value={formData.productGif || ''}
-              onChange={(gifUrl) =>
-                setFormData((prev) => ({ ...prev, productGif: gifUrl }))
-              }
-              onRemove={() =>
-                setFormData((prev) => ({ ...prev, productGif: '' }))
-              }
+              onChange={(gifUrl) => {
+                setGifSubmitError('');
+                setFormData((prev) => ({ ...prev, productGif: gifUrl }));
+              }}
+              onRemove={() => {
+                setGifSubmitError('');
+                setFormData((prev) => ({ ...prev, productGif: '' }));
+              }}
+              onValidationStateChange={(state) => {
+                setGifValidation(state);
+                if (state.isValid && !state.isVerifying) {
+                  setGifSubmitError('');
+                }
+              }}
               acceptGifOnly={true}
               aspectRatio="3/4"
               placeholder="https://.../product-motion.gif"
-              helpText="Upload an optional animated GIF to showcase this product. Supported format: GIF. Maximum file size: follow the existing media upload limits."
+              helpText="Upload an optional animated GIF to showcase this product. Supported format: GIF. Video files (MP4/WebM) and static images are not accepted."
             />
+            {gifSubmitError && (
+              <div className="admin-uploader__error" role="alert" style={{ marginTop: '6px' }}>
+                <span>⚠️</span>
+                <span>{gifSubmitError}</span>
+              </div>
+            )}
           </div>
 
           {/* Description */}
