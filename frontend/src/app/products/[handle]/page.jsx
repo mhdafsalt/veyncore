@@ -22,8 +22,9 @@ const resolveProduct = cache(async (handle) => {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
+      const normalizedTag = `product:${rawHandle.toLowerCase()}`;
       const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(rawHandle)}`, {
-        next: { revalidate: 15 },
+        next: { revalidate: 15, tags: ['products', normalizedTag] },
       });
 
       if (res.status === 404) {
@@ -61,8 +62,9 @@ const resolveActiveLaunchSale = cache(async (handleOrId) => {
   const maxAttempts = 2;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
+      const normalizedSaleTag = `product:${String(handleOrId).toLowerCase()}`;
       const res = await fetch(`${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(handleOrId)}`, {
-        next: { revalidate: 15 },
+        next: { revalidate: 15, tags: ['products', normalizedSaleTag] },
       });
       if (res.ok) {
         const json = await res.json();

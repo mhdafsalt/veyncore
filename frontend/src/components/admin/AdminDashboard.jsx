@@ -28,6 +28,7 @@ import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
 import { getProductMediaType } from '@/lib/imageUtils';
+import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
   istDateTimeToUtcIso,
   utcToIstDateTimeInputs,
@@ -167,6 +168,7 @@ export default function AdminDashboard() {
     try {
       setLoadingProducts(true);
       const res = await fetch(`${API_BASE_URL}/api/products/admin/list?limit=250`, {
+        cache: 'no-store',
         headers: getAuthHeaders(),
       });
       const data = await res.json();
@@ -548,6 +550,7 @@ export default function AdminDashboard() {
       const cleanTitle = String(productFormData.title ?? '').toUpperCase().trim();
       const cleanSubCat = String(productFormData.subCategory ?? '').trim();
 
+      const trimmedMediaUrl = String(productFormData.productGif ?? '').trim();
       const payload = {
         title: cleanTitle,
         handle:
@@ -562,10 +565,9 @@ export default function AdminDashboard() {
         images:
           cleanedImages.length > 0 ? cleanedImages : ['/images/products/artic-blue-wide.jpg'],
         thumbnail: cleanedImages[0] || '/images/products/artic-blue-wide.jpg',
-        productGif: String(productFormData.productGif ?? '').trim(),
-        productMediaType: String(productFormData.productGif ?? '').trim()
-          ? productFormData.productMediaType ||
-            getProductMediaType(String(productFormData.productGif ?? '').trim())
+        productGif: trimmedMediaUrl,
+        productMediaType: trimmedMediaUrl
+          ? getProductMediaType(trimmedMediaUrl, productFormData.productMediaType)
           : '',
         availableSizes: parsedSizes.length > 0 ? parsedSizes : ['28', '30', '32', '34', '36'],
         description: productFormData.description ?? '',
@@ -590,7 +592,7 @@ export default function AdminDashboard() {
       };
 
       const isEdit = Boolean(editingProduct && (editingProduct._id || editingProduct.id || editingProduct.handle));
-      const editKey = editingProduct?.handle || editingProduct?._id || editingProduct?.id;
+      const editKey = editingProduct?._id || editingProduct?.id || editingProduct?.handle;
       const url = isEdit
         ? `${API_BASE_URL}/api/products/${editKey}`
         : `${API_BASE_URL}/api/products`;
@@ -604,8 +606,33 @@ export default function AdminDashboard() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        invalidateCachedProduct();
+        const savedDoc = data.data;
+        invalidateCachedProduct(editKey);
+        if (editingProduct?.handle) invalidateCachedProduct(editingProduct.handle);
+        if (savedDoc?.handle) invalidateCachedProduct(savedDoc.handle);
+        if (savedDoc?._id) invalidateCachedProduct(savedDoc._id);
         invalidateProductsCache();
+
+        if (savedDoc) {
+          setProducts((prev) => {
+            if (!isEdit) return [savedDoc, ...prev];
+            return prev.map((item) =>
+              (savedDoc._id && item._id === savedDoc._id) ||
+              (editingProduct?._id && item._id === editingProduct._id) ||
+              (editingProduct?.handle && item.handle === editingProduct.handle)
+                ? savedDoc
+                : item
+            );
+          });
+        }
+
+        await revalidateProductCache([
+          editingProduct?.handle,
+          editingProduct?._id,
+          savedDoc?.handle,
+          savedDoc?._id,
+        ]).catch(() => {});
+
         const successMsg =
           desiredPublishStatus === 'scheduled'
             ? isEdit
@@ -618,6 +645,7 @@ export default function AdminDashboard() {
             : 'Product created and listed live!';
         showToast(successMsg, 'success');
         setIsProductModalOpen(false);
+        setEditingProduct(null);
         fetchProducts();
         fetchOverview();
       } else {
@@ -639,8 +667,10 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        invalidateCachedProduct();
+        invalidateCachedProduct(product.handle);
+        invalidateCachedProduct(product._id);
         invalidateProductsCache();
+        revalidateProductCache([product.handle, product._id, data.data?.handle, data.data?._id]).catch(() => {});
         showToast(`"${product.title}" is now published live!`, 'success');
         fetchProducts();
         fetchOverview();

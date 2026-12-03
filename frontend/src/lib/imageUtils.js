@@ -61,8 +61,16 @@ export function isMp4Url(url) {
     const qFmt = (u.searchParams.get('format') || u.searchParams.get('f') || '').toLowerCase();
     if (qFmt === 'mp4') return true;
 
-    if (/(^|\.)cloudinary\.com$/i.test(u.hostname) && CLOUDINARY_MP4_FORMAT_RE.test(cleanPath)) {
-      return true;
+    if (/(^|\.)cloudinary\.com$/i.test(u.hostname)) {
+      if (CLOUDINARY_MP4_FORMAT_RE.test(cleanPath)) return true;
+      if (
+        /\/video\/upload\//i.test(cleanPath) &&
+        !CLOUDINARY_GIF_FORMAT_RE.test(cleanPath) &&
+        !UNSUPPORTED_MEDIA_EXTENSION_RE.test(cleanPath) &&
+        (!qFmt || qFmt === 'mp4')
+      ) {
+        return true;
+      }
     }
   } catch {
     return /(\.mp4(\?|#|$)|[?&](?:format|f)=mp4\b|^data:video\/mp4;)/i.test(s);
@@ -120,10 +128,10 @@ export function isUnsupportedProductMediaUrl(url) {
 export function getProductMediaType(url, explicitType = '') {
   const cleanUrl = typeof url === 'string' ? url.trim() : '';
   if (!cleanUrl) return '';
-  const norm = String(explicitType || '').trim().toLowerCase();
-  if (norm === 'mp4' || norm === 'gif') return norm;
   if (isMp4Url(cleanUrl)) return 'mp4';
   if (isGifUrl(cleanUrl)) return 'gif';
+  const norm = String(explicitType || '').trim().toLowerCase();
+  if (norm === 'mp4' || norm === 'gif') return norm;
   return 'gif';
 }
 

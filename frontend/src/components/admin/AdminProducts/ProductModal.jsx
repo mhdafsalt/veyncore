@@ -14,6 +14,7 @@ import {
   isFutureIstDateTime,
   formatIstDisplay,
 } from '@/lib/istDateUtils';
+import { getProductMediaType } from '@/lib/imageUtils';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -956,7 +957,7 @@ export default function ProductModal({
                 setFormData((prev) => ({
                   ...prev,
                   productGif: mediaUrl,
-                  productMediaType: mediaUrl ? (detectedType || prev.productMediaType || '') : '',
+                  productMediaType: mediaUrl ? getProductMediaType(mediaUrl, detectedType) : '',
                 }));
               }}
               onRemove={() => {

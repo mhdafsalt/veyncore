@@ -455,8 +455,10 @@ export const getProductByHandleOrId = async (req, res) => {
       prodObj.activeLaunchSale = null;
     }
 
-    // High performance edge caching: 0s client cache for instant admin freshness + 10s edge CDN cache
-    res.set('Cache-Control', 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
+    // No-store prevents stale GIF/MP4 media or product updates from being served by edge/browser caches
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     return res.status(200).json({
       success: true,
       data: prodObj,

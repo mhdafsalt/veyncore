@@ -815,6 +815,7 @@ export default function AdminImageUploader({
             )}
             {resolvedPreviewType === 'mp4' ? (
               <video
+                key={value}
                 src={value}
                 controls
                 muted
@@ -828,6 +829,7 @@ export default function AdminImageUploader({
               />
             ) : (
               <img
+                key={value}
                 src={value}
                 alt={isRestrictedMedia ? 'Product Media Preview' : 'Preview'}
                 className="admin-uploader__preview-img"

@@ -34,7 +34,46 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
  * Humanized BEM classnames, responsive media gallery, size chart modal,
  * pincode estimator, collapsible accordions, social sharing, and related denims.
  */
-export default function ProductDetail({ product, activeLaunchSale = null }) {
+export default function ProductDetail({ product: initialProduct, activeLaunchSale = null }) {
+  const [product, setProduct] = useState(initialProduct);
+
+  useEffect(() => {
+    setProduct(initialProduct);
+  }, [initialProduct]);
+
+  useEffect(() => {
+    const lookupKey = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
+    if (!lookupKey) return;
+    let active = true;
+
+    fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookupKey)}`, {
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.success || !json?.data) return;
+        const fresh = json.data;
+        setCachedProduct(lookupKey, fresh);
+        setProduct((prev) => {
+          if (!prev) return fresh;
+          const changed =
+            (prev.productGif || '') !== (fresh.productGif || '') ||
+            (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
+            JSON.stringify(prev.images || []) !== JSON.stringify(fresh.images || []) ||
+            (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
+            prev.price !== fresh.price ||
+            prev.inStock !== fresh.inStock ||
+            prev.updatedAt !== fresh.updatedAt;
+          return changed ? fresh : prev;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [initialProduct?._id, initialProduct?.id, initialProduct?.handle]);
+
   const { addItem, whatsappNumber, openCheckout } = useCart();
   const isObject = Boolean(product?.isObject || product?.category === 'VEYN-OBJECTS');
 
@@ -183,16 +222,26 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
   const isActiveGif = Boolean(
     !isActiveVideo &&
       activeMediaUrl &&
-      (isGifUrl(activeMediaUrl) || (configuredGifUrl && activeMediaUrl === configuredGifUrl))
+      (isGifUrl(activeMediaUrl) ||
+        (configuredGifUrl && activeMediaUrl === configuredGifUrl && configuredMediaType === 'gif'))
   );
 
-  // Reset gallery index & failed media state when product changes
+  // Reset gallery index & failed media state when product or active Product Media changes
   useEffect(() => {
-    setCurrentImageIndex(0);
     setFailedGifUrl('');
     setIsGalleryVideoPlaying(false);
     setIsGalleryVideoLoading(false);
-  }, [product?._id, product?.handle, configuredGifUrl]);
+    if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
+      galleryVideoRef.current.pause();
+    }
+    if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
+      lightboxVideoRef.current.pause();
+    }
+  }, [product?._id, product?.handle, configuredGifUrl, configuredMediaType]);
+
+  useEffect(() => {
+    setCurrentImageIndex(0);
+  }, [product?._id, product?.handle]);
 
   // Pause gallery/lightbox videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
   useEffect(() => {
@@ -686,6 +735,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
                   {isActiveVideo ? (
                     <>
                       <video
+                        key={activeMediaUrl}
                         ref={galleryVideoRef}
                         src={activeMediaUrl}
                         poster={videoPosterUrl}
@@ -1746,6 +1796,7 @@ export default function ProductDetail({ product, activeLaunchSale = null }) {
           >
             {isActiveVideo ? (
               <video
+                key={activeMediaUrl}
                 ref={lightboxVideoRef}
                 src={activeMediaUrl}
                 poster={videoPosterUrl}
