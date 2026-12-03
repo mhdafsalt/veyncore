@@ -179,9 +179,26 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const galleryViewerRef = useRef(null);
   const galleryVideoRef = useRef(null);
   const lightboxVideoRef = useRef(null);
+  const videoLoadingTimerRef = useRef(null);
   const [failedGifUrl, setFailedGifUrl] = useState('');
-  const [isGalleryVideoPlaying, setIsGalleryVideoPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isGalleryVideoLoading, setIsGalleryVideoLoading] = useState(false);
+
+  const clearVideoLoading = useCallback(() => {
+    if (videoLoadingTimerRef.current) {
+      clearTimeout(videoLoadingTimerRef.current);
+      videoLoadingTimerRef.current = null;
+    }
+    setIsGalleryVideoLoading(false);
+  }, []);
+
+  const scheduleVideoLoading = useCallback(() => {
+    if (videoLoadingTimerRef.current) return;
+    videoLoadingTimerRef.current = setTimeout(() => {
+      videoLoadingTimerRef.current = null;
+      setIsGalleryVideoLoading(true);
+    }, 180);
+  }, []);
 
   const configuredGifUrl =
     typeof product?.productGif === 'string' ? product.productGif.trim() : '';
@@ -229,34 +246,41 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   // Reset gallery index & failed media state when product or active Product Media changes
   useEffect(() => {
     setFailedGifUrl('');
-    setIsGalleryVideoPlaying(false);
-    setIsGalleryVideoLoading(false);
+    setAutoplayBlocked(false);
+    clearVideoLoading();
     if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
       galleryVideoRef.current.pause();
     }
     if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
       lightboxVideoRef.current.pause();
     }
-  }, [product?._id, product?.handle, configuredGifUrl, configuredMediaType]);
+  }, [product?._id, product?.handle, configuredGifUrl, configuredMediaType, clearVideoLoading]);
 
   useEffect(() => {
     setCurrentImageIndex(0);
   }, [product?._id, product?.handle]);
 
-  // Pause gallery/lightbox videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
+  // Autoplay active gallery MP4 & pause videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
   useEffect(() => {
-    if (!isActiveVideo || isLightboxOpen) {
-      if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
+    if (isActiveVideo && !isLightboxOpen && galleryVideoRef.current) {
+      const vid = galleryVideoRef.current;
+      vid.muted = true;
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+      }
+    } else if ((!isActiveVideo || isLightboxOpen) && galleryVideoRef.current) {
+      clearVideoLoading();
+      if (!galleryVideoRef.current.paused) {
         galleryVideoRef.current.pause();
       }
-      setIsGalleryVideoPlaying(false);
     }
     if (!isLightboxOpen || !isActiveVideo) {
       if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
         lightboxVideoRef.current.pause();
       }
     }
-  }, [safeImageIndex, isActiveVideo, isLightboxOpen]);
+  }, [safeImageIndex, isActiveVideo, isLightboxOpen, activeMediaUrl, clearVideoLoading]);
 
   useEffect(() => {
     const pauseAllVideos = () => {
@@ -266,7 +290,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
         lightboxVideoRef.current.pause();
       }
-      setIsGalleryVideoPlaying(false);
+      clearVideoLoading();
     };
 
     const handleVisibilityChange = () => {
@@ -278,11 +302,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     if (typeof IntersectionObserver !== 'undefined' && galleryViewerRef.current) {
       observer = new IntersectionObserver(
         (entries) => {
-          if (entries.some((entry) => !entry.isIntersecting)) {
-            if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
-              galleryVideoRef.current.pause();
-              setIsGalleryVideoPlaying(false);
-            }
+          const isVisible = entries.some((entry) => entry.isIntersecting);
+          if (!isVisible && galleryVideoRef.current && !galleryVideoRef.current.paused) {
+            galleryVideoRef.current.pause();
+          } else if (isVisible && isActiveVideo && !isLightboxOpen && galleryVideoRef.current && galleryVideoRef.current.paused) {
+            galleryVideoRef.current.play()?.catch(() => {});
           }
         },
         { threshold: 0.15 }
@@ -292,9 +316,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearVideoLoading();
       if (observer) observer.disconnect();
     };
-  }, []);
+  }, [clearVideoLoading, isActiveVideo, isLightboxOpen]);
 
   // Preload adjacent static gallery images while lightbox is open (defer GIFs & never preload MP4s)
   useEffect(() => {
@@ -724,13 +749,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   {safeImageIndex + 1}/{images.length}
                 </div>
 
-                {/* Main Image / Animated GIF / MP4 Video */}
+                {/* Main Image / Animated GIF / Autoplaying MP4 Video */}
                 <div
                   className={`product-gallery__image-wrap ${
                     isActiveVideo ? 'product-gallery__image-wrap--video' : ''
                   }`}
-                  onClick={isActiveVideo ? undefined : () => setIsLightboxOpen(true)}
-                  title={isActiveVideo ? `${product.title} video showcase` : 'Click to zoom in'}
+                  onClick={() => setIsLightboxOpen(true)}
+                  title={isActiveVideo ? `${product.title} video showcase — click to zoom` : 'Click to zoom in'}
                 >
                   {isActiveVideo ? (
                     <>
@@ -739,48 +764,57 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         ref={galleryVideoRef}
                         src={activeMediaUrl}
                         poster={videoPosterUrl}
-                        controls
+                        autoPlay
+                        loop
                         muted
                         playsInline
-                        preload="metadata"
-                        controlsList="nodownload"
+                        preload="auto"
+                        disablePictureInPicture
                         aria-label={`${product.title} - MP4 Product Video`}
                         className="product-gallery__main-video"
                         onPlay={() => {
-                          setIsGalleryVideoPlaying(true);
-                          setIsGalleryVideoLoading(false);
+                          setAutoplayBlocked(false);
+                          clearVideoLoading();
                         }}
-                        onPause={() => {
-                          setIsGalleryVideoPlaying(false);
-                          setIsGalleryVideoLoading(false);
+                        onPlaying={clearVideoLoading}
+                        onLoadedData={clearVideoLoading}
+                        onCanPlay={clearVideoLoading}
+                        onCanPlayThrough={clearVideoLoading}
+                        onPause={clearVideoLoading}
+                        onEnded={clearVideoLoading}
+                        onLoadStart={() => {
+                          if ((galleryVideoRef.current?.readyState || 0) < 2) {
+                            scheduleVideoLoading();
+                          }
                         }}
-                        onEnded={() => {
-                          setIsGalleryVideoPlaying(false);
-                        }}
-                        onLoadStart={() => setIsGalleryVideoLoading(true)}
-                        onWaiting={() => setIsGalleryVideoLoading(true)}
-                        onCanPlay={() => setIsGalleryVideoLoading(false)}
+                        onWaiting={scheduleVideoLoading}
                         onError={() => {
-                          setIsGalleryVideoLoading(false);
-                          setIsGalleryVideoPlaying(false);
+                          clearVideoLoading();
+                          setAutoplayBlocked(false);
                           if (activeMediaUrl === configuredGifUrl) {
                             setFailedGifUrl(configuredGifUrl);
                           }
                         }}
                       />
                       {isGalleryVideoLoading && (
-                        <div className="product-gallery__video-status" aria-live="polite">
-                          Loading video...
+                        <div
+                          className={`product-gallery__video-status ${
+                            product.badge ? 'product-gallery__video-status--with-badge' : ''
+                          }`}
+                          aria-live="polite"
+                        >
+                          <span className="product-gallery__video-spinner" aria-hidden="true" />
+                          <span>Loading...</span>
                         </div>
                       )}
-                      {!isGalleryVideoPlaying && (
+                      {autoplayBlocked && (
                         <button
                           type="button"
                           className="product-gallery__video-play-btn"
                           aria-label="Play product video"
                           onClick={(e) => {
                             e.stopPropagation();
-                            galleryVideoRef.current?.play()?.catch(() => {});
+                            galleryVideoRef.current?.play()?.then(() => setAutoplayBlocked(false)).catch(() => {});
                           }}
                         >
                           <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1801,9 +1835,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 src={activeMediaUrl}
                 poster={videoPosterUrl}
                 controls
+                autoPlay
+                loop
                 muted
                 playsInline
-                preload="metadata"
+                preload="auto"
                 controlsList="nodownload"
                 aria-label={`${product.title} - Fullscreen Video View ${safeImageIndex + 1} of ${images.length}`}
                 className="lightbox-modal__video"

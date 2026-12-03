@@ -153,8 +153,8 @@
 
 .product-gallery__image-wrap--video {
   position: relative;
-  cursor: default;
-  background-color: #000000;
+  cursor: zoom-in;
+  background-color: #f6f6f6;
 }
 
 .product-gallery__main-video {
@@ -162,7 +162,7 @@
   height: 100%;
   object-fit: cover;
   object-position: center;
-  background-color: #000000;
+  background-color: #f6f6f6;
   display: block;
   touch-action: pan-y;
 }
@@ -197,14 +197,38 @@
   top: 14px;
   left: 14px;
   z-index: 4;
-  background-color: rgba(0, 0, 0, 0.72);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 4px 10px;
-  border-radius: 4px;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  border-radius: 20px;
   pointer-events: none;
+}
+
+.product-gallery__video-status--with-badge {
+  top: 48px;
+}
+
+.product-gallery__video-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: galleryVideoSpin 0.7s linear infinite;
+}
+
+@keyframes galleryVideoSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Badge (e.g. NEW) */
