@@ -4,13 +4,55 @@ import Media from '../models/media.model.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
 
 const NON_GIF_EXTENSION_RE = /\.(mp4|webm|mov|m4v|avi|mkv|ogv|jpg|jpeg|png|webp|svg|avif|bmp|ico|heic|heif)$/i;
+const UNSUPPORTED_PRODUCT_MEDIA_EXT_RE = /\.(webm|mov|m4v|avi|mkv|ogv|jpg|jpeg|png|webp|svg|avif|bmp|ico|heic|heif)$/i;
 const CLOUDINARY_NON_GIF_FORMAT_RE = /(?:^|[\/,])f_(?:mp4|webm|mov|jpg|jpeg|png|webp|avif|svg|auto)(?:$|[\/,])/i;
 const CLOUDINARY_GIF_FORMAT_RE = /(?:^|[\/,])f_gif(?:$|[\/,])/i;
+const CLOUDINARY_MP4_FORMAT_RE = /(?:^|[\/,])f_mp4(?:$|[\/,])/i;
+
+const MP4_COMPATIBLE_BRANDS = new Set([
+  'isom',
+  'iso2',
+  'iso3',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'hvc1',
+  'hev1',
+  'm4v ',
+  'f4v ',
+  'msnv',
+  'ndas',
+  'ndsc',
+  'dash',
+]);
 
 export const isValidGifSignature = (buf) => {
   if (!Buffer.isBuffer(buf) || buf.length < 6) return false;
   const header = buf.subarray(0, 6).toString('ascii');
   return header === 'GIF87a' || header === 'GIF89a';
+};
+
+export const isValidMp4Signature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  const boxSize = buf.readUInt32BE(0);
+  const boxType = buf.subarray(4, 8).toString('ascii');
+  if (boxType !== 'ftyp') return false;
+  if (boxSize < 12) return false;
+
+  const inspectLimit = Math.min(buf.length, Math.max(16, boxSize));
+  const majorBrand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+  if (MP4_COMPATIBLE_BRANDS.has(majorBrand)) return true;
+
+  // Check compatible_brands array starting at byte 16 (4-byte entries)
+  for (let offset = 16; offset + 4 <= inspectLimit; offset += 4) {
+    const brand = buf.subarray(offset, offset + 4).toString('ascii').toLowerCase();
+    if (MP4_COMPATIBLE_BRANDS.has(brand)) return true;
+  }
+
+  return false;
 };
 
 export const isValidGifDataUri = (value = '') => {
@@ -26,13 +68,25 @@ export const isValidGifDataUri = (value = '') => {
   }
 };
 
+export const isValidMp4DataUri = (value = '') => {
+  const s = String(value || '').trim();
+  const match = s.match(/^data:video\/mp4(?:;charset=[^;,]+)?;base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return false;
+  try {
+    const sampleB64 = match[1].slice(0, 96);
+    const decoded = Buffer.from(sampleB64, 'base64');
+    return isValidMp4Signature(decoded);
+  } catch {
+    return false;
+  }
+};
+
 export const parseCloudinaryAssetUrl = (rawUrl = '') => {
   try {
     const u = new URL(String(rawUrl || '').trim());
     if (!/(^|\.)cloudinary\.com$/i.test(u.hostname)) return null;
 
     const parts = u.pathname.split('/').filter(Boolean);
-    // Expected: /<cloud_name>/<resource_type>/<type>/...
     const uploadIdx = parts.findIndex((seg) => seg === 'upload' || seg === 'authenticated' || seg === 'private');
     if (uploadIdx < 2) return null;
 
@@ -41,7 +95,6 @@ export const parseCloudinaryAssetUrl = (rawUrl = '') => {
     const afterUpload = parts.slice(uploadIdx + 1);
     if (afterUpload.length === 0) return null;
 
-    // Last segment holds filename (+ optional extension), preceding non-version/non-transform segments belong to public_id
     const versionIdx = afterUpload.findIndex((seg) => /^v\d+$/.test(seg));
     const transformSegs = versionIdx > 0 ? afterUpload.slice(0, versionIdx) : [];
     const assetSegs = versionIdx >= 0 ? afterUpload.slice(versionIdx + 1) : afterUpload;
@@ -105,6 +158,79 @@ export const isExplicitNonGifUrl = (rawUrl = '') => {
   return false;
 };
 
+export const isMp4UrlIndicator = (rawUrl = '') => {
+  const s = String(rawUrl || '').trim();
+  if (!s) return false;
+  if (s.startsWith('data:video/mp4;')) return true;
+
+  const cloudInfo = parseCloudinaryAssetUrl(s);
+  if (cloudInfo) {
+    if (cloudInfo.resourceType === 'video') {
+      if (cloudInfo.ext === 'mp4' || CLOUDINARY_MP4_FORMAT_RE.test(cloudInfo.transformString) || cloudInfo.queryFormat === 'mp4') {
+        return true;
+      }
+    }
+    if (CLOUDINARY_MP4_FORMAT_RE.test(cloudInfo.transformString)) {
+      return true;
+    }
+  }
+
+  try {
+    const u = new URL(s, 'http://localhost');
+    const cleanPath = (u.pathname || '').toLowerCase();
+    if (cleanPath.endsWith('.mp4')) return true;
+    const qFmt = (u.searchParams.get('format') || u.searchParams.get('f') || '').toLowerCase();
+    if (qFmt === 'mp4') return true;
+  } catch {
+    return /(\.mp4(\?|#|$)|[?&](?:format|f)=mp4\b)/i.test(s);
+  }
+
+  return false;
+};
+
+export const isUnsupportedProductMediaUrl = (rawUrl = '') => {
+  const s = String(rawUrl || '').trim();
+  if (!s) return false;
+  if (s.startsWith('data:')) {
+    return !/^data:(?:image\/gif|video\/mp4)\b/i.test(s);
+  }
+
+  const cloudInfo = parseCloudinaryAssetUrl(s);
+  if (cloudInfo) {
+    if (cloudInfo.resourceType === 'raw') return true;
+    const hasGifTransform = CLOUDINARY_GIF_FORMAT_RE.test(cloudInfo.transformString);
+    const hasMp4Transform = CLOUDINARY_MP4_FORMAT_RE.test(cloudInfo.transformString);
+    if (cloudInfo.ext && cloudInfo.ext !== 'gif' && cloudInfo.ext !== 'mp4' && !hasGifTransform && !hasMp4Transform) {
+      return true;
+    }
+    if (
+      /(?:^|[\/,])f_(?:webm|mov|jpg|jpeg|png|webp|avif|svg)(?:$|[\/,])/i.test(cloudInfo.transformString) &&
+      !hasGifTransform &&
+      !hasMp4Transform
+    ) {
+      return true;
+    }
+  }
+
+  try {
+    const u = new URL(s, 'http://localhost');
+    const cleanPath = (u.pathname || '').toLowerCase();
+    if (UNSUPPORTED_PRODUCT_MEDIA_EXT_RE.test(cleanPath)) {
+      if (!cloudInfo || (!CLOUDINARY_GIF_FORMAT_RE.test(cloudInfo.transformString) && !CLOUDINARY_MP4_FORMAT_RE.test(cloudInfo.transformString))) {
+        return true;
+      }
+    }
+    const qFmt = (u.searchParams.get('format') || u.searchParams.get('f') || '').toLowerCase();
+    if (qFmt && qFmt !== 'gif' && qFmt !== 'mp4') {
+      return true;
+    }
+  } catch {
+    if (UNSUPPORTED_PRODUCT_MEDIA_EXT_RE.test(s.split(/[?#]/)[0])) return true;
+  }
+
+  return false;
+};
+
 export const hasGifUrlIndicator = (rawUrl = '') => {
   const s = String(rawUrl || '').trim();
   if (!s) return false;
@@ -142,8 +268,8 @@ const isPrivateIpv4 = (ip) => {
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true; // Carrier-grade NAT
-  if (a >= 224) return true; // Multicast & reserved
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
   return false;
 };
 
@@ -168,11 +294,11 @@ export const assertSafePublicHttpUrl = async (rawUrl) => {
   try {
     parsed = new URL(String(rawUrl || '').trim());
   } catch {
-    return { safe: false, message: 'Invalid URL format. Please enter a complete https:// GIF URL.' };
+    return { safe: false, message: 'Invalid URL format. Please enter a complete https:// media URL.' };
   }
 
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return { safe: false, message: 'Only HTTP/HTTPS GIF URLs are supported.' };
+    return { safe: false, message: 'Only HTTP/HTTPS media URLs are supported.' };
   }
 
   if (parsed.username || parsed.password) {
@@ -200,47 +326,63 @@ export const assertSafePublicHttpUrl = async (rawUrl) => {
   try {
     const records = await dns.lookup(host, { all: true });
     if (!records || records.length === 0) {
-      return { safe: false, message: 'Could not resolve remote GIF host.' };
+      return { safe: false, message: 'Could not resolve remote media host.' };
     }
     if (records.some((r) => isPrivateIp(r.address))) {
-      return { safe: false, message: 'Remote GIF host resolves to a restricted private network.' };
+      return { safe: false, message: 'Remote media host resolves to a restricted private network.' };
     }
   } catch {
-    return { safe: false, message: 'Could not resolve remote GIF host. Please verify the URL.' };
+    return { safe: false, message: 'Could not resolve remote media host. Please verify the URL.' };
   }
 
   return { safe: true, url: parsed.toString() };
 };
 
-const lookupMediaGifRecord = async (cleanUrl) => {
+const lookupMediaRecord = async (cleanUrl, { allowMp4 = false } = {}) => {
   if (!cleanUrl || typeof Media?.findOne !== 'function') return null;
   try {
     const media = await Media.findOne({
       $or: [{ url: cleanUrl }, { fullUrl: cleanUrl }],
     });
     if (!media) return null;
-    const isGifMime = String(media.mimetype || '').toLowerCase() === 'image/gif';
-    const isGifExt = /\.gif$/i.test(String(media.filename || ''));
-    return isGifMime || isGifExt ? media : null;
+    const mime = String(media.mimetype || '').toLowerCase();
+    const fname = String(media.filename || '');
+    const fmt = String(media.format || '').toLowerCase();
+
+    if (mime === 'image/gif' || fmt === 'gif' || /\.gif$/i.test(fname)) {
+      return { media, mediaType: 'gif' };
+    }
+    if (allowMp4 && (mime === 'video/mp4' || fmt === 'mp4' || /\.mp4$/i.test(fname))) {
+      return { media, mediaType: 'mp4' };
+    }
+    return null;
   } catch {
     return null;
   }
 };
 
-const checkCloudinaryResourceIsGif = async (cloudInfo) => {
+const checkCloudinaryResourceMedia = async (cloudInfo, { allowMp4 = false } = {}) => {
   if (!cloudInfo || !isCloudinaryConfigured()) return null;
   const configuredCloud = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
   if (!configuredCloud || cloudInfo.cloudName !== configuredCloud) return null;
 
+  const resourceType = cloudInfo.resourceType === 'video' ? 'video' : 'image';
+  if (resourceType === 'video' && !allowMp4) {
+    return { verified: false, format: 'video', mediaType: '' };
+  }
+
   try {
     const resource = await cloudinary.api.resource(cloudInfo.publicId, {
-      resource_type: 'image',
+      resource_type: resourceType,
     });
-    return {
-      verified: String(resource?.format || '').toLowerCase() === 'gif',
-      format: resource?.format || '',
-      secureUrl: resource?.secure_url || '',
-    };
+    const fmt = String(resource?.format || '').toLowerCase();
+    if (fmt === 'gif') {
+      return { verified: true, format: 'gif', mediaType: 'gif' };
+    }
+    if (allowMp4 && fmt === 'mp4') {
+      return { verified: true, format: 'mp4', mediaType: 'mp4' };
+    }
+    return { verified: false, format: fmt || resourceType, mediaType: '' };
   } catch {
     return null;
   }
@@ -264,34 +406,51 @@ const readHeaderBytes = async (streamReader, maxBytes = 64) => {
   return Buffer.concat(chunks).subarray(0, maxBytes);
 };
 
-export const verifyRemoteGifResource = async (rawUrl) => {
+export const verifyRemoteMediaResource = async (rawUrl, { allowMp4 = true } = {}) => {
   const s = String(rawUrl || '').trim();
-  if (!s) return { valid: true, url: '' };
+  if (!s) return { valid: true, url: '', mediaType: '' };
 
   if (s.startsWith('data:')) {
-    return isValidGifDataUri(s)
-      ? { valid: true, url: s, format: 'gif', source: 'data-uri' }
-      : { valid: false, message: 'Invalid GIF data URI. Only valid image/gif data URIs are allowed.' };
-  }
-
-  if (isExplicitNonGifUrl(s)) {
+    if (isValidGifDataUri(s)) {
+      return { valid: true, url: s, format: 'gif', mediaType: 'gif', source: 'data-uri' };
+    }
+    if (allowMp4 && isValidMp4DataUri(s)) {
+      return { valid: true, url: s, format: 'mp4', mediaType: 'mp4', source: 'data-uri' };
+    }
     return {
       valid: false,
-      message:
-        'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.',
+      message: allowMp4
+        ? 'Invalid media data URI. Only valid GIF or MP4 data URIs are supported.'
+        : 'Invalid GIF data URI. Only valid image/gif data URIs are allowed.',
     };
   }
 
-  // Relative app path (/uploads/... or /images/...)
+  if (allowMp4 ? isUnsupportedProductMediaUrl(s) : isExplicitNonGifUrl(s)) {
+    return {
+      valid: false,
+      message: allowMp4
+        ? 'Only GIF (.gif) or MP4 (.mp4) media are accepted in Product Media. JPG, PNG, WEBP, WebM, and other formats are not supported.'
+        : 'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.',
+    };
+  }
+
   if (s.startsWith('/')) {
-    const mediaDoc = await lookupMediaGifRecord(s);
-    if (mediaDoc) {
-      return { valid: true, url: s, format: 'gif', source: 'media-db' };
+    const dbRec = await lookupMediaRecord(s, { allowMp4 });
+    if (dbRec) {
+      return { valid: true, url: s, format: dbRec.mediaType, mediaType: dbRec.mediaType, source: 'media-db' };
     }
     if (/\.gif(\?|#|$)/i.test(s)) {
-      return { valid: true, url: s, format: 'gif', source: 'local-path' };
+      return { valid: true, url: s, format: 'gif', mediaType: 'gif', source: 'local-path' };
     }
-    return { valid: false, message: 'Invalid local GIF path. Only .gif files are accepted.' };
+    if (allowMp4 && /\.mp4(\?|#|$)/i.test(s)) {
+      return { valid: true, url: s, format: 'mp4', mediaType: 'mp4', source: 'local-path' };
+    }
+    return {
+      valid: false,
+      message: allowMp4
+        ? 'Invalid local media path. Only .gif or .mp4 files are accepted.'
+        : 'Invalid local GIF path. Only .gif files are accepted.',
+    };
   }
 
   const safetyCheck = await assertSafePublicHttpUrl(s);
@@ -299,28 +458,36 @@ export const verifyRemoteGifResource = async (rawUrl) => {
     return { valid: false, message: safetyCheck.message };
   }
 
-  // 1. Check trusted Media collection metadata first
-  const mediaDoc = await lookupMediaGifRecord(safetyCheck.url);
-  if (mediaDoc) {
-    return { valid: true, url: safetyCheck.url, format: 'gif', source: 'media-db' };
+  // 1. Check Media collection metadata first
+  const dbRec = await lookupMediaRecord(safetyCheck.url, { allowMp4 });
+  if (dbRec) {
+    return { valid: true, url: safetyCheck.url, format: dbRec.mediaType, mediaType: dbRec.mediaType, source: 'media-db' };
   }
 
-  // 2. Check Cloudinary Admin API metadata if it belongs to our configured Cloudinary cloud
+  // 2. Check Cloudinary API metadata if configured for our own cloud
   const cloudInfo = parseCloudinaryAssetUrl(safetyCheck.url);
   if (cloudInfo) {
-    const cloudMeta = await checkCloudinaryResourceIsGif(cloudInfo);
+    const cloudMeta = await checkCloudinaryResourceMedia(cloudInfo, { allowMp4 });
     if (cloudMeta) {
       if (!cloudMeta.verified) {
         return {
           valid: false,
-          message: `The Cloudinary resource is "${cloudMeta.format || 'unknown'}" format, not an animated or static GIF.`,
+          message: allowMp4
+            ? `The Cloudinary resource is "${cloudMeta.format || 'unknown'}" format, not a GIF or MP4.`
+            : `The Cloudinary resource is "${cloudMeta.format || 'unknown'}" format, not an animated or static GIF.`,
         };
       }
-      return { valid: true, url: safetyCheck.url, format: 'gif', source: 'cloudinary-api' };
+      return {
+        valid: true,
+        url: safetyCheck.url,
+        format: cloudMeta.format,
+        mediaType: cloudMeta.mediaType,
+        source: 'cloudinary-api',
+      };
     }
   }
 
-  // 3. Inspect remote HTTP resource headers & GIF magic bytes (with manual SSRF redirect validation)
+  // 3. Inspect remote HTTP headers & binary file signature safely
   let currentUrl = safetyCheck.url;
   const maxRedirects = 3;
 
@@ -339,13 +506,15 @@ export const verifyRemoteGifResource = async (rawUrl) => {
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         if (!location || hop === maxRedirects) {
-          return { valid: false, message: 'Could not follow redirect to verify remote GIF resource.' };
+          return { valid: false, message: 'Could not follow redirect to verify remote media resource.' };
         }
         const nextUrl = new URL(location, currentUrl).toString();
-        if (isExplicitNonGifUrl(nextUrl)) {
+        if (allowMp4 ? isUnsupportedProductMediaUrl(nextUrl) : isExplicitNonGifUrl(nextUrl)) {
           return {
             valid: false,
-            message: 'GIF URL redirected to a non-GIF file (video or static image). Only GIF resources are allowed.',
+            message: allowMp4
+              ? 'Media URL redirected to an unsupported format. Only GIF or MP4 resources are allowed.'
+              : 'GIF URL redirected to a non-GIF file (video or static image). Only GIF resources are allowed.',
           };
         }
         const hopSafety = await assertSafePublicHttpUrl(nextUrl);
@@ -359,123 +528,134 @@ export const verifyRemoteGifResource = async (rawUrl) => {
       if (!response.ok) {
         return {
           valid: false,
-          message: `GIF URL returned HTTP ${response.status} and could not be loaded.`,
+          message: `Media URL returned HTTP ${response.status} and could not be loaded.`,
         };
       }
 
       const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-      if (contentType && !contentType.includes('image/gif')) {
+      const isGifMime = contentType.includes('image/gif');
+      const isMp4Mime = allowMp4 && (contentType.includes('video/mp4') || contentType.includes('application/mp4'));
+
+      if (contentType && !isGifMime && !isMp4Mime) {
         try {
           await response.body?.cancel();
         } catch {}
         return {
           valid: false,
-          message: `URL returned "${contentType.split(';')[0]}" instead of a GIF image (image/gif).`,
+          message: allowMp4
+            ? `URL returned "${contentType.split(';')[0]}" instead of a GIF (image/gif) or MP4 video (video/mp4).`
+            : `URL returned "${contentType.split(';')[0]}" instead of a GIF image (image/gif).`,
         };
       }
 
       if (!response.body) {
-        return { valid: false, message: 'Remote GIF response contained no image data.' };
+        return { valid: false, message: 'Remote media response contained no data.' };
       }
 
       const headerBuf = await readHeaderBytes(response.body.getReader(), 64);
-      if (!isValidGifSignature(headerBuf)) {
-        return {
-          valid: false,
-          message: 'Remote file is not a genuine GIF (invalid GIF87a/GIF89a header).',
-        };
+      if (isValidGifSignature(headerBuf)) {
+        return { valid: true, url: safetyCheck.url, format: 'gif', mediaType: 'gif', source: 'remote-probe' };
+      }
+      if (allowMp4 && isValidMp4Signature(headerBuf)) {
+        return { valid: true, url: safetyCheck.url, format: 'mp4', mediaType: 'mp4', source: 'remote-probe' };
       }
 
       return {
-        valid: true,
-        url: safetyCheck.url,
-        format: 'gif',
-        source: 'remote-probe',
+        valid: false,
+        message: allowMp4
+          ? 'Remote file does not match a genuine GIF or MP4 signature.'
+          : 'Remote file is not a genuine GIF (invalid GIF87a/GIF89a header).',
       };
     } catch (err) {
       if (err?.name === 'AbortError') {
-        return { valid: false, message: 'Timed out while verifying remote GIF URL.' };
+        return { valid: false, message: 'Timed out while verifying remote media URL.' };
       }
-      return { valid: false, message: 'Unable to reach or verify the GIF URL. Please verify the link is public.' };
+      return { valid: false, message: 'Unable to reach or verify the media URL. Please ensure the link is public.' };
     } finally {
       clearTimeout(timeout);
     }
   }
 
-  return { valid: false, message: 'Unable to verify remote GIF URL.' };
+  return { valid: false, message: 'Unable to verify remote media URL.' };
 };
 
-/**
- * Authoritative validation used during Product create & update.
- * Accepts empty string, verified Media DB GIFs, verified Cloudinary GIFs, valid GIF data URIs,
- * valid .gif/format=gif URLs, and verifies ambiguous remote URLs safely.
- */
-export const validateProductGifForSave = async (rawVal) => {
-  if (rawVal === undefined || rawVal === null) return { valid: true, url: '' };
+export const verifyRemoteGifResource = (rawUrl) =>
+  verifyRemoteMediaResource(rawUrl, { allowMp4: false });
+
+export const validateProductMediaForSave = async (rawVal, { allowMp4 = true } = {}) => {
+  if (rawVal === undefined || rawVal === null) return { valid: true, url: '', mediaType: '' };
   const s = String(rawVal).trim();
-  if (!s) return { valid: true, url: '' };
+  if (!s) return { valid: true, url: '', mediaType: '' };
 
   if (s.startsWith('data:')) {
-    return isValidGifDataUri(s)
-      ? { valid: true, url: s }
-      : { valid: false, message: 'Invalid Product GIF data URI. Only valid GIF images are allowed.' };
-  }
-
-  if (isExplicitNonGifUrl(s)) {
+    if (isValidGifDataUri(s)) return { valid: true, url: s, mediaType: 'gif' };
+    if (allowMp4 && isValidMp4DataUri(s)) return { valid: true, url: s, mediaType: 'mp4' };
     return {
       valid: false,
-      message: 'Invalid Product GIF format. Video files and static images (JPG/PNG/WEBP) are not allowed.',
+      message: allowMp4
+        ? 'Invalid Product Media data URI. Only GIF or MP4 data URIs are allowed.'
+        : 'Invalid Product GIF data URI. Only valid GIF images are allowed.',
     };
   }
 
-  // Relative paths must either be in Media DB as GIF or end cleanly in .gif
+  if (allowMp4 ? isUnsupportedProductMediaUrl(s) : isExplicitNonGifUrl(s)) {
+    return {
+      valid: false,
+      message: allowMp4
+        ? 'Unsupported Product Media format. Only GIF (.gif) or MP4 (.mp4) files/URLs are allowed.'
+        : 'Invalid Product GIF format. Video files and static images (JPG/PNG/WEBP) are not allowed.',
+    };
+  }
+
   if (s.startsWith('/')) {
-    const mediaDoc = await lookupMediaGifRecord(s);
-    if (mediaDoc || /\.gif(\?|#|$)/i.test(s)) {
-      return { valid: true, url: s };
-    }
-    return { valid: false, message: 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.' };
+    const dbRec = await lookupMediaRecord(s, { allowMp4 });
+    if (dbRec) return { valid: true, url: s, mediaType: dbRec.mediaType };
+    if (/\.gif(\?|#|$)/i.test(s)) return { valid: true, url: s, mediaType: 'gif' };
+    if (allowMp4 && /\.mp4(\?|#|$)/i.test(s)) return { valid: true, url: s, mediaType: 'mp4' };
+    return {
+      valid: false,
+      message: allowMp4
+        ? 'Invalid Product Media path. Only .gif or .mp4 files are allowed.'
+        : 'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+    };
   }
 
   let parsed;
   try {
     parsed = new URL(s);
   } catch {
-    return { valid: false, message: 'Invalid Product GIF URL. Please enter a valid https:// GIF URL.' };
+    return { valid: false, message: 'Invalid Product Media URL. Please enter a valid https:// GIF or MP4 URL.' };
   }
 
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return { valid: false, message: 'Invalid Product GIF URL protocol. Only HTTP/HTTPS URLs are allowed.' };
+    return { valid: false, message: 'Invalid Product Media URL protocol. Only HTTP/HTTPS URLs are allowed.' };
   }
 
-  // Trust verified upload records in Media DB
-  const mediaDoc = await lookupMediaGifRecord(s);
-  if (mediaDoc) {
-    return { valid: true, url: s };
+  const dbRec = await lookupMediaRecord(s, { allowMp4 });
+  if (dbRec) {
+    return { valid: true, url: s, mediaType: dbRec.mediaType };
   }
 
-  // Check Cloudinary metadata when configured for our own cloud
   const cloudInfo = parseCloudinaryAssetUrl(s);
   if (cloudInfo) {
-    const cloudMeta = await checkCloudinaryResourceIsGif(cloudInfo);
+    const cloudMeta = await checkCloudinaryResourceMedia(cloudInfo, { allowMp4 });
     if (cloudMeta) {
       return cloudMeta.verified
-        ? { valid: true, url: s }
-        : { valid: false, message: `Cloudinary asset is "${cloudMeta.format || 'non-gif'}", not a GIF.` };
+        ? { valid: true, url: s, mediaType: cloudMeta.mediaType }
+        : { valid: false, message: `Cloudinary asset is "${cloudMeta.format || 'unsupported'}", not GIF or MP4.` };
     }
-    if (hasGifUrlIndicator(s)) {
-      return { valid: true, url: s };
-    }
+    if (hasGifUrlIndicator(s)) return { valid: true, url: s, mediaType: 'gif' };
+    if (allowMp4 && isMp4UrlIndicator(s)) return { valid: true, url: s, mediaType: 'mp4' };
   }
 
-  // Clear syntactic GIF URL (.gif or format=gif)
-  if (hasGifUrlIndicator(s)) {
-    return { valid: true, url: s };
-  }
+  if (hasGifUrlIndicator(s)) return { valid: true, url: s, mediaType: 'gif' };
+  if (allowMp4 && isMp4UrlIndicator(s)) return { valid: true, url: s, mediaType: 'mp4' };
 
-  // Ambiguous extensionless remote URL -> verify resource format safely on the backend
-  const remoteCheck = await verifyRemoteGifResource(s);
+  const remoteCheck = await verifyRemoteMediaResource(s, { allowMp4 });
   return remoteCheck.valid
-    ? { valid: true, url: s }
-    : { valid: false, message: remoteCheck.message || 'URL could not be verified as a valid GIF.' };
+    ? { valid: true, url: s, mediaType: remoteCheck.mediaType || 'gif' }
+    : { valid: false, message: remoteCheck.message || 'URL could not be verified as a GIF or MP4.' };
 };
+
+export const validateProductGifForSave = (rawVal) =>
+  validateProductMediaForSave(rawVal, { allowMp4: false });

@@ -374,13 +374,13 @@ export default function ProductModal({
   const handleFormSubmit = (e) => {
     if (gifValidation.isVerifying) {
       e.preventDefault();
-      setGifSubmitError('Please wait while the Product GIF URL is being verified.');
+      setGifSubmitError('Please wait while the Product Media URL is being verified.');
       return;
     }
     if (!gifValidation.isValid) {
       e.preventDefault();
       setGifSubmitError(
-        gifValidation.error || 'Please fix or clear the invalid Product GIF URL before saving.'
+        gifValidation.error || 'Please fix or clear the invalid Product Media URL before saving.'
       );
       return;
     }
@@ -945,18 +945,27 @@ export default function ProductModal({
             </div>
           </div>
 
-          {/* Optional Product GIF */}
+          {/* Optional Product Media (GIF or MP4) */}
           <div className="product-modal__gif-section">
             <AdminImageUploader
-              label="PRODUCT GIF (OPTIONAL)"
+              label="PRODUCT MEDIA (OPTIONAL)"
               value={formData.productGif || ''}
-              onChange={(gifUrl) => {
+              mediaType={formData.productMediaType || ''}
+              onChange={(mediaUrl, detectedType) => {
                 setGifSubmitError('');
-                setFormData((prev) => ({ ...prev, productGif: gifUrl }));
+                setFormData((prev) => ({
+                  ...prev,
+                  productGif: mediaUrl,
+                  productMediaType: mediaUrl ? (detectedType || prev.productMediaType || '') : '',
+                }));
               }}
               onRemove={() => {
                 setGifSubmitError('');
-                setFormData((prev) => ({ ...prev, productGif: '' }));
+                setFormData((prev) => ({
+                  ...prev,
+                  productGif: '',
+                  productMediaType: '',
+                }));
               }}
               onValidationStateChange={(state) => {
                 setGifValidation(state);
@@ -964,10 +973,10 @@ export default function ProductModal({
                   setGifSubmitError('');
                 }
               }}
-              acceptGifOnly={true}
+              acceptProductMedia={true}
               aspectRatio="3/4"
-              placeholder="https://.../product-motion.gif"
-              helpText="Upload an optional animated GIF to showcase this product. Supported format: GIF. Video files (MP4/WebM) and static images are not accepted."
+              placeholder="https://.../product-showcase.gif or .mp4"
+              helpText="Upload an optional animated GIF or MP4 video to showcase this product."
             />
             {gifSubmitError && (
               <div className="admin-uploader__error" role="alert" style={{ marginTop: '6px' }}>

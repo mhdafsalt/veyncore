@@ -77,6 +77,11 @@ const productSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    productMediaType: {
+      type: String,
+      enum: ['', 'gif', 'mp4'],
+      default: '',
+    },
     availableSizes: {
       type: [String],
       default: ['28', '30', '32', '34'],

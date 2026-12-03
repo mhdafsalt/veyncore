@@ -30,6 +30,16 @@ const mediaSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    resourceType: {
+      type: String,
+      enum: ['image', 'video', 'raw', 'auto'],
+      default: 'image',
+    },
+    format: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     storage: {
       type: String,
       enum: ['cloudinary', 'local', 'tmp'],

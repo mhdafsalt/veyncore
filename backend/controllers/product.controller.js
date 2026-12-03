@@ -6,7 +6,7 @@ import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Media from '../models/media.model.js';
 import { deleteFromCloudinary } from '../config/cloudinary.js';
-import { validateProductGifForSave } from '../utils/gifValidation.js';
+import { validateProductMediaForSave } from '../utils/gifValidation.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
@@ -79,7 +79,7 @@ const resolveProductScheduling = (body = {}, existingProduct = null) => {
   };
 };
 
-const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null) => {
+const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null, oldMediaType = '') => {
   const cleanUrl = typeof oldGifUrl === 'string' ? oldGifUrl.trim() : '';
   if (!cleanUrl || cleanUrl.startsWith('data:')) return;
   try {
@@ -98,7 +98,10 @@ const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null) => {
       const media = await Media.findOne({ $or: [{ url: cleanUrl }, { fullUrl: cleanUrl }] });
       if (media) {
         if (media.publicId) {
-          await deleteFromCloudinary(media.publicId).catch(() => {});
+          const inferredResourceType =
+            media.resourceType ||
+            (oldMediaType === 'mp4' || /\.mp4(\?|#|$)/i.test(cleanUrl) ? 'video' : 'image');
+          await deleteFromCloudinary(media.publicId, inferredResourceType).catch(() => {});
         }
         await Media.deleteOne({ _id: media._id }).catch(() => {});
         const safeName = path.basename(media.filename || '');
@@ -658,19 +661,31 @@ export const createProduct = async (req, res) => {
       data.sizeChartImage = String(data.sizeChartImage).trim();
     }
 
-    if (data.productGif !== undefined) {
-      const gifCheck = await validateProductGifForSave(data.productGif);
-      if (!gifCheck.valid) {
+    const incomingMediaUrl =
+      data.productGif !== undefined
+        ? data.productGif
+        : data.productMediaUrl !== undefined
+        ? data.productMediaUrl
+        : undefined;
+    delete data.productMediaUrl;
+
+    if (incomingMediaUrl !== undefined) {
+      const mediaCheck = await validateProductMediaForSave(incomingMediaUrl, { allowMp4: true });
+      if (!mediaCheck.valid) {
         return res.status(400).json({
           success: false,
           message:
-            gifCheck.message ||
-            'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+            mediaCheck.message ||
+            'Invalid Product Media format. Only valid GIF (.gif) or MP4 (.mp4) files/URLs are allowed.',
         });
       }
-      data.productGif = gifCheck.url;
+      data.productGif = mediaCheck.url;
+      data.productMediaType = mediaCheck.url
+        ? mediaCheck.mediaType || (data.productMediaType === 'mp4' ? 'mp4' : 'gif')
+        : '';
     } else {
       data.productGif = '';
+      data.productMediaType = '';
     }
 
     if (Array.isArray(data.details)) {
@@ -774,19 +789,35 @@ export const updateProduct = async (req, res) => {
       });
     }
 
+    const incomingUpdateMedia =
+      updates.productGif !== undefined
+        ? updates.productGif
+        : updates.productMediaUrl !== undefined
+        ? updates.productMediaUrl
+        : undefined;
+    delete updates.productMediaUrl;
+
     let previousGifUrl = '';
-    if (updates.productGif !== undefined) {
-      const gifCheck = await validateProductGifForSave(updates.productGif);
-      if (!gifCheck.valid) {
+    let previousMediaType = '';
+    if (incomingUpdateMedia !== undefined) {
+      const mediaCheck = await validateProductMediaForSave(incomingUpdateMedia, { allowMp4: true });
+      if (!mediaCheck.valid) {
         return res.status(400).json({
           success: false,
           message:
-            gifCheck.message ||
-            'Invalid Product GIF format. Only valid GIF files or GIF URLs (.gif) are allowed.',
+            mediaCheck.message ||
+            'Invalid Product Media format. Only valid GIF (.gif) or MP4 (.mp4) files/URLs are allowed.',
         });
       }
-      updates.productGif = gifCheck.url;
+      updates.productGif = mediaCheck.url;
+      updates.productMediaType = mediaCheck.url
+        ? mediaCheck.mediaType || (updates.productMediaType === 'mp4' ? 'mp4' : 'gif')
+        : '';
       previousGifUrl = existingBeforeUpdate.productGif || '';
+      previousMediaType = existingBeforeUpdate.productMediaType || '';
+    } else if (existingBeforeUpdate.productGif) {
+      // Preserve existing media & type on unrelated partial updates
+      delete updates.productMediaType;
     }
 
     const scheduleCheck = resolveProductScheduling(updates, existingBeforeUpdate);
@@ -834,8 +865,8 @@ export const updateProduct = async (req, res) => {
       });
     }
 
-    if (updates.productGif !== undefined && previousGifUrl && previousGifUrl !== product.productGif) {
-      await cleanupOrphanedGifAsset(previousGifUrl, product._id);
+    if (incomingUpdateMedia !== undefined && previousGifUrl && previousGifUrl !== product.productGif) {
+      await cleanupOrphanedGifAsset(previousGifUrl, product._id, previousMediaType);
     }
 
     return res.status(200).json({
@@ -884,7 +915,7 @@ export const deleteProduct = async (req, res) => {
     }
 
     if (product.productGif) {
-      await cleanupOrphanedGifAsset(product.productGif, product._id);
+      await cleanupOrphanedGifAsset(product.productGif, product._id, product.productMediaType);
     }
 
     return res.status(200).json({

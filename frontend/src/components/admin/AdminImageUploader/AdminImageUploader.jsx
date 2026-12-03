@@ -2,8 +2,20 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
-import { isGifUrl, isExplicitNonGifUrl } from '@/lib/imageUtils';
+import {
+  isGifUrl,
+  isMp4Url,
+  isExplicitNonGifUrl,
+  isUnsupportedProductMediaUrl,
+  getProductMediaType,
+} from '@/lib/imageUtils';
 import './AdminImageUploader.css';
+
+const MP4_BRANDS = new Set([
+  'isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6',
+  'mp41', 'mp42', 'avc1', 'hvc1', 'hev1', 'm4v ',
+  'f4v ', 'msnv', 'ndas', 'ndsc', 'dash',
+]);
 
 const hasGifHeaderBytes = async (file) => {
   try {
@@ -13,6 +25,31 @@ const hasGifHeaderBytes = async (file) => {
     if (bytes.length < 6) return false;
     const sig = String.fromCharCode(...bytes);
     return sig === 'GIF87a' || sig === 'GIF89a';
+  } catch {
+    return true;
+  }
+};
+
+const hasMp4HeaderBytes = async (file) => {
+  try {
+    if (!file || typeof file.slice !== 'function') return true;
+    const buf = await file.slice(0, 64).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.length < 12) return false;
+    const boxSize =
+      ((bytes[0] << 24) >>> 0) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+    const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+    if (boxType !== 'ftyp' || boxSize < 12) return false;
+
+    const inspectLimit = Math.min(bytes.length, Math.max(16, boxSize));
+    const major = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]).toLowerCase();
+    if (MP4_BRANDS.has(major)) return true;
+
+    for (let i = 16; i + 4 <= inspectLimit; i += 4) {
+      const brand = String.fromCharCode(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]).toLowerCase();
+      if (MP4_BRANDS.has(brand)) return true;
+    }
+    return false;
   } catch {
     return true;
   }
@@ -35,8 +72,14 @@ export default function AdminImageUploader({
   helpText = '',
   onRemove = null,
   acceptGifOnly = false,
+  acceptProductMedia = false,
+  mediaType = '',
   onValidationStateChange = null,
 }) {
+  const allowMp4 = Boolean(acceptProductMedia);
+  const isRestrictedMedia = Boolean(acceptGifOnly || acceptProductMedia);
+  const resolvedPreviewType = isRestrictedMedia ? getProductMediaType(value, mediaType) : '';
+
   // Modes: 'file' | 'url'
   const [mode, setMode] = useState('file');
   const [urlDraft, setUrlDraft] = useState(value || '');
@@ -97,26 +140,72 @@ export default function AdminImageUploader({
   const uploadFile = async (file) => {
     if (!file) return;
 
-    if (acceptGifOnly) {
+    let detectedUploadMediaType = '';
+    if (isRestrictedMedia) {
       const lowerName = String(file.name || '').toLowerCase();
       const mime = String(file.type || '').toLowerCase();
-      if (!lowerName.endsWith('.gif') || (mime && mime !== 'image/gif')) {
-        setUploadError('Invalid file format. Only animated or static GIF (.gif) files are accepted in this field.');
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
 
-      const validMagic = await hasGifHeaderBytes(file);
-      if (!validMagic) {
-        setUploadError('Selected file is not a valid GIF image (invalid GIF signature). Static images are not accepted.');
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
+      if (allowMp4) {
+        const isGifCandidate = lowerName.endsWith('.gif') && (!mime || mime === 'image/gif');
+        const isMp4Candidate =
+          lowerName.endsWith('.mp4') &&
+          (!mime || mime === 'video/mp4' || mime === 'application/mp4');
 
-      if (file.size > 15 * 1024 * 1024) {
-        setUploadError('GIF size exceeds the 15MB limit. Please choose a smaller GIF.');
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
+        if (!isGifCandidate && !isMp4Candidate) {
+          setUploadError(
+            'Invalid file format. Only animated GIF (.gif) or MP4 video (.mp4) files are accepted in Product Media.'
+          );
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          return;
+        }
+
+        if (isGifCandidate) {
+          const validMagic = await hasGifHeaderBytes(file);
+          if (!validMagic) {
+            setUploadError('Selected file is not a valid GIF image (invalid GIF signature).');
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            return;
+          }
+          if (file.size > 15 * 1024 * 1024) {
+            setUploadError('GIF size exceeds the 15MB limit. Please choose a smaller GIF.');
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            return;
+          }
+          detectedUploadMediaType = 'gif';
+        } else {
+          const validMp4 = await hasMp4HeaderBytes(file);
+          if (!validMp4) {
+            setUploadError('Selected file is not a valid MP4 video (corrupted or unsupported container).');
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            return;
+          }
+          if (file.size > 50 * 1024 * 1024) {
+            setUploadError('MP4 video size exceeds the 50MB limit. Please choose a smaller video.');
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            return;
+          }
+          detectedUploadMediaType = 'mp4';
+        }
+      } else {
+        if (!lowerName.endsWith('.gif') || (mime && mime !== 'image/gif')) {
+          setUploadError('Invalid file format. Only animated or static GIF (.gif) files are accepted in this field.');
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          return;
+        }
+
+        const validMagic = await hasGifHeaderBytes(file);
+        if (!validMagic) {
+          setUploadError('Selected file is not a valid GIF image (invalid GIF signature). Static images are not accepted.');
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          return;
+        }
+
+        if (file.size > 15 * 1024 * 1024) {
+          setUploadError('GIF size exceeds the 15MB limit. Please choose a smaller GIF.');
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          return;
+        }
+        detectedUploadMediaType = 'gif';
       }
     } else {
       // Check file type
@@ -141,7 +230,9 @@ export default function AdminImageUploader({
       formData.append('image', file);
 
       const token = getAuthToken();
-      const uploadEndpoint = acceptGifOnly
+      const uploadEndpoint = allowMp4
+        ? `${API_BASE_URL}/api/upload?productMediaOnly=true`
+        : acceptGifOnly
         ? `${API_BASE_URL}/api/upload?gifOnly=true`
         : `${API_BASE_URL}/api/upload`;
 
@@ -156,20 +247,21 @@ export default function AdminImageUploader({
       const json = await res.json();
 
       if (res.ok && json.success && json.data?.url) {
-        if (acceptGifOnly) {
+        const finalType = json.data.mediaType || detectedUploadMediaType || getProductMediaType(json.data.url);
+        if (isRestrictedMedia) {
           verifiedUrlsRef.current.add(json.data.url);
           notifyValidation({ isValid: true, isVerifying: false, error: null });
         }
         setUploadError(null);
-        onChange(json.data.url);
+        onChange(json.data.url, finalType);
         setUploadSuccess(true);
         setTimeout(() => setUploadSuccess(false), 3000);
       } else {
         throw new Error(json.message || 'Server rejected file upload.');
       }
     } catch (err) {
-      if (acceptGifOnly) {
-        setUploadError(err.message || 'GIF upload failed. Please check the file and try again.');
+      if (isRestrictedMedia) {
+        setUploadError(err.message || 'Media upload failed. Please check the file and try again.');
         if (fileInputRef.current) fileInputRef.current.value = '';
       } else {
         console.warn('[AdminImageUploader] Upload failed, converting to data URI fallback:', err);
@@ -279,13 +371,18 @@ export default function AdminImageUploader({
       setIsVerifying(false);
       setUploadError(null);
       notifyValidation({ isValid: true, isVerifying: false, error: null });
-      onChange('');
+      onChange('', '');
       return;
     }
 
-    if (isExplicitNonGifUrl(trimmed)) {
-      const msg =
-        'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
+    const isExplicitInvalid = allowMp4
+      ? isUnsupportedProductMediaUrl(trimmed)
+      : isExplicitNonGifUrl(trimmed);
+
+    if (isExplicitInvalid) {
+      const msg = allowMp4
+        ? 'Only GIF (.gif) or MP4 (.mp4) media are accepted in Product Media. JPG, PNG, WEBP, WebM, and other formats are not supported.'
+        : 'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -297,10 +394,19 @@ export default function AdminImageUploader({
         setIsVerifying(false);
         setUploadError(null);
         notifyValidation({ isValid: true, isVerifying: false, error: null });
-        onChange(trimmed);
+        onChange(trimmed, 'gif');
         return;
       }
-      const msg = 'Invalid GIF data URI. Only image/gif base64 data URIs are supported.';
+      if (allowMp4 && /^data:video\/mp4(?:;charset=[^;,]+)?;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+        setIsVerifying(false);
+        setUploadError(null);
+        notifyValidation({ isValid: true, isVerifying: false, error: null });
+        onChange(trimmed, 'mp4');
+        return;
+      }
+      const msg = allowMp4
+        ? 'Invalid media data URI. Only GIF or MP4 base64 data URIs are supported.'
+        : 'Invalid GIF data URI. Only image/gif base64 data URIs are supported.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -311,20 +417,22 @@ export default function AdminImageUploader({
       setIsVerifying(false);
       setUploadError(null);
       notifyValidation({ isValid: true, isVerifying: false, error: null });
-      onChange(trimmed);
+      onChange(trimmed, getProductMediaType(trimmed));
       return;
     }
 
     if (trimmed.startsWith('/')) {
-      if (isGifUrl(trimmed)) {
+      if (isGifUrl(trimmed) || (allowMp4 && isMp4Url(trimmed))) {
         verifiedUrlsRef.current.add(trimmed);
         setIsVerifying(false);
         setUploadError(null);
         notifyValidation({ isValid: true, isVerifying: false, error: null });
-        onChange(trimmed);
+        onChange(trimmed, isMp4Url(trimmed) ? 'mp4' : 'gif');
         return;
       }
-      const msg = 'Invalid local GIF path. Only .gif files are accepted in the Product GIF field.';
+      const msg = allowMp4
+        ? 'Invalid local media path. Only .gif or .mp4 files are accepted.'
+        : 'Invalid local GIF path. Only .gif files are accepted in the Product GIF field.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -335,7 +443,7 @@ export default function AdminImageUploader({
     try {
       parsedUrl = new URL(trimmed);
     } catch {
-      const msg = 'Please enter a valid https:// GIF URL.';
+      const msg = allowMp4 ? 'Please enter a valid https:// GIF or MP4 URL.' : 'Please enter a valid https:// GIF URL.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -343,7 +451,7 @@ export default function AdminImageUploader({
     }
 
     if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-      const msg = 'Only HTTP/HTTPS GIF URLs are supported.';
+      const msg = allowMp4 ? 'Only HTTP/HTTPS GIF or MP4 URLs are supported.' : 'Only HTTP/HTTPS GIF URLs are supported.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -358,7 +466,10 @@ export default function AdminImageUploader({
 
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/api/upload/verify-gif-url`, {
+      const verifyEndpoint = allowMp4
+        ? `${API_BASE_URL}/api/upload/verify-media-url`
+        : `${API_BASE_URL}/api/upload/verify-gif-url`;
+      const res = await fetch(verifyEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -370,17 +481,18 @@ export default function AdminImageUploader({
 
       if (abortController.signal.aborted) return;
 
-      // Graceful fallback only if backend endpoint is unavailable (404/405 in stripped test mocks)
       if (res.status === 404 || res.status === 405) {
-        if (isGifUrl(trimmed)) {
+        if (isGifUrl(trimmed) || (allowMp4 && isMp4Url(trimmed))) {
           verifiedUrlsRef.current.add(trimmed);
           setIsVerifying(false);
           setUploadError(null);
           notifyValidation({ isValid: true, isVerifying: false, error: null });
-          onChange(trimmed);
+          onChange(trimmed, isMp4Url(trimmed) ? 'mp4' : 'gif');
           return;
         }
-        const msg = 'Invalid GIF URL. Only verified GIF image URLs are accepted in the Product GIF field.';
+        const msg = allowMp4
+          ? 'Invalid media URL. Only verified GIF or MP4 URLs are accepted.'
+          : 'Invalid GIF URL. Only verified GIF image URLs are accepted in the Product GIF field.';
         setIsVerifying(false);
         setUploadError(msg);
         notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -390,23 +502,24 @@ export default function AdminImageUploader({
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.valid) {
         const verifiedUrl = json.url || trimmed;
+        const verifiedType = json.mediaType || json.format || getProductMediaType(verifiedUrl);
         verifiedUrlsRef.current.add(trimmed);
         verifiedUrlsRef.current.add(verifiedUrl);
         setIsVerifying(false);
         setUploadError(null);
         notifyValidation({ isValid: true, isVerifying: false, error: null });
-        onChange(verifiedUrl);
+        onChange(verifiedUrl, verifiedType);
         setUploadSuccess(true);
         setTimeout(() => setUploadSuccess(false), 3000);
       } else {
-        const msg = json.message || 'Invalid GIF URL. Resource could not be verified as a GIF.';
+        const msg = json.message || 'URL could not be verified as a supported GIF or MP4.';
         setIsVerifying(false);
         setUploadError(msg);
         notifyValidation({ isValid: false, isVerifying: false, error: msg });
       }
     } catch (err) {
       if (err?.name === 'AbortError') return;
-      const msg = 'Could not verify GIF URL right now. Check the link and try again.';
+      const msg = 'Could not verify media URL right now. Check the link and try again.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -425,7 +538,7 @@ export default function AdminImageUploader({
   const handleUrlInputChange = (e) => {
     const nextVal = e.target.value;
     setUrlDraft(nextVal);
-    if (!acceptGifOnly) {
+    if (!isRestrictedMedia) {
       onChange(nextVal);
       return;
     }
@@ -441,13 +554,18 @@ export default function AdminImageUploader({
       setIsVerifying(false);
       setUploadError(null);
       notifyValidation({ isValid: true, isVerifying: false, error: null });
-      onChange('');
+      onChange('', '');
       return;
     }
 
-    if (isExplicitNonGifUrl(trimmed)) {
-      const msg =
-        'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
+    const isExplicitInvalid = allowMp4
+      ? isUnsupportedProductMediaUrl(trimmed)
+      : isExplicitNonGifUrl(trimmed);
+
+    if (isExplicitInvalid) {
+      const msg = allowMp4
+        ? 'Only GIF (.gif) or MP4 (.mp4) media are accepted in Product Media. JPG, PNG, WEBP, WebM, and other formats are not supported.'
+        : 'Only GIF images (.gif) are accepted in the Product GIF field. Video formats (MP4/WebM) and static images (JPG/PNG/WEBP) are not supported.';
       setIsVerifying(false);
       setUploadError(msg);
       notifyValidation({ isValid: false, isVerifying: false, error: msg });
@@ -462,7 +580,7 @@ export default function AdminImageUploader({
   };
 
   const handleUrlBlur = () => {
-    if (!acceptGifOnly) return;
+    if (!isRestrictedMedia) return;
     if (verifyTimerRef.current) {
       clearTimeout(verifyTimerRef.current);
       verifyTimerRef.current = null;
@@ -479,7 +597,13 @@ export default function AdminImageUploader({
       <input
         ref={fileInputRef}
         type="file"
-        accept={acceptGifOnly ? 'image/gif,.gif' : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif'}
+        accept={
+          allowMp4
+            ? 'image/gif,.gif,video/mp4,.mp4'
+            : acceptGifOnly
+            ? 'image/gif,.gif'
+            : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif'
+        }
         className="admin-uploader__file-input"
         onChange={handleFileChange}
       />
@@ -500,7 +624,7 @@ export default function AdminImageUploader({
             aria-selected={mode === 'file'}
           >
             <span className="admin-uploader__tab-icon">📁</span>
-            <span>{acceptGifOnly ? 'Upload GIF File' : 'Upload File'}</span>
+            <span>{allowMp4 ? 'Upload GIF / MP4' : acceptGifOnly ? 'Upload GIF File' : 'Upload File'}</span>
           </button>
           <button
             type="button"
@@ -509,7 +633,7 @@ export default function AdminImageUploader({
             aria-selected={mode === 'url'}
           >
             <span className="admin-uploader__tab-icon">🔗</span>
-            <span>{acceptGifOnly ? 'GIF URL' : 'Image URL'}</span>
+            <span>{allowMp4 ? 'Media URL' : acceptGifOnly ? 'GIF URL' : 'Image URL'}</span>
           </button>
         </div>
       </div>
@@ -530,7 +654,11 @@ export default function AdminImageUploader({
               <div className="admin-uploader__loading">
                 <div className="admin-uploader__spinner" />
                 <span className="admin-uploader__loading-text">
-                  {acceptGifOnly ? 'Uploading GIF file to server...' : 'Uploading image file to server...'}
+                  {allowMp4
+                    ? 'Uploading media file to server...'
+                    : acceptGifOnly
+                    ? 'Uploading GIF file to server...'
+                    : 'Uploading image file to server...'}
                 </span>
               </div>
             ) : (
@@ -549,7 +677,11 @@ export default function AdminImageUploader({
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
                 <div className="admin-uploader__drop-title">
-                  {acceptGifOnly ? (
+                  {allowMp4 ? (
+                    <>
+                      Upload GIF or MP4 Video or <span className="admin-uploader__drop-browse">Browse Device</span>
+                    </>
+                  ) : acceptGifOnly ? (
                     <>
                       Upload GIF File or <span className="admin-uploader__drop-browse">Browse Device</span>
                     </>
@@ -560,7 +692,9 @@ export default function AdminImageUploader({
                   )}
                 </div>
                 <div className="admin-uploader__drop-hint">
-                  {acceptGifOnly
+                  {allowMp4
+                    ? 'Drag & drop animated GIF (.gif, Max 15MB) or MP4 video (.mp4, Max 50MB)'
+                    : acceptGifOnly
                     ? 'Drag & drop animated GIF (.gif, Max 15MB)'
                     : 'Drag & drop JPG, PNG, WEBP, GIF, SVG, AVIF (Max 15MB)'}
                 </div>
@@ -573,7 +707,11 @@ export default function AdminImageUploader({
             className="admin-uploader__switch-hint-btn"
             onClick={() => setMode('url')}
           >
-            {acceptGifOnly ? 'Or paste GIF URL directly →' : 'Or paste image URL directly →'}
+            {allowMp4
+              ? 'Or paste GIF or MP4 URL directly →'
+              : acceptGifOnly
+              ? 'Or paste GIF URL directly →'
+              : 'Or paste image URL directly →'}
           </button>
         </div>
       )}
@@ -585,13 +723,13 @@ export default function AdminImageUploader({
             <input
               type="text"
               className="admin-uploader__url-input"
-              value={acceptGifOnly ? urlDraft : (value || '')}
+              value={isRestrictedMedia ? urlDraft : (value || '')}
               onChange={handleUrlInputChange}
               onBlur={handleUrlBlur}
               placeholder={placeholder}
               required={required && !value}
             />
-            {(acceptGifOnly ? urlDraft : value) && (
+            {(isRestrictedMedia ? urlDraft : value) && (
               <button
                 type="button"
                 className="admin-uploader__url-clear"
@@ -608,7 +746,9 @@ export default function AdminImageUploader({
             className="admin-uploader__switch-hint-btn"
             onClick={() => setMode('file')}
           >
-            {acceptGifOnly
+            {allowMp4
+              ? 'Or upload a GIF or MP4 file from your device instead →'
+              : acceptGifOnly
               ? 'Or upload a GIF file from your device instead →'
               : 'Or upload a file from your device instead →'}
           </button>
@@ -618,7 +758,7 @@ export default function AdminImageUploader({
       {/* Upload Feedback Alerts */}
       {isVerifying && (
         <div className="admin-uploader__help" style={{ color: '#0369a1', fontWeight: 600 }}>
-          Verifying GIF URL format...
+          {allowMp4 ? 'Verifying media URL format...' : 'Verifying GIF URL format...'}
         </div>
       )}
 
@@ -626,7 +766,9 @@ export default function AdminImageUploader({
         <div className="admin-uploader__success">
           <span>✓</span>
           <span>
-            {acceptGifOnly
+            {allowMp4
+              ? 'Product media verified and linked successfully.'
+              : acceptGifOnly
               ? 'Animated GIF verified and linked successfully.'
               : 'Image file uploaded and linked successfully.'}
           </span>
@@ -637,7 +779,7 @@ export default function AdminImageUploader({
         <div className="admin-uploader__error" role="alert">
           <span>⚠️</span>
           <span>{uploadError}</span>
-          {acceptGifOnly && value && urlDraft && urlDraft.trim() !== value && (
+          {isRestrictedMedia && value && urlDraft && urlDraft.trim() !== value && (
             <button
               type="button"
               onClick={handleRestoreSavedGif}
@@ -653,35 +795,52 @@ export default function AdminImageUploader({
                 cursor: 'pointer',
               }}
             >
-              Restore Saved GIF
+              Restore Saved Media
             </button>
           )}
         </div>
       )}
 
-      {/* Live Image / Animated GIF Preview Container */}
+      {/* Live Image / Animated GIF / MP4 Video Preview Container */}
       {value && (
         <div className="admin-uploader__preview-wrapper">
           <div
             className="admin-uploader__preview-img-container"
             style={{ aspectRatio: aspectRatio || '16/9' }}
           >
-            {acceptGifOnly && (
-              <span className="admin-uploader__gif-badge">ANIMATED GIF</span>
+            {isRestrictedMedia && (
+              <span className="admin-uploader__gif-badge">
+                {resolvedPreviewType === 'mp4' ? 'MP4 VIDEO' : 'ANIMATED GIF'}
+              </span>
             )}
-            <img
-              src={value}
-              alt={acceptGifOnly ? 'Product GIF Preview' : 'Preview'}
-              className="admin-uploader__preview-img"
-              onError={(e) => {
-                if (acceptGifOnly) {
-                  setUploadError('Unable to load GIF preview. Please check the file or GIF URL.');
-                } else {
-                  e.target.onerror = null;
-                  e.target.src = '/images/products/artic-blue-wide.jpg';
-                }
-              }}
-            />
+            {resolvedPreviewType === 'mp4' ? (
+              <video
+                src={value}
+                controls
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                className="admin-uploader__preview-img"
+                onError={() => {
+                  setUploadError('Unable to load MP4 video preview. Please check the file or video URL.');
+                }}
+              />
+            ) : (
+              <img
+                src={value}
+                alt={isRestrictedMedia ? 'Product Media Preview' : 'Preview'}
+                className="admin-uploader__preview-img"
+                onError={(e) => {
+                  if (isRestrictedMedia) {
+                    setUploadError('Unable to load GIF preview. Please check the file or URL.');
+                  } else {
+                    e.target.onerror = null;
+                    e.target.src = '/images/products/artic-blue-wide.jpg';
+                  }
+                }}
+              />
+            )}
           </div>
 
           <div className="admin-uploader__preview-toolbar">
@@ -690,14 +849,14 @@ export default function AdminImageUploader({
             </span>
 
             <div className="admin-uploader__preview-actions">
-              {acceptGifOnly && (
+              {isRestrictedMedia && (
                 <button
                   type="button"
                   className="admin-uploader__preview-btn"
                   onClick={handleReplaceGifClick}
-                  title="Replace existing GIF"
+                  title={allowMp4 ? 'Replace existing media' : 'Replace existing GIF'}
                 >
-                  Replace GIF
+                  {allowMp4 ? 'Replace Media' : 'Replace GIF'}
                 </button>
               )}
 
@@ -724,9 +883,9 @@ export default function AdminImageUploader({
                 type="button"
                 className="admin-uploader__preview-btn admin-uploader__preview-btn--danger"
                 onClick={handleRemovePreview}
-                title={acceptGifOnly ? 'Remove GIF' : 'Remove image'}
+                title={allowMp4 ? 'Remove Media' : acceptGifOnly ? 'Remove GIF' : 'Remove image'}
               >
-                {acceptGifOnly ? '✕ Remove GIF' : '✕ Remove'}
+                {allowMp4 ? '✕ Remove Media' : acceptGifOnly ? '✕ Remove GIF' : '✕ Remove'}
               </button>
             </div>
           </div>

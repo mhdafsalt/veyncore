@@ -27,6 +27,7 @@ import { invalidateCachedProduct } from '@/lib/productCache';
 import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
+import { getProductMediaType } from '@/lib/imageUtils';
 import {
   istDateTimeToUtcIso,
   utcToIstDateTimeInputs,
@@ -90,6 +91,7 @@ export default function AdminDashboard() {
     badge: 'NEW',
     images: [''],
     productGif: '',
+    productMediaType: '',
     availableSizes: '28, 30, 32, 34, 36',
     description: '',
     swipeCategory: '',
@@ -405,6 +407,7 @@ export default function AdminDashboard() {
       badge: 'NEW',
       images: [''],
       productGif: '',
+      productMediaType: '',
       availableSizes: '28, 30, 32, 34, 36',
       description: '',
       swipeCategory: '',
@@ -474,6 +477,9 @@ export default function AdminDashboard() {
       badge: product.badge ?? '',
       images: initialImages,
       productGif: product.productGif ?? '',
+      productMediaType: product.productGif
+        ? product.productMediaType || getProductMediaType(product.productGif)
+        : '',
       availableSizes: initialSizes,
       description: product.description ?? '',
       swipeCategory: product.swipeCategory ?? '',
@@ -557,6 +563,10 @@ export default function AdminDashboard() {
           cleanedImages.length > 0 ? cleanedImages : ['/images/products/artic-blue-wide.jpg'],
         thumbnail: cleanedImages[0] || '/images/products/artic-blue-wide.jpg',
         productGif: String(productFormData.productGif ?? '').trim(),
+        productMediaType: String(productFormData.productGif ?? '').trim()
+          ? productFormData.productMediaType ||
+            getProductMediaType(String(productFormData.productGif ?? '').trim())
+          : '',
         availableSizes: parsedSizes.length > 0 ? parsedSizes : ['28', '30', '32', '34', '36'],
         description: productFormData.description ?? '',
         swipeCategory:

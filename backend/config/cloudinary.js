@@ -61,9 +61,11 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
  * @param {string} publicId Cloudinary public_id
  * @returns {Promise<Object>} Deletion result
  */
-export const deleteFromCloudinary = async (publicId) => {
+export const deleteFromCloudinary = async (publicId, resourceType = 'image') => {
   if (!isCloudinaryConfigured() || !publicId) return null;
-  return await cloudinary.uploader.destroy(publicId);
+  return await cloudinary.uploader.destroy(publicId, {
+    resource_type: resourceType || 'image',
+  });
 };
 
 export default cloudinary;

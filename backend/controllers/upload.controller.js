@@ -9,14 +9,12 @@ import {
 } from '../config/cloudinary.js';
 import {
   isValidGifSignature,
+  isValidMp4Signature,
   verifyRemoteGifResource,
+  verifyRemoteMediaResource,
 } from '../utils/gifValidation.js';
 
-/**
- * POST /api/upload/verify-gif-url
- * Admin only: safely validates a remote/Cloudinary GIF URL without exposing credentials or SSRF vectors
- */
-export const handleVerifyGifUrl = async (req, res) => {
+const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
     const rawUrl = req.body?.url;
     if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
@@ -24,15 +22,19 @@ export const handleVerifyGifUrl = async (req, res) => {
         success: true,
         valid: true,
         url: '',
+        mediaType: '',
       });
     }
 
-    const result = await verifyRemoteGifResource(rawUrl);
+    const result = allowMp4
+      ? await verifyRemoteMediaResource(rawUrl, { allowMp4: true })
+      : await verifyRemoteGifResource(rawUrl);
+
     if (!result.valid) {
       return res.status(400).json({
         success: false,
         valid: false,
-        message: result.message || 'Invalid GIF URL.',
+        message: result.message || (allowMp4 ? 'Invalid Product Media URL.' : 'Invalid GIF URL.'),
       });
     }
 
@@ -41,17 +43,32 @@ export const handleVerifyGifUrl = async (req, res) => {
       valid: true,
       url: result.url,
       format: result.format || 'gif',
+      mediaType: result.mediaType || result.format || 'gif',
       source: result.source || 'verified',
     });
   } catch (error) {
-    console.error('[Upload Controller] GIF URL verification error:', error);
+    console.error('[Upload Controller] Media URL verification error:', error);
     return res.status(500).json({
       success: false,
       valid: false,
-      message: 'Failed to verify GIF URL.',
+      message: 'Failed to verify media URL.',
     });
   }
 };
+
+/**
+ * POST /api/upload/verify-gif-url
+ * Admin only: safely validates a remote/Cloudinary GIF URL without exposing credentials or SSRF vectors
+ */
+export const handleVerifyGifUrl = async (req, res) =>
+  verifyRemoteUrlResponse(req, res, { allowMp4: false });
+
+/**
+ * POST /api/upload/verify-media-url
+ * Admin only: safely validates a remote/Cloudinary GIF or MP4 URL without exposing credentials or SSRF vectors
+ */
+export const handleVerifyMediaUrl = async (req, res) =>
+  verifyRemoteUrlResponse(req, res, { allowMp4: true });
 
 /**
  * POST /api/upload
@@ -70,11 +87,13 @@ export const handleSingleUpload = async (req, res) => {
     }
 
     const gifOnly = String(req.query?.gifOnly || '').toLowerCase() === 'true';
+    const productMediaOnly = String(req.query?.productMediaOnly || '').toLowerCase() === 'true';
     const originalName = req.file.originalname || 'image.jpg';
     const ext = path.extname(originalName).toLowerCase() || '.jpg';
+    const mime = String(req.file.mimetype || '').toLowerCase();
 
+    let detectedMediaType = '';
     if (gifOnly) {
-      const mime = String(req.file.mimetype || '').toLowerCase();
       if (ext !== '.gif' || (mime && mime !== 'image/gif') || !isValidGifSignature(req.file.buffer)) {
         return res.status(400).json({
           success: false,
@@ -82,6 +101,40 @@ export const handleSingleUpload = async (req, res) => {
             'Invalid file format. Please upload a valid animated GIF file (.gif). Static images cannot be used in the Product GIF field.',
         });
       }
+      if (req.file.size > 15 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          message: 'GIF size exceeds the 15MB upload limit. Please choose a smaller GIF.',
+        });
+      }
+      detectedMediaType = 'gif';
+    } else if (productMediaOnly) {
+      const isGifFile = ext === '.gif' && (!mime || mime === 'image/gif') && isValidGifSignature(req.file.buffer);
+      const isMp4File =
+        ext === '.mp4' &&
+        (!mime || mime === 'video/mp4' || mime === 'application/mp4') &&
+        isValidMp4Signature(req.file.buffer);
+
+      if (!isGifFile && !isMp4File) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Invalid file format. Please upload a valid animated GIF (.gif) or MP4 video (.mp4). Static images and WebM/other video formats are not accepted.',
+        });
+      }
+      if (isGifFile && req.file.size > 15 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          message: 'GIF size exceeds the 15MB upload limit. Please choose a smaller GIF.',
+        });
+      }
+      if (isMp4File && req.file.size > 50 * 1024 * 1024) {
+        return res.status(400).json({
+          success: false,
+          message: 'MP4 video size exceeds the 50MB upload limit. Please choose a smaller video.',
+        });
+      }
+      detectedMediaType = isMp4File ? 'mp4' : 'gif';
     }
 
     const cleanBase = path
@@ -95,8 +148,8 @@ export const handleSingleUpload = async (req, res) => {
     let savedFullUrl = '';
     let publicId = null;
     let storageType = 'cloudinary';
-    let resolvedFormat = gifOnly ? 'gif' : ext.replace('.', '');
-    let resolvedResourceType = 'image';
+    let resolvedFormat = detectedMediaType || ext.replace('.', '');
+    let resolvedResourceType = detectedMediaType === 'mp4' ? 'video' : 'image';
     let resolvedPages = null;
 
     if (isCloudinaryConfigured()) {
@@ -105,22 +158,22 @@ export const handleSingleUpload = async (req, res) => {
         const cloudinaryResult = await uploadBufferToCloudinary(req.file.buffer, {
           folder: 'veyncore_uploads',
           publicId: `${cleanBase}-${uniqueSuffix}`,
-          resourceType: gifOnly ? 'image' : 'auto',
-          format: gifOnly ? 'gif' : undefined,
+          resourceType: detectedMediaType === 'mp4' ? 'video' : detectedMediaType === 'gif' ? 'image' : 'auto',
+          format: detectedMediaType || undefined,
         });
 
         savedUrl = cloudinaryResult.secure_url;
         savedFullUrl = cloudinaryResult.secure_url;
         publicId = cloudinaryResult.public_id;
         resolvedFormat = cloudinaryResult.format || resolvedFormat;
-        resolvedResourceType = cloudinaryResult.resource_type || 'image';
+        resolvedResourceType = cloudinaryResult.resource_type || resolvedResourceType;
         resolvedPages = cloudinaryResult.pages ?? null;
         storageType = 'cloudinary';
       } catch (cloudErr) {
         console.error('[Upload Controller] Cloudinary upload failed:', cloudErr.message);
         return res.status(500).json({
           success: false,
-          message: 'Failed to upload image to cloud storage.',
+          message: 'Failed to upload media to cloud storage.',
           error: cloudErr.message,
         });
       }
@@ -162,6 +215,13 @@ export const handleSingleUpload = async (req, res) => {
       }
     }
 
+    const storedMime =
+      detectedMediaType === 'mp4'
+        ? 'video/mp4'
+        : detectedMediaType === 'gif'
+        ? 'image/gif'
+        : req.file.mimetype;
+
     // 3. Persist media record in MongoDB
     let mediaRecord = null;
     try {
@@ -171,7 +231,9 @@ export const handleSingleUpload = async (req, res) => {
         fullUrl: savedFullUrl,
         publicId,
         size: req.file.size,
-        mimetype: gifOnly ? 'image/gif' : req.file.mimetype,
+        mimetype: storedMime,
+        resourceType: resolvedResourceType,
+        format: resolvedFormat,
         storage: storageType,
       });
     } catch (dbErr) {
@@ -181,8 +243,8 @@ export const handleSingleUpload = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: isCloudinaryConfigured()
-        ? 'Image uploaded successfully to Cloudinary.'
-        : 'Image uploaded successfully.',
+        ? `${detectedMediaType === 'mp4' ? 'MP4 video' : 'Media'} uploaded successfully to Cloudinary.`
+        : `${detectedMediaType === 'mp4' ? 'MP4 video' : 'Media'} uploaded successfully.`,
       data: {
         id: mediaRecord?._id || null,
         filename,
@@ -190,9 +252,10 @@ export const handleSingleUpload = async (req, res) => {
         fullUrl: savedFullUrl,
         publicId,
         size: req.file.size,
-        mimetype: gifOnly ? 'image/gif' : req.file.mimetype,
+        mimetype: storedMime,
         format: resolvedFormat,
         resourceType: resolvedResourceType,
+        mediaType: detectedMediaType || (resolvedFormat === 'mp4' ? 'mp4' : resolvedFormat === 'gif' ? 'gif' : ''),
         pages: resolvedPages,
         storage: storageType,
       },
@@ -248,7 +311,7 @@ export const getUploadedFiles = async (req, res) => {
 
     const files = fs.readdirSync(uploadDir);
     const fileList = files
-      .filter((file) => !file.startsWith('.') && /\.(jpg|jpeg|png|webp|gif|svg|avif)$/i.test(file))
+      .filter((file) => !file.startsWith('.') && /\.(jpg|jpeg|png|webp|gif|svg|avif|mp4)$/i.test(file))
       .map((file) => {
         try {
           const filePath = path.join(uploadDir, file);
@@ -310,7 +373,7 @@ export const deleteUploadedFile = async (req, res) => {
     // 2. If it has a Cloudinary publicId, delete from Cloudinary
     if (media?.publicId) {
       try {
-        await deleteFromCloudinary(media.publicId);
+        await deleteFromCloudinary(media.publicId, media.resourceType || 'image');
       } catch (cloudDelErr) {
         console.warn('[Upload Controller] Cloudinary delete warning:', cloudDelErr.message);
       }
