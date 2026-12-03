@@ -340,6 +340,7 @@
 .modern-footer__channels-icons {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding-top: 4px;
 }
@@ -347,6 +348,7 @@
 .modern-footer__channel-icon-btn {
   width: 42px;
   height: 42px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 1px solid #e5e5e5;
   background-color: #ffffff;

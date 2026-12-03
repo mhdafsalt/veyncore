@@ -25,10 +25,13 @@ export const DEFAULT_SELECT_STORY =
 export const DEFAULT_DETAILS = [];
 
 export const DEFAULT_SHIPPING = [
-  'Orders are carefully packed and dispatched within 24–48 business hours.',
-  'Standard delivery takes approximately 3–5 working days.',
-  'Real-time order tracking available after dispatch.',
-  'Easy 7-day returns and exchanges on eligible products.'
+  'DELIVERY IN 2–5 WORKING DAYS',
+  'FREE SHIPPING IN SELECTED LOCATIONS',
+  'RETURNS ACCEPTED ONLY FOR DAMAGED OR DEFECTIVE ITEMS',
+  'COMPLETE UNBOXING VIDEO REQUIRED AS PROOF FOR DAMAGE OR DEFECT CLAIMS',
+  'SIZE EXCHANGE AVAILABLE AT ₹150 (EXCHANGE DELIVERY CHARGES INCLUDED)',
+  'ITEM MUST BE RETURNED IN ITS ORIGINAL CONDITION FOR EXCHANGE',
+  'CHECK THE SIZE CHART AND CONFIRM YOUR SIZE BEFORE PURCHASING.',
 ];
 
 /**

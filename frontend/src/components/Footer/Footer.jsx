@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { FaInstagram, FaWhatsapp, FaEnvelope } from 'react-icons/fa';
+import { FaInstagram, FaYoutube, FaWhatsapp, FaEnvelope } from 'react-icons/fa';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
 import './Footer.css';
 
@@ -196,6 +196,16 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                       title="Instagram"
                     >
                       <FaInstagram size={18} aria-hidden="true" />
+                    </a>
+                    <a
+                      href="https://youtube.com/@veyncorein"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="modern-footer__channel-icon-btn"
+                      aria-label="YouTube"
+                      title="YouTube"
+                    >
+                      <FaYoutube size={19} aria-hidden="true" />
                     </a>
                     <a
                       href="https://pin.it/1bxJr9Grd"

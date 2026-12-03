@@ -9,6 +9,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './CategoryFits.css';
 
 // Module-level in-memory cache with Admin version sync for instant Frame-0 render
@@ -157,12 +158,7 @@ function FitProductCard({ product = {} }) {
         {/* Sale Badge */}
         {product.badge && (
           <span className="fit-card__badge fit-card__badge--sale">
-            {product.badge === 'SALE' && (
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-              </svg>
-            )}
-            {product.badge}
+            <ProductBadgeContent badge={product.badge} />
           </span>
         )}
 

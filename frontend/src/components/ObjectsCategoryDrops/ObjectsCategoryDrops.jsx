@@ -8,6 +8,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './ObjectsCategoryDrops.css';
 
 const SUBCATEGORIES_VERSION_KEY = 'veyncore_subcategories_version';
@@ -145,7 +146,9 @@ function ObjectProductCard({ product = {} }) {
         </Link>
 
         {product.badge && (
-          <span className="obj-drop-card__badge">{product.badge}</span>
+          <span className="obj-drop-card__badge">
+            <ProductBadgeContent badge={product.badge} />
+          </span>
         )}
 
         {/* Quick Add Pill on Laptop, Circular Trigger on Mobile */}

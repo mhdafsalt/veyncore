@@ -3,14 +3,20 @@ import mongoose from 'mongoose';
 export const DEFAULT_PRODUCT_DETAILS = [];
 
 export const DEFAULT_PRODUCT_SHIPPING = [
-  'Orders are carefully packed and dispatched within 24–48 business hours.',
-  'Standard delivery takes approximately 3–5 working days.',
-  'Real-time order tracking available after dispatch.',
-  'Easy 7-day returns and exchanges on eligible products.'
+  'DELIVERY IN 2–5 WORKING DAYS',
+  'FREE SHIPPING IN SELECTED LOCATIONS',
+  'RETURNS ACCEPTED ONLY FOR DAMAGED OR DEFECTIVE ITEMS',
+  'COMPLETE UNBOXING VIDEO REQUIRED AS PROOF FOR DAMAGE OR DEFECT CLAIMS',
+  'SIZE EXCHANGE AVAILABLE AT ₹150 (EXCHANGE DELIVERY CHARGES INCLUDED)',
+  'ITEM MUST BE RETURNED IN ITS ORIGINAL CONDITION FOR EXCHANGE',
+  'CHECK THE SIZE CHART AND CONFIRM YOUR SIZE BEFORE PURCHASING.',
 ];
 
 export const DEFAULT_SELECT_STORY =
   'VEYN SELECTS is an exclusive collection of carefully curated fashion pieces, handpicked to match VEYNCORE’s distinctive style and vision. Each piece is thoughtfully sourced and quality-checked, bringing together unique designs, premium appeal, and everyday comfort. A collection made for those who value individuality, detail, and effortless style.';
+
+export const DEFAULT_OBJECTS_STORY =
+  'VEYN OBJECTS: A curated selection of accessories and everyday essentials, chosen to complement your style and complete your identity. From subtle details to statement pieces, each object brings its own character, adding another dimension to the way you express yourself.';
 
 const productSchema = new mongoose.Schema(
   {
@@ -106,7 +112,11 @@ const productSchema = new mongoose.Schema(
     },
     selectStory: {
       type: String,
-      default: DEFAULT_SELECT_STORY,
+      default() {
+        return this.isObject || this.category === 'VEYN-OBJECTS'
+          ? DEFAULT_OBJECTS_STORY
+          : DEFAULT_SELECT_STORY;
+      },
     },
     isObject: {
       type: Boolean,
@@ -185,8 +195,9 @@ productSchema.pre('save', function (next) {
   if (!this.shipping || this.shipping.length === 0) {
     this.shipping = [...DEFAULT_PRODUCT_SHIPPING];
   }
-  if (!this.selectStory) {
-    this.selectStory = DEFAULT_SELECT_STORY;
+  const isObjectProduct = Boolean(this.isObject || this.category === 'VEYN-OBJECTS');
+  if (!this.selectStory || (isObjectProduct && this.selectStory === DEFAULT_SELECT_STORY)) {
+    this.selectStory = isObjectProduct ? DEFAULT_OBJECTS_STORY : DEFAULT_SELECT_STORY;
   }
   next();
 });

@@ -7,15 +7,18 @@
 export const OBJECTS_HERO_SLIDES = [];
 
 export const OBJECTS_BRAND_STORY =
-  'VEYN-OBJECTS is our dedicated research laboratory for utilitarian hardware, tactical bags, and raw architectural metal accessories. Rejecting delicate decorum, every piece is engineered from surgical-grade 316L stainless steel, high-density tactical canvas, and military-spec components to anchor and complete the brutalist streetwear silhouette.';
+  'VEYN OBJECTS: A curated selection of accessories and everyday essentials, chosen to complement your style and complete your identity. From subtle details to statement pieces, each object brings its own character, adding another dimension to the way you express yourself.';
 
 export const OBJECTS_DETAILS = [];
 
 export const OBJECTS_SHIPPING = [
-  'Orders are carefully packed and dispatched within 24–48 business hours.',
-  'Standard delivery takes approximately 3–5 working days.',
-  'Real-time order tracking available after dispatch.',
-  'Easy 7-day returns and exchanges on eligible products.'
+  'DELIVERY IN 2–5 WORKING DAYS',
+  'FREE SHIPPING IN SELECTED LOCATIONS',
+  'RETURNS ACCEPTED ONLY FOR DAMAGED OR DEFECTIVE ITEMS',
+  'COMPLETE UNBOXING VIDEO REQUIRED AS PROOF FOR DAMAGE OR DEFECT CLAIMS',
+  'SIZE EXCHANGE AVAILABLE AT ₹150 (EXCHANGE DELIVERY CHARGES INCLUDED)',
+  'ITEM MUST BE RETURNED IN ITS ORIGINAL CONDITION FOR EXCHANGE',
+  'CHECK THE SIZE CHART AND CONFIRM YOUR SIZE BEFORE PURCHASING.',
 ];
 
 export const OBJECTS_MANIFESTO = {

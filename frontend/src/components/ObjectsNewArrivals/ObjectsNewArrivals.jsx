@@ -7,6 +7,7 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './ObjectsNewArrivals.css';
 
 /**
@@ -99,7 +100,7 @@ function ObjectCard({ product }) {
         {/* Badge matching exact VEYN SELECTS style */}
         {product.badge && (
           <span className="product-card__badge product-card__badge--sale">
-            {product.badge}
+            <ProductBadgeContent badge={product.badge} />
           </span>
         )}
 

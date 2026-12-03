@@ -10,11 +10,24 @@ import { validateProductMediaForSave } from '../utils/gifValidation.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
+  DEFAULT_OBJECTS_STORY,
   buildPublicProductVisibilityFilter,
   isProductPubliclyVisible,
   parseScheduledPublishTimestamp,
   publishDueScheduledProducts,
 } from '../models/product.model.js';
+
+const sanitizeProductSelectStory = (story, product = {}) => {
+  const isObj = Boolean(product?.isObject || product?.category === 'VEYN-OBJECTS');
+  const trimmed = typeof story === 'string' ? story.trim() : '';
+  if (!trimmed) {
+    return isObj ? DEFAULT_OBJECTS_STORY : DEFAULT_SELECT_STORY;
+  }
+  if (isObj && trimmed === DEFAULT_SELECT_STORY) {
+    return DEFAULT_OBJECTS_STORY;
+  }
+  return trimmed;
+};
 
 const resolveProductScheduling = (body = {}, existingProduct = null) => {
   const hasExplicitStatus = body.publishStatus !== undefined;
@@ -141,6 +154,28 @@ const sanitizeProductDetails = (details) =>
           !LEGACY_DEFAULT_DETAILS_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
       )
     : [];
+
+const LEGACY_DEFAULT_SHIPPING_SET = new Set([
+  'orders are carefully packed and dispatched within 24–48 business hours.',
+  'orders are carefully packed and dispatched within 24-48 business hours.',
+  'standard delivery takes approximately 3–5 working days.',
+  'standard delivery takes approximately 3-5 working days.',
+  'real-time order tracking available after dispatch.',
+  'easy 7-day returns and exchanges on eligible products.',
+]);
+
+const sanitizeProductShipping = (shipping) => {
+  if (!Array.isArray(shipping) || shipping.length === 0) {
+    return [...DEFAULT_PRODUCT_SHIPPING];
+  }
+  const custom = shipping.filter(
+    (item) =>
+      typeof item === 'string' &&
+      item.trim() &&
+      !LEGACY_DEFAULT_SHIPPING_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
+  );
+  return custom.length > 0 ? custom : [...DEFAULT_PRODUCT_SHIPPING];
+};
 
 /**
  * Helper to escape special regex characters for safe MongoDB queries
@@ -305,6 +340,8 @@ export const getProducts = async (req, res) => {
       .map((p) => ({
         ...p,
         details: sanitizeProductDetails(p.details),
+        shipping: sanitizeProductShipping(p.shipping),
+        selectStory: sanitizeProductSelectStory(p.selectStory, p),
       }));
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -415,12 +452,8 @@ export const getProductByHandleOrId = async (req, res) => {
 
     const prodObj = { ...product };
     prodObj.details = sanitizeProductDetails(prodObj.details);
-    if (!prodObj.shipping || !Array.isArray(prodObj.shipping) || prodObj.shipping.length === 0) {
-      prodObj.shipping = [...DEFAULT_PRODUCT_SHIPPING];
-    }
-    if (!prodObj.selectStory) {
-      prodObj.selectStory = DEFAULT_SELECT_STORY;
-    }
+    prodObj.shipping = sanitizeProductShipping(prodObj.shipping);
+    prodObj.selectStory = sanitizeProductSelectStory(prodObj.selectStory, prodObj);
 
     // Check for active launch sale in the same database session to eliminate sequential roundtrips
     try {
@@ -698,9 +731,7 @@ export const createProduct = async (req, res) => {
     if (!data.shipping || !Array.isArray(data.shipping) || data.shipping.length === 0) {
       data.shipping = [...DEFAULT_PRODUCT_SHIPPING];
     }
-    if (!data.selectStory) {
-      data.selectStory = DEFAULT_SELECT_STORY;
-    }
+    data.selectStory = sanitizeProductSelectStory(data.selectStory, data);
 
     const scheduleCheck = resolveProductScheduling(data, null);
     if (scheduleCheck.error) {
@@ -835,6 +866,24 @@ export const updateProduct = async (req, res) => {
 
     if (Array.isArray(updates.details)) {
       updates.details = sanitizeProductDetails(updates.details);
+    }
+
+    const targetProductForStory = {
+      isObject:
+        updates.isObject !== undefined
+          ? Boolean(updates.isObject)
+          : updates.category
+          ? updates.category === 'VEYN-OBJECTS'
+          : existingBeforeUpdate.isObject,
+      category: updates.category || existingBeforeUpdate.category,
+    };
+    if (updates.selectStory !== undefined) {
+      updates.selectStory = sanitizeProductSelectStory(updates.selectStory, targetProductForStory);
+    } else if (
+      (targetProductForStory.isObject || targetProductForStory.category === 'VEYN-OBJECTS') &&
+      existingBeforeUpdate.selectStory === DEFAULT_SELECT_STORY
+    ) {
+      updates.selectStory = DEFAULT_OBJECTS_STORY;
     }
 
     let product;

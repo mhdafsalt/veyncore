@@ -12,6 +12,7 @@ import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -22,6 +23,15 @@ const LEGACY_DEFAULT_DETAILS_SET = new Set([
   'quality checked before dispatch',
   'designed for everyday comfort and style',
   'easy 7-day returns and exchanges on eligible products',
+]);
+
+const LEGACY_DEFAULT_SHIPPING_SET = new Set([
+  'orders are carefully packed and dispatched within 24–48 business hours.',
+  'orders are carefully packed and dispatched within 24-48 business hours.',
+  'standard delivery takes approximately 3–5 working days.',
+  'standard delivery takes approximately 3-5 working days.',
+  'real-time order tracking available after dispatch.',
+  'easy 7-day returns and exchanges on eligible products.',
 ]);
 
 /**
@@ -357,9 +367,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   }, [product?.measurements, sizeUnit, sizes, product?.subCategory, product?.category]);
 
   // Brand story, details, and shipping content with requested defaults
+  const rawSelectStory =
+    typeof product?.selectStory === 'string' ? product.selectStory.trim() : '';
   const brandStoryText =
-    product?.selectStory ||
-    (isObject ? (OBJECTS_BRAND_STORY || DEFAULT_SELECT_STORY) : DEFAULT_SELECT_STORY);
+    rawSelectStory && !(isObject && rawSelectStory === DEFAULT_SELECT_STORY)
+      ? rawSelectStory
+      : isObject
+      ? OBJECTS_BRAND_STORY || DEFAULT_SELECT_STORY
+      : DEFAULT_SELECT_STORY;
 
   const productDetails = useMemo(() => {
     const raw =
@@ -376,10 +391,19 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     );
   }, [product?.details, isObject]);
 
-  const productShipping =
-    product?.shipping && Array.isArray(product.shipping) && product.shipping.length > 0
-      ? product.shipping
-      : (isObject ? (OBJECTS_SHIPPING?.length ? OBJECTS_SHIPPING : DEFAULT_SHIPPING) : DEFAULT_SHIPPING);
+  const productShipping = useMemo(() => {
+    const raw = Array.isArray(product?.shipping) ? product.shipping : [];
+    const customShipping = raw.filter(
+      (item) =>
+        typeof item === 'string' &&
+        item.trim() &&
+        !LEGACY_DEFAULT_SHIPPING_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
+    );
+    if (customShipping.length > 0) return customShipping;
+    return isObject
+      ? (OBJECTS_SHIPPING?.length ? OBJECTS_SHIPPING : DEFAULT_SHIPPING)
+      : DEFAULT_SHIPPING;
+  }, [product?.shipping, isObject]);
 
   const toggleMobileSection = (key) => {
     setMobileOpenSection((prev) => (prev === key ? null : key));
@@ -720,10 +744,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 {/* Product Badge */}
                 {product.badge && (
                   <div className="product-gallery__badge">
-                    <svg className="product-gallery__badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                    </svg>
-                    <span>{product.badge}</span>
+                    <ProductBadgeContent
+                      badge={product.badge}
+                      newIconSize={12}
+                      saleIconSize={14}
+                      showStarForOther={true}
+                      otherIconClassName="product-gallery__badge-icon"
+                    />
                   </div>
                 )}
 
@@ -1147,7 +1174,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 {isBrandStoryOpen && (
                   <div className="product-accordion__content">
                     <p className="product-accordion__text">
-                      {brandStoryText}
+                      {brandStoryText.startsWith('VEYN OBJECTS:') ? (
+                        <>
+                          <strong>VEYN OBJECTS:</strong>
+                          {brandStoryText.slice('VEYN OBJECTS:'.length)}
+                        </>
+                      ) : (
+                        brandStoryText
+                      )}
                     </p>
                   </div>
                 )}
@@ -1447,12 +1481,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     />
                     {rel.badge && (
                       <span className="product-related-card__badge">
-                        {rel.badge === 'SALE' && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                          </svg>
-                        )}
-                        {rel.badge}
+                        <ProductBadgeContent badge={rel.badge} />
                       </span>
                     )}
                   </Link>

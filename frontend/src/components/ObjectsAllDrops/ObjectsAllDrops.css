@@ -586,6 +586,7 @@
   z-index: 5;
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 4px 8px;
   font-size: 0.72rem;
   font-weight: 700;

@@ -8,6 +8,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './NewArrivals.css';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
@@ -136,12 +137,7 @@ function ProductCard({ product, priority = false }) {
         {/* Sale Badge */}
         {product.badge && (
           <span className="product-card__badge product-card__badge--sale">
-            {product.badge === 'SALE' && (
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-              </svg>
-            )}
-            {product.badge}
+            <ProductBadgeContent badge={product.badge} />
           </span>
         )}
 

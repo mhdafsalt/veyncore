@@ -143,6 +143,7 @@ export default function RootLayout({ children }) {
                   },
                   sameAs: [
                     'https://www.instagram.com/veyncore.in',
+                    'https://youtube.com/@veyncorein',
                     'https://pin.it/1bxJr9Grd',
                   ],
                   contactPoint: {

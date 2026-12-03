@@ -12,6 +12,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
+import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './ObjectsAllDrops.css';
 
 /**
@@ -105,7 +106,7 @@ function ObjectCardItem({ product }) {
         {/* Product Badges */}
         {product.badge && (
           <span className="obj-all-card__badge">
-            {product.badge}
+            <ProductBadgeContent badge={product.badge} />
           </span>
         )}
 
