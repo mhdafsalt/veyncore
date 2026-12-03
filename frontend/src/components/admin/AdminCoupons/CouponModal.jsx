@@ -49,6 +49,7 @@ export default function CouponModal({
   onClose,
   isEdit = false,
   couponData = null,
+  activeFloatingCoupon = null,
   subcategories = [],
   products = [],
   onSubmit,
@@ -74,6 +75,7 @@ export default function CouponModal({
   const [startDate, setStartDate] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [status, setStatus] = useState('active');
+  const [showAsFloatingOffer, setShowAsFloatingOffer] = useState(false);
   const [validationError, setValidationError] = useState('');
 
   // Dynamic live categories grouped with mainCategory independence
@@ -217,6 +219,7 @@ export default function CouponModal({
       setStartDate(toDateTimeLocalString(couponData.startDate));
       setExpiryDate(toDateTimeLocalString(couponData.expiryDate));
       setStatus(couponData.status === 'paused' ? 'paused' : 'active');
+      setShowAsFloatingOffer(Boolean(couponData.showAsFloatingOffer));
     } else {
       setCode('');
       setCouponType('category');
@@ -231,6 +234,7 @@ export default function CouponModal({
       setStartDate('');
       setExpiryDate('');
       setStatus('active');
+      setShowAsFloatingOffer(false);
     }
   }, [isOpen, isEdit, couponData, dynamicCategories, liveProducts]);
 
@@ -295,6 +299,7 @@ export default function CouponModal({
       startDate: startDate ? new Date(startDate).toISOString() : null,
       expiryDate: expiryDate ? new Date(expiryDate).toISOString() : null,
       status,
+      showAsFloatingOffer: Boolean(showAsFloatingOffer),
     };
 
     if (couponType === 'category') {
@@ -687,6 +692,57 @@ export default function CouponModal({
                   onChange={(e) => setExpiryDate(e.target.value)}
                 />
               </div>
+            </div>
+
+            {/* SHOW AS FLOATING OFFER (Single-Selection Option) */}
+            <div className="admin-coupon-floating-box">
+              <div className="admin-coupon-floating-box__header">
+                <span className="admin-form-label" style={{ marginBottom: 0 }}>
+                  SHOW AS FLOATING OFFER
+                </span>
+                <span className="admin-coupon-floating-box__badge">
+                  SINGLE SELECTION
+                </span>
+              </div>
+
+              <label className="admin-coupon-floating-check" htmlFor="coupon-floating-offer-checkbox">
+                <input
+                  id="coupon-floating-offer-checkbox"
+                  type="checkbox"
+                  checked={showAsFloatingOffer}
+                  disabled={isSaving}
+                  onChange={(e) => setShowAsFloatingOffer(e.target.checked)}
+                />
+                <span>Show this coupon as Floating Offer</span>
+              </label>
+
+              {(() => {
+                const otherActive =
+                  activeFloatingCoupon &&
+                  String(activeFloatingCoupon._id || '') !== String(couponData?._id || '')
+                    ? activeFloatingCoupon
+                    : null;
+
+                if (otherActive && showAsFloatingOffer) {
+                  return (
+                    <p className="admin-coupon-floating-note admin-coupon-floating-note--warn">
+                      Saving will make <strong>{code || 'this coupon'}</strong> the only active Floating Offer and automatically turn OFF <strong>{otherActive.code}</strong>.
+                    </p>
+                  );
+                }
+                if (otherActive && !showAsFloatingOffer) {
+                  return (
+                    <p className="admin-coupon-floating-note">
+                      Currently <strong>{otherActive.code}</strong> is set as the Floating Offer. Enabling this will replace it.
+                    </p>
+                  );
+                }
+                return (
+                  <p className="admin-coupon-floating-note">
+                    Only one coupon can be shown as the storefront Floating Offer at any given time.
+                  </p>
+                );
+              })()}
             </div>
           </div>
 

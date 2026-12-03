@@ -1,0 +1,539 @@
+/* ==========================================================================
+   VEYNCORE FLOATING OFFER TAB & PROMOTIONAL MODAL
+   ========================================================================== */
+
+.vc-offer-tab {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+  color: #ffffff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.22);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  max-width: 40px;
+}
+
+.vc-offer-tab--right {
+  right: 0;
+  left: auto;
+  border-radius: 4px 0 0 4px;
+}
+
+.vc-offer-tab--left {
+  left: 0;
+  right: auto;
+  border-radius: 0 4px 4px 0;
+}
+
+.vc-offer-tab:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  background-color: #141414;
+}
+
+.vc-offer-tab--dragging {
+  transition: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+}
+
+.vc-offer-tab__trigger {
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  padding: 14px 10px;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  outline: none;
+}
+
+.vc-offer-tab--dragging .vc-offer-tab__trigger {
+  cursor: grabbing;
+}
+
+.vc-offer-tab__trigger:focus-visible {
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+.vc-offer-tab__text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.vc-offer-tab--left .vc-offer-tab__text {
+  transform: none;
+}
+
+/* ==========================================================================
+   PROMOTIONAL TICKET-CARD POPUP MODAL
+   ========================================================================== */
+
+.vc-offer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background-color: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  animation: vcOfferFadeIn 0.2s ease-out;
+}
+
+@keyframes vcOfferFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.vc-offer-modal-shell {
+  width: 100%;
+  max-width: 400px;
+  filter: drop-shadow(0 24px 52px rgba(0, 0, 0, 0.42));
+  animation: vcOfferSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.vc-offer-modal {
+  position: relative;
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background-color: #faf7f2;
+  color: #1c1c1c;
+  box-sizing: border-box;
+  /* Scalloped top & bottom edges + symmetrical side ticket cutouts */
+  -webkit-mask-image:
+    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 0 calc(100% - 104px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 104px), transparent 15px, #000 15.5px);
+  -webkit-mask-size: 20px 100%, 20px 100%, 100% 100%, 100% 100%;
+  -webkit-mask-position: 0 0, 0 0, 0 0, 0 0;
+  -webkit-mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
+  -webkit-mask-composite: source-in, source-in, source-in;
+  mask-image:
+    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 0 calc(100% - 104px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 104px), transparent 15px, #000 15.5px);
+  mask-size: 20px 100%, 20px 100%, 100% 100%, 100% 100%;
+  mask-position: 0 0, 0 0, 0 0, 0 0;
+  mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
+  mask-composite: intersect;
+}
+
+@keyframes vcOfferSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vc-offer-modal__close {
+  position: sticky;
+  top: 12px;
+  float: right;
+  margin: 12px 12px 0 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e2ddd4;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.85);
+  color: #1c1c1c;
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.vc-offer-modal__close:hover,
+.vc-offer-modal__close:focus-visible {
+  background-color: #1c1c1c;
+  color: #faf7f2;
+  border-color: #1c1c1c;
+  outline: none;
+}
+
+.vc-offer-modal__inner {
+  clear: both;
+  padding: 2px 30px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.vc-offer-modal__brand {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: #57534e;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+
+.vc-offer-modal__intro {
+  margin: 0 0 12px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 22px;
+  font-weight: 400;
+  color: #1c1c1c;
+  line-height: 1.25;
+}
+
+/* Dashed line with centered 4-point star */
+.vc-offer-ticket-divider {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 14px;
+}
+
+.vc-offer-ticket-divider--bottom {
+  margin: 14px 0 12px;
+}
+
+.vc-offer-ticket-divider__line {
+  flex: 1;
+  height: 0;
+  border-top: 1.5px dashed #a8a29e;
+}
+
+.vc-offer-ticket-divider__star {
+  color: #1c1c1c;
+  flex-shrink: 0;
+}
+
+/* Coupon Code + Inline Copy */
+.vc-offer-modal__coupon-box {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.vc-offer-modal__coupon-code {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #111111;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.vc-offer-modal__copy-btn {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  min-height: 28px;
+  background-color: transparent;
+  color: #1c1c1c;
+  border: 1px solid #1c1c1c;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vc-offer-modal__copy-btn:hover,
+.vc-offer-modal__copy-btn:focus-visible {
+  background-color: #1c1c1c;
+  color: #faf7f2;
+  outline: none;
+}
+
+.vc-offer-modal__copy-btn--copied {
+  background-color: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.vc-offer-modal__copy-btn--copied:hover {
+  background-color: #15803d;
+  border-color: #15803d;
+}
+
+.vc-offer-modal__connector {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 17px;
+  color: #44403c;
+  margin: 2px 0 4px;
+}
+
+/* Giant Ticket Discount Hero (e.g. 10% OFF) */
+.vc-offer-modal__heading {
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  color: #1c1c1c;
+}
+
+.vc-offer-modal__heading-prefix {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.vc-offer-modal__hero-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.vc-offer-modal__hero-val {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 74px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 0.92;
+  color: #1c1c1c;
+}
+
+.vc-offer-modal__hero-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1;
+}
+
+.vc-offer-modal__hero-pct {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 38px;
+  font-weight: 400;
+  line-height: 0.95;
+  color: #1c1c1c;
+}
+
+.vc-offer-modal__hero-off {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 21px;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: #1c1c1c;
+  text-transform: uppercase;
+}
+
+.vc-offer-modal__hero-num--fixed .vc-offer-modal__hero-val {
+  font-size: 46px;
+}
+
+/* Associated Product Card */
+.vc-offer-modal__product {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background-color: #ffffff;
+  border: 1px solid #e7e1d7;
+  border-radius: 3px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.vc-offer-modal__product-media {
+  width: 64px;
+  height: 76px;
+  border-radius: 2px;
+  overflow: hidden;
+  background-color: #f0ebe3;
+  border: 1px solid #e7e1d7;
+  flex-shrink: 0;
+}
+
+.vc-offer-modal__product-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-offer-modal__product-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vc-offer-modal__product-cat {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #78716c;
+  text-transform: uppercase;
+}
+
+.vc-offer-modal__product-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #1c1c1c;
+  text-transform: uppercase;
+  line-height: 1.3;
+}
+
+.vc-offer-modal__product-price {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.vc-offer-modal__support {
+  margin: 0 0 8px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 14.5px;
+  font-weight: 400;
+  color: #292524;
+}
+
+.vc-offer-modal__conditions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.vc-offer-modal__condition-pill {
+  padding: 3px 8px;
+  background-color: #f1ede5;
+  border: 1px solid #dfd8cc;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #292524;
+  text-transform: uppercase;
+}
+
+.vc-offer-modal__condition-pill--warn {
+  background-color: #fef9c3;
+  border-color: #fde047;
+  color: #854d0e;
+}
+
+.vc-offer-modal__cta {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 13px 18px;
+  background-color: #1c1c1c;
+  color: #faf7f2;
+  text-decoration: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  border-radius: 2px;
+  box-sizing: border-box;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.vc-offer-modal__cta:hover,
+.vc-offer-modal__cta:focus-visible {
+  background-color: #000000;
+  outline: none;
+}
+
+.vc-offer-modal__cta:active {
+  transform: scale(0.99);
+}
+
+/* Mobile Responsive Refinements */
+@media (max-width: 640px) {
+  .vc-offer-tab {
+    max-width: 34px;
+  }
+
+  .vc-offer-tab__trigger {
+    padding: 11px 8px;
+  }
+
+  .vc-offer-tab__text {
+    font-size: 10px;
+    letter-spacing: 0.15em;
+  }
+
+  .vc-offer-modal-backdrop {
+    padding: 12px;
+  }
+
+  .vc-offer-modal-shell {
+    max-width: calc(100vw - 24px);
+  }
+
+  .vc-offer-modal {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .vc-offer-modal__inner {
+    padding: 0 22px 24px;
+  }
+
+  .vc-offer-modal__intro {
+    font-size: 19px;
+  }
+
+  .vc-offer-modal__hero-val {
+    font-size: 60px;
+  }
+
+  .vc-offer-modal__hero-pct {
+    font-size: 32px;
+  }
+
+  .vc-offer-modal__hero-off {
+    font-size: 18px;
+  }
+
+  .vc-offer-modal__coupon-code {
+    font-size: 20px;
+  }
+}

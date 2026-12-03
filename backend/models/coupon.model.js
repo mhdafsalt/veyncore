@@ -95,6 +95,10 @@ const couponSchema = new mongoose.Schema(
       enum: ['active', 'paused'],
       default: 'active',
     },
+    showAsFloatingOffer: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,
@@ -103,6 +107,13 @@ const couponSchema = new mongoose.Schema(
 
 couponSchema.index({ status: 1, startDate: 1, expiryDate: 1 });
 couponSchema.index({ couponType: 1, targetCategoryId: 1, targetProductId: 1 });
+couponSchema.index(
+  { showAsFloatingOffer: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { showAsFloatingOffer: true },
+  }
+);
 
 export const toCategorySlug = (str = '') =>
   String(str || '')

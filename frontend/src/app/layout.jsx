@@ -4,6 +4,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import CartDrawer from '@/components/CartDrawer/CartDrawer';
 import AuthModal from '@/components/Account/AuthModal';
 import WhatsAppCheckoutModal from '@/components/Checkout/WhatsAppCheckoutModal';
+import FloatingOfferWidget from '@/components/FloatingOffer/FloatingOfferWidget';
 
 export const metadata = {
   metadataBase: new URL('https://www.veyncore.in'),
@@ -180,6 +181,7 @@ export default function RootLayout({ children }) {
             <CartDrawer />
             <WhatsAppCheckoutModal />
             <AuthModal />
+            <FloatingOfferWidget />
           </CartProvider>
         </AuthProvider>
       </body>

@@ -43,6 +43,11 @@ export default function AdminCoupons({
   const [editingCoupon, setEditingCoupon] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  const activeFloatingCoupon = useMemo(
+    () => (coupons || []).find((c) => Boolean(c.showAsFloatingOffer)) || null,
+    [coupons]
+  );
+
   const couponsWithStatus = useMemo(() => {
     const now = new Date();
     return (coupons || []).map((c) => {
@@ -243,7 +248,12 @@ export default function AdminCoupons({
                   return (
                     <tr key={coupon._id}>
                       <td>
-                        <span className="admin-coupon-code-pill">{coupon.code}</span>
+                        <div className="admin-coupon-code-cell">
+                          <span className="admin-coupon-code-pill">{coupon.code}</span>
+                          {coupon.showAsFloatingOffer && (
+                            <span className="admin-coupon-floating-pill">FLOATING OFFER</span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span className="admin-coupon-type-badge">
@@ -354,6 +364,7 @@ export default function AdminCoupons({
         }}
         isEdit={Boolean(editingCoupon)}
         couponData={editingCoupon}
+        activeFloatingCoupon={activeFloatingCoupon}
         subcategories={subcategories}
         products={products}
         onSubmit={handleModalSubmit}

@@ -27,6 +27,9 @@ import { invalidateCachedProduct } from '@/lib/productCache';
 import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
+import {
+  broadcastFloatingOfferUpdated,
+} from '../FloatingOffer/FloatingOfferWidget';
 import { getProductMediaType } from '@/lib/imageUtils';
 import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
@@ -827,6 +830,7 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        broadcastFloatingOfferUpdated();
         showToast(data.message || 'Coupon created successfully.', 'success');
         fetchCoupons();
         return { success: true };
@@ -851,6 +855,7 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        broadcastFloatingOfferUpdated();
         showToast(data.message || 'Coupon updated successfully.', 'success');
         fetchCoupons();
         return { success: true };
@@ -873,6 +878,7 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        broadcastFloatingOfferUpdated();
         showToast(data.message || 'Coupon status updated.', 'success');
         fetchCoupons();
       } else {
@@ -892,6 +898,7 @@ export default function AdminDashboard() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        broadcastFloatingOfferUpdated();
         showToast(data.message || 'Coupon deleted.', 'success');
         fetchCoupons();
       } else {

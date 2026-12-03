@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   validateCoupon,
+  getFloatingOfferCoupon,
   getAllCoupons,
   createCoupon,
   updateCoupon,
@@ -11,7 +12,8 @@ import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
-// Public storefront coupon validation endpoint
+// Public storefront routes
+router.get('/floating-offer', getFloatingOfferCoupon);
 router.post('/validate', validateCoupon);
 
 // Protected Admin Coupon Management routes

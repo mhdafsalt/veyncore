@@ -13,6 +13,111 @@ import Subcategory from '../models/subcategory.model.js';
 import SiteContent from '../models/content.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 
+// Serialize floating-offer single-selection writes in-process to eliminate race conditions
+let floatingOfferLockQueue = Promise.resolve();
+const withFloatingOfferLock = async (fn) => {
+  const nextRun = floatingOfferLockQueue.then(fn, fn);
+  floatingOfferLockQueue = nextRun.catch(() => {});
+  return nextRun;
+};
+
+const isFloatingOfferIndexConflict = (err) =>
+  err &&
+  err.code === 11000 &&
+  (err.keyPattern?.showAsFloatingOffer ||
+    String(err.message || '').includes('showAsFloatingOffer'));
+
+/**
+ * Atomically clears any previous showAsFloatingOffer=true document before persisting
+ * the newly selected coupon. Uses a MongoDB transaction when supported, falling back
+ * gracefully to serialized updateMany + partial-unique-index retry on standalone/mocked DBs.
+ */
+const saveCouponWithSingleFloatingOffer = async ({
+  createData = null,
+  existingDoc = null,
+  updateData = null,
+}) => {
+  const wantsFloating = createData
+    ? Boolean(createData.showAsFloatingOffer)
+    : Boolean(updateData?.showAsFloatingOffer);
+
+  // If not turning ON floating offer, simply persist target without touching other coupons
+  if (!wantsFloating) {
+    if (createData) {
+      return await Coupon.create(createData);
+    }
+    Object.assign(existingDoc, updateData);
+    return await existingDoc.save();
+  }
+
+  const excludeFilter = existingDoc ? { _id: { $ne: existingDoc._id } } : {};
+
+  // Attempt atomic Mongoose transaction when running on a replica-set MongoDB deployment
+  let session = null;
+  try {
+    if (mongoose.connection?.db && typeof mongoose.startSession === 'function') {
+      session = await mongoose.startSession();
+      session.startTransaction();
+      await Coupon.updateMany(
+        { ...excludeFilter, showAsFloatingOffer: true },
+        { $set: { showAsFloatingOffer: false } },
+        { session }
+      );
+      let saved;
+      if (createData) {
+        const created = await Coupon.create([createData], { session });
+        saved = created[0];
+      } else {
+        Object.assign(existingDoc, updateData);
+        saved = await existingDoc.save({ session });
+      }
+      await session.commitTransaction();
+      return saved;
+    }
+  } catch (txErr) {
+    if (session) {
+      try {
+        await session.abortTransaction();
+      } catch (e) {}
+    }
+    const msg = String(txErr?.message || '');
+    const isTxUnsupported =
+      txErr?.code === 20 ||
+      msg.includes('Transaction') ||
+      msg.includes('replica set') ||
+      msg.includes('mongos');
+    if (!isTxUnsupported && !isFloatingOfferIndexConflict(txErr)) {
+      throw txErr;
+    }
+  } finally {
+    if (session) {
+      try {
+        await session.endSession();
+      } catch (e) {}
+    }
+  }
+
+  // Serialized fallback for standalone MongoDB / mocked unit tests (backed by partial unique index)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await Coupon.updateMany(
+      { ...excludeFilter, showAsFloatingOffer: true },
+      { $set: { showAsFloatingOffer: false } }
+    );
+    try {
+      if (createData) {
+        return await Coupon.create(createData);
+      }
+      Object.assign(existingDoc, updateData);
+      return await existingDoc.save();
+    } catch (err) {
+      if (attempt === 0 && isFloatingOfferIndexConflict(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+};
+
 /**
  * Compute live status for Admin table display (active, paused, scheduled, expired)
  */
@@ -137,7 +242,7 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
 /**
  * Shared server-side validator & sanitizer for creating and updating the 3 coupon types
  */
-const validateAndSanitizeCouponPayload = async (body = {}, existingId = null) => {
+const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, existingDoc = null) => {
   const rawCode = String(body.code || '').trim().toUpperCase();
   if (!rawCode) {
     return { error: 'Coupon code is required.' };
@@ -216,6 +321,12 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null) =>
   }
 
   const status = body.status === 'paused' ? 'paused' : 'active';
+  const showAsFloatingOffer =
+    body.showAsFloatingOffer !== undefined
+      ? Boolean(body.showAsFloatingOffer)
+      : existingDoc
+      ? Boolean(existingDoc.showAsFloatingOffer)
+      : false;
 
   // Enforce unique coupon code
   const conflictQuery = existingId
@@ -304,6 +415,7 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null) =>
       startDate,
       expiryDate,
       status,
+      showAsFloatingOffer,
     },
   };
 };
@@ -430,6 +542,158 @@ export const validateCoupon = async (req, res) => {
 };
 
 /**
+ * GET /api/coupons/floating-offer
+ * Public route: returns the single coupon with showAsFloatingOffer=true ONLY when
+ * eligible under existing coupon rules. Never falls back to another coupon and never
+ * invents products for category/cart_value coupons.
+ */
+export const getFloatingOfferCoupon = async (req, res) => {
+  try {
+    await connectDB();
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+
+    const coupon = await Coupon.findOne({ showAsFloatingOffer: true }).lean();
+    if (!coupon) {
+      return res.status(200).json({
+        success: true,
+        active: false,
+        reason: 'none_selected',
+        data: null,
+      });
+    }
+
+    const now = new Date();
+    if (coupon.status !== 'active') {
+      return res.status(200).json({ success: true, active: false, reason: 'paused', data: null });
+    }
+    if (coupon.startDate && now < new Date(coupon.startDate)) {
+      return res.status(200).json({
+        success: true,
+        active: false,
+        reason: 'not_started',
+        nextStartAt: coupon.startDate,
+        data: null,
+      });
+    }
+    if (coupon.expiryDate && now > new Date(coupon.expiryDate)) {
+      return res.status(200).json({ success: true, active: false, reason: 'expired', data: null });
+    }
+
+    const discVal = Number(coupon.discountValue) || 0;
+    if (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100)) {
+      return res.status(200).json({ success: true, active: false, reason: 'invalid_value', data: null });
+    }
+
+    const couponType = ['category', 'product', 'cart_value'].includes(coupon.couponType)
+      ? coupon.couponType
+      : 'cart_value';
+
+    let product = null;
+    let category = null;
+
+    if (couponType === 'product') {
+      await publishDueScheduledProducts(now);
+      const targetProd = coupon.targetProductId
+        ? await Product.findById(coupon.targetProductId).lean()
+        : null;
+      const isUnavailable =
+        !targetProd ||
+        !isProductPubliclyVisible(targetProd, now) ||
+        targetProd.inStock === false ||
+        (targetProd.stock !== undefined && Number(targetProd.stock) <= 0);
+
+      if (isUnavailable) {
+        return res.status(200).json({
+          success: true,
+          active: false,
+          reason: 'target_unavailable',
+          data: null,
+        });
+      }
+
+      let effectivePrice = Number(targetProd.price) || 0;
+      try {
+        const activeSale = await LaunchSale.findOne({
+          productId: targetProd._id,
+          status: { $nin: ['paused', 'expired'] },
+          startDateTime: { $lte: now },
+          endDateTime: { $gt: now },
+        }).lean();
+        if (activeSale && Number(activeSale.discountPercentage) > 0) {
+          effectivePrice = Math.round(effectivePrice * (1 - Number(activeSale.discountPercentage) / 100));
+        }
+      } catch (e) {}
+
+      product = {
+        _id: String(targetProd._id),
+        title: targetProd.title,
+        handle: targetProd.handle,
+        thumbnail:
+          targetProd.thumbnail ||
+          (Array.isArray(targetProd.images) ? targetProd.images[0] : '') ||
+          '',
+        price: effectivePrice,
+        category: targetProd.category,
+        subCategory: targetProd.subCategory || '',
+        url: `/products/${targetProd.handle}`,
+      };
+    } else if (couponType === 'category') {
+      const liveSub = await findLiveSubcategoryForCoupon(coupon);
+      if (liveSub === null || liveSub?.active === false) {
+        return res.status(200).json({
+          success: true,
+          active: false,
+          reason: 'target_unavailable',
+          data: null,
+        });
+      }
+      const cleanName = String(liveSub?.label || coupon.targetCategoryName || coupon.targetCategorySlug || '')
+        .replace(/⚡|⚡️/g, '')
+        .trim();
+      const slug = liveSub ? extractSubcategorySlug(liveSub) : coupon.targetCategorySlug || '';
+      const mainCategory = liveSub?.mainCategory || coupon.targetMainCategory || 'VEYN-SELECTS';
+      const basePath = mainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
+      category = {
+        mainCategory,
+        name: cleanName,
+        slug,
+        collectionUrl: slug ? `${basePath}?category=${encodeURIComponent(slug)}` : basePath,
+      };
+    }
+
+    return res.status(200).json({
+      success: true,
+      active: true,
+      data: {
+        coupon: {
+          _id: String(coupon._id),
+          code: coupon.code,
+          couponType,
+          discountType: coupon.discountType,
+          discountValue: discVal,
+          minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),
+          maxDiscountAmount: coupon.maxDiscountAmount ? Math.round(Number(coupon.maxDiscountAmount)) : null,
+          startDate: coupon.startDate || null,
+          expiryDate: coupon.expiryDate || null,
+        },
+        product,
+        category,
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Floating offer error:', error);
+    return res.status(500).json({
+      success: false,
+      active: false,
+      message: 'Failed to retrieve active floating offer.',
+      error: error.message,
+    });
+  }
+};
+
+/**
  * GET /api/coupons
  * Protected admin route: lists all coupons with live target labels & schedule status
  */
@@ -474,23 +738,29 @@ export const getAllCoupons = async (req, res) => {
  */
 export const createCoupon = async (req, res) => {
   try {
-    await connectDB();
-    const validation = await validateAndSanitizeCouponPayload(req.body);
-    if (validation.error) {
-      return res.status(400).json({
-        success: false,
-        message: validation.error,
-      });
-    }
+    return await withFloatingOfferLock(async () => {
+      await connectDB();
+      const validation = await validateAndSanitizeCouponPayload(req.body);
+      if (validation.error) {
+        return res.status(400).json({
+          success: false,
+          message: validation.error,
+        });
+      }
 
-    const coupon = await Coupon.create(validation.data);
-    return res.status(201).json({
-      success: true,
-      message: `Coupon "${coupon.code}" created successfully.`,
-      data: {
-        ...coupon.toObject(),
-        liveStatus: computeLiveStatus(coupon),
-      },
+      const coupon = await saveCouponWithSingleFloatingOffer({
+        createData: validation.data,
+      });
+      return res.status(201).json({
+        success: true,
+        message: coupon.showAsFloatingOffer
+          ? `Coupon "${coupon.code}" created and set as the active Floating Offer.`
+          : `Coupon "${coupon.code}" created successfully.`,
+        data: {
+          ...(coupon.toObject ? coupon.toObject() : coupon),
+          liveStatus: computeLiveStatus(coupon),
+        },
+      });
     });
   } catch (error) {
     console.error('[Coupon Controller] Create error:', error);
@@ -514,42 +784,48 @@ export const createCoupon = async (req, res) => {
  */
 export const updateCoupon = async (req, res) => {
   try {
-    await connectDB();
-    const { id } = req.params;
+    return await withFloatingOfferLock(async () => {
+      await connectDB();
+      const { id } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid coupon ID.',
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid coupon ID.',
+        });
+      }
+
+      const existing = await Coupon.findById(id);
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          message: 'Coupon not found.',
+        });
+      }
+
+      const validation = await validateAndSanitizeCouponPayload(req.body, id, existing);
+      if (validation.error) {
+        return res.status(400).json({
+          success: false,
+          message: validation.error,
+        });
+      }
+
+      const updatedCoupon = await saveCouponWithSingleFloatingOffer({
+        existingDoc: existing,
+        updateData: validation.data,
       });
-    }
 
-    const existing = await Coupon.findById(id);
-    if (!existing) {
-      return res.status(404).json({
-        success: false,
-        message: 'Coupon not found.',
+      return res.status(200).json({
+        success: true,
+        message: updatedCoupon.showAsFloatingOffer
+          ? `Coupon "${updatedCoupon.code}" updated and set as the active Floating Offer.`
+          : `Coupon "${updatedCoupon.code}" updated successfully.`,
+        data: {
+          ...(updatedCoupon.toObject ? updatedCoupon.toObject() : updatedCoupon),
+          liveStatus: computeLiveStatus(updatedCoupon),
+        },
       });
-    }
-
-    const validation = await validateAndSanitizeCouponPayload(req.body, id);
-    if (validation.error) {
-      return res.status(400).json({
-        success: false,
-        message: validation.error,
-      });
-    }
-
-    Object.assign(existing, validation.data);
-    await existing.save();
-
-    return res.status(200).json({
-      success: true,
-      message: `Coupon "${existing.code}" updated successfully.`,
-      data: {
-        ...existing.toObject(),
-        liveStatus: computeLiveStatus(existing),
-      },
     });
   } catch (error) {
     console.error('[Coupon Controller] Update error:', error);
