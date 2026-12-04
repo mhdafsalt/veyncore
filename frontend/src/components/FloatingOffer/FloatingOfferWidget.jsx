@@ -8,6 +8,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import './FloatingOfferWidget.css';
 
 const VERTICAL_POS_STORAGE_KEY = 'veyncore_floating_offer_vertical_pct';
+const MINIMIZED_STORAGE_KEY = 'veyncore_floating_offer_minimized';
 const OFFER_VERSION_STORAGE_KEY = 'veyncore_floating_offer_version';
 const OFFER_SYNC_CHANNEL = 'veyncore_floating_offer_sync';
 export const FLOATING_OFFER_UPDATED_EVENT = 'veyncore:floating-offer-updated';
@@ -121,6 +122,7 @@ export default function FloatingOfferWidget() {
   const [copied, setCopied] = useState(false);
   const [topPx, setTopPx] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
 
   const tabRef = useRef(null);
   const latestTopRef = useRef(null);
@@ -226,6 +228,11 @@ export default function FloatingOfferWidget() {
       const rawTop = ratio * (vh - tabHeight);
       return Math.min(maxTop, Math.max(minTop, Math.round(rawTop)));
     };
+
+    // Restore minimized preference cleanly during active session
+    try {
+      setIsMinimized(window.sessionStorage.getItem(MINIMIZED_STORAGE_KEY) === '1');
+    } catch (e) {}
 
     const initTop = computeInitialTop();
     latestTopRef.current = initTop;
@@ -393,32 +400,129 @@ export default function FloatingOfferWidget() {
     copyTimerRef.current = setTimeout(() => setCopied(false), 2400);
   };
 
+  const handleToggleMinimize = (nextMinimized, e) => {
+    if (e) e.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      if (e) e.preventDefault();
+      return;
+    }
+    setIsMinimized(nextMinimized);
+    try {
+      if (nextMinimized) {
+        window.sessionStorage.setItem(MINIMIZED_STORAGE_KEY, '1');
+      } else {
+        window.sessionStorage.removeItem(MINIMIZED_STORAGE_KEY);
+      }
+    } catch (err) {}
+    if (typeof window !== 'undefined' && window.requestAnimationFrame) {
+      window.requestAnimationFrame(() => {
+        if (latestTopRef.current !== null) {
+          const clamped = clampTopPx(latestTopRef.current);
+          latestTopRef.current = clamped;
+          setTopPx(clamped);
+        }
+      });
+    }
+  };
+
   return (
     <>
       {/* Vertical Floating Offer Tab (Fixed Right Edge) */}
       <div
         ref={tabRef}
-        className={`vc-offer-tab vc-offer-tab--right ${isDragging ? 'vc-offer-tab--dragging' : ''}`}
+        className={`vc-offer-tab vc-offer-tab--right ${
+          isDragging ? 'vc-offer-tab--dragging' : ''
+        } ${isMinimized ? 'vc-offer-tab--minimized' : ''}`}
         style={topPx !== null ? { top: `${topPx}px`, transform: 'none' } : undefined}
         data-testid="floating-offer-tab"
       >
-        <button
-          type="button"
-          className="vc-offer-tab__trigger"
-          onMouseDown={(e) => {
-            if (e.button !== 0) return;
-            beginDrag(e.clientY);
-          }}
-          onTouchStart={(e) => {
-            if (e.touches && e.touches[0]) {
-              beginDrag(e.touches[0].clientY);
-            }
-          }}
-          onClick={handleTabClick}
-          aria-label={`${tabLabel} - Open promotional offer`}
-        >
-          <span className="vc-offer-tab__text">{tabLabel}</span>
-        </button>
+        {isMinimized ? (
+          <button
+            type="button"
+            className="vc-offer-tab__expand"
+            data-testid="floating-offer-expand"
+            onMouseDown={(e) => {
+              if (e.button !== 0) return;
+              beginDrag(e.clientY);
+            }}
+            onTouchStart={(e) => {
+              if (e.touches && e.touches[0]) {
+                beginDrag(e.touches[0].clientY);
+              }
+            }}
+            onClick={(e) => handleToggleMinimize(false, e)}
+            aria-label={`Expand ${tabLabel} offer`}
+            title="Show offer"
+          >
+            <svg
+              className="vc-offer-tab__arrow-icon vc-offer-tab__arrow-icon--expand"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="vc-offer-tab__minimize"
+              data-testid="floating-offer-minimize"
+              onMouseDown={(e) => {
+                if (e.button !== 0) return;
+                beginDrag(e.clientY);
+              }}
+              onTouchStart={(e) => {
+                if (e.touches && e.touches[0]) {
+                  beginDrag(e.touches[0].clientY);
+                }
+              }}
+              onClick={(e) => handleToggleMinimize(true, e)}
+              aria-label="Minimize floating offer"
+              title="Minimize"
+            >
+              <svg
+                className="vc-offer-tab__arrow-icon vc-offer-tab__arrow-icon--minimize"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="vc-offer-tab__trigger"
+              onMouseDown={(e) => {
+                if (e.button !== 0) return;
+                beginDrag(e.clientY);
+              }}
+              onTouchStart={(e) => {
+                if (e.touches && e.touches[0]) {
+                  beginDrag(e.touches[0].clientY);
+                }
+              }}
+              onClick={handleTabClick}
+              aria-label={`${tabLabel} - Open promotional offer`}
+            >
+              <span className="vc-offer-tab__text">{tabLabel}</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Promotional Popup Modal */}

@@ -41,11 +41,97 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
 }
 
+.vc-offer-tab__minimize {
+  width: 100%;
+  height: 30px;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  background-color: transparent;
+  color: #ffffff;
+  padding: 2px 3px 0 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  appearance: none;
+  -webkit-appearance: none;
+  box-shadow: none;
+  outline: none;
+  transition: opacity 0.15s ease;
+}
+
+.vc-offer-tab__minimize:hover,
+.vc-offer-tab__minimize:focus,
+.vc-offer-tab__minimize:active {
+  background: transparent;
+  background-color: transparent;
+  color: #ffffff;
+  outline: none;
+  box-shadow: none;
+}
+
+.vc-offer-tab__minimize:focus-visible {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+
+.vc-offer-tab--minimized {
+  max-width: 36px;
+  background-color: #000000;
+}
+
+.vc-offer-tab--minimized:hover,
+.vc-offer-tab--minimized:active {
+  background-color: #000000;
+}
+
+.vc-offer-tab__expand {
+  width: 34px;
+  height: 52px;
+  border: none;
+  background: #000000;
+  background-color: #000000;
+  color: #ffffff;
+  padding: 0 3px 0 0;
+  border-radius: 4px 0 0 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  appearance: none;
+  -webkit-appearance: none;
+  box-shadow: none;
+  outline: none;
+}
+
+.vc-offer-tab__expand:hover,
+.vc-offer-tab__expand:focus,
+.vc-offer-tab__expand:active {
+  background: #000000;
+  background-color: #000000;
+  color: #ffffff;
+  outline: none;
+  box-shadow: none;
+}
+
+.vc-offer-tab__expand:focus-visible {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+
+.vc-offer-tab__arrow-icon {
+  display: block;
+  color: #ffffff;
+  stroke: #ffffff;
+  flex-shrink: 0;
+}
+
 .vc-offer-tab__trigger {
   border: none;
   background: transparent;
   color: #ffffff;
-  padding: 14px 12px 14px 9px;
+  padding: 12px 12px 14px 9px;
   cursor: grab;
   display: flex;
   align-items: center;
@@ -55,7 +141,7 @@
 }
 
 .vc-offer-tab--left .vc-offer-tab__trigger {
-  padding: 14px 9px 14px 12px;
+  padding: 12px 9px 14px 12px;
 }
 
 .vc-offer-tab--dragging .vc-offer-tab__trigger {
@@ -508,12 +594,37 @@
     max-width: 32px;
   }
 
+  .vc-offer-tab__minimize {
+    height: 26px;
+    padding: 2px 3px 0 0;
+  }
+
+  .vc-offer-tab--minimized {
+    max-width: 30px;
+  }
+
+  .vc-offer-tab__expand {
+    width: 28px;
+    height: 44px;
+    padding-right: 3px;
+  }
+
+  .vc-offer-tab__arrow-icon--minimize {
+    width: 14px;
+    height: 14px;
+  }
+
+  .vc-offer-tab__arrow-icon--expand {
+    width: 16px;
+    height: 16px;
+  }
+
   .vc-offer-tab__trigger {
-    padding: 9px 10px 9px 7px;
+    padding: 8px 10px 9px 7px;
   }
 
   .vc-offer-tab--left .vc-offer-tab__trigger {
-    padding: 9px 7px 9px 10px;
+    padding: 8px 7px 9px 10px;
   }
 
   .vc-offer-tab__text {
