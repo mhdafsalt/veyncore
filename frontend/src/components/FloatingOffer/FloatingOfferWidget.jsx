@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { API_BASE_URL } from '@/lib/constants';
@@ -116,6 +116,7 @@ const copyTextWithFallback = async (text) => {
 export default function FloatingOfferWidget() {
   const pathname = usePathname();
   const isAdminRoute = Boolean(pathname && pathname.startsWith('/admin'));
+  const offerTagMaskId = useId();
 
   const [offerState, setOfferState] = useState(() => cachedOfferPayload);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -456,18 +457,39 @@ export default function FloatingOfferWidget() {
             title="Show offer"
           >
             <svg
-              className="vc-offer-tab__arrow-icon vc-offer-tab__arrow-icon--expand"
-              width="18"
-              height="18"
+              className="vc-offer-tab__offer-icon"
+              width="22"
+              height="22"
               viewBox="0 0 24 24"
               fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
               aria-hidden="true"
             >
-              <polyline points="15 18 9 12 15 6" />
+              <defs>
+                <mask id={offerTagMaskId}>
+                  <rect width="24" height="24" fill="black" />
+                  <g transform="rotate(34 12 12)">
+                    <path
+                      d="M5.5 7.4Q5.5 6.2 6.3 5.4L9.8 2.6Q12 1.4 14.2 2.6L17.7 5.4Q18.5 6.2 18.5 7.4L18.5 19.2Q18.5 21.4 16.3 21.4L7.7 21.4Q5.5 21.4 5.5 19.2Z"
+                      fill="white"
+                    />
+                    <circle cx="12" cy="5.5" r="1.45" fill="black" />
+                  </g>
+                  <line
+                    x1="8.3"
+                    y1="14.9"
+                    x2="14.7"
+                    y2="11.5"
+                    stroke="black"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="9.9" cy="10.4" r="1.95" fill="black" />
+                  <circle cx="9.9" cy="10.4" r="0.72" fill="white" />
+                  <circle cx="13.1" cy="15.8" r="1.95" fill="black" />
+                  <circle cx="13.1" cy="15.8" r="0.72" fill="white" />
+                </mask>
+              </defs>
+              <rect width="24" height="24" fill="currentColor" mask={`url(#${offerTagMaskId})`} />
             </svg>
           </button>
         ) : (

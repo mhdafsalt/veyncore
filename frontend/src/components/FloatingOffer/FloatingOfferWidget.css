@@ -127,6 +127,12 @@
   flex-shrink: 0;
 }
 
+.vc-offer-tab__offer-icon {
+  display: block;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
 .vc-offer-tab__trigger {
   border: none;
   background: transparent;
@@ -614,9 +620,9 @@
     height: 14px;
   }
 
-  .vc-offer-tab__arrow-icon--expand {
-    width: 16px;
-    height: 16px;
+  .vc-offer-tab__offer-icon {
+    width: 19px;
+    height: 19px;
   }
 
   .vc-offer-tab__trigger {
