@@ -251,7 +251,9 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
-.product-gallery__badge-icon {
+.product-gallery__badge-icon,
+.product-gallery__badge .product-badge__new-star {
+  transform-origin: center center;
   animation: starPulse 2.5s infinite ease-in-out;
 }
 
