@@ -6,9 +6,9 @@ export const isNewProductBadge = (badge) =>
   typeof badge === 'string' && badge.trim().toUpperCase() === 'NEW';
 
 /**
- * 4-point sparkle star icon displayed on the left side of NEW product badges.
+ * Official VEYNCORE 6-point asterisk star icon displayed on the left side of NEW product badges.
  */
-export function FourPointStarIcon({
+export function VeyncoreStarIcon({
   size = 11,
   className = 'product-badge__new-star',
 }) {
@@ -17,15 +17,17 @@ export function FourPointStarIcon({
       className={className}
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox="1915 1290 186 185"
       fill="currentColor"
       aria-hidden="true"
       style={{ flexShrink: 0, display: 'block' }}
     >
-      <path d="M12 0C12.35 9.2 14.8 11.65 24 12C14.8 12.35 12.35 14.8 12 24C11.65 14.8 9.2 12.35 0 12C9.2 11.65 11.65 9.2 12 0Z" />
+      <path d="M1988.36,1349.48v-51.33h40.33c-.75,16.42-1.5,32.82-2.37,51.9l45.29-28.53,20.93,36.09-47.65,24.87,47.45,24.78-20.82,36-44.15-28.14V1467h-38.53v-52l-44.34,28.38L1923.22,1407l47.93-24.27-47.65-25.06c7.15-12.46,13.62-23.72,20.8-36.24Z" />
     </svg>
   );
 }
+
+export const FourPointStarIcon = VeyncoreStarIcon;
 
 /**
  * 5-point star icon preserved for SALE and legacy gallery badges.
@@ -50,7 +52,7 @@ export function FivePointSaleStarIcon({
 }
 
 /**
- * Shared badge inner content: renders a crisp white 4-point star on the left
+ * Shared badge inner content: renders the white VEYNCORE 6-point star on the left
  * exclusively for NEW badges, preserves the 5-point star for SALE (and optional
  * other gallery badges), and leaves other labels unchanged.
  */
@@ -70,7 +72,7 @@ export default function ProductBadgeContent({
 
   return (
     <>
-      {isNew && <FourPointStarIcon size={newIconSize} />}
+      {isNew && <VeyncoreStarIcon size={newIconSize} />}
       {!isNew && isSale && (
         <FivePointSaleStarIcon
           size={saleIconSize}
