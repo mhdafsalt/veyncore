@@ -681,7 +681,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 }`}
                 onClick={() => setIsMenuOpen(false)}
               >
-                ALL DROPS ⚡️
+                ALL DROPS
               </Link>
             </li>
 
