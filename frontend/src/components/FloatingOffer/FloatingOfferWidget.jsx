@@ -375,15 +375,6 @@ export default function FloatingOfferWidget() {
       : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
   const tabLabel = `GET ${discountLabel}`;
 
-  const supportingLine =
-    coupon.couponType === 'product'
-      ? 'ON SELECTED PRODUCT'
-      : coupon.couponType === 'category' && category?.name
-      ? `ON ${category.mainCategory} • ${category.name}`
-      : coupon.minOrderValue > 0
-      ? `ON ORDERS ₹${Number(coupon.minOrderValue).toLocaleString('en-IN')}+`
-      : 'STOREWIDE OFFER';
-
   const handleTabClick = (e) => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
@@ -439,7 +430,9 @@ export default function FloatingOfferWidget() {
         >
           <div className="vc-offer-modal-shell" onClick={(e) => e.stopPropagation()}>
             <div
-              className="vc-offer-modal"
+              className={`vc-offer-modal ${
+                product?.url ? 'vc-offer-modal--with-cta' : 'vc-offer-modal--no-cta'
+              }`}
               role="dialog"
               aria-modal="true"
               aria-labelledby="vc-offer-modal-heading"
@@ -454,8 +447,13 @@ export default function FloatingOfferWidget() {
               </button>
 
               <div className="vc-offer-modal__inner">
-                <span className="vc-offer-modal__brand">VEYNCORE</span>
-                <p className="vc-offer-modal__intro">Use our coupon</p>
+                <div className="vc-offer-modal__logo-wrap">
+                  <img
+                    src="/images/veyncoreLogo_black.svg"
+                    alt="VEYNCORE"
+                    className="vc-offer-modal__logo"
+                  />
+                </div>
 
                 {/* Dashed Divider with Centered 4-Point Star */}
                 <div className="vc-offer-ticket-divider" aria-hidden="true">
@@ -465,23 +463,6 @@ export default function FloatingOfferWidget() {
                   </svg>
                   <span className="vc-offer-ticket-divider__line" />
                 </div>
-
-                {/* Coupon Code + Copy Control */}
-                <div className="vc-offer-modal__coupon-box">
-                  <code className="vc-offer-modal__coupon-code">{coupon.code}</code>
-                  <button
-                    type="button"
-                    className={`vc-offer-modal__copy-btn ${
-                      copied ? 'vc-offer-modal__copy-btn--copied' : ''
-                    }`}
-                    onClick={handleCopyCoupon}
-                    aria-label={`Copy coupon code ${coupon.code}`}
-                  >
-                    {copied ? 'COPIED!' : 'COPY CODE'}
-                  </button>
-                </div>
-
-                <span className="vc-offer-modal__connector">and unlock</span>
 
                 {/* Hero Discount Typography matching ticket layout */}
                 <h2 id="vc-offer-modal-heading" className="vc-offer-modal__heading">
@@ -545,19 +526,57 @@ export default function FloatingOfferWidget() {
                   <span className="vc-offer-ticket-divider__line" />
                 </div>
 
-                <p className="vc-offer-modal__support">{supportingLine}</p>
+                {/* Coupon Code (Centered) + Copy Icon Control in Bottom Ticket Stub */}
+                <div className="vc-offer-modal__coupon-box">
+                  <span className="vc-offer-modal__coupon-spacer" aria-hidden="true" />
+                  <code className="vc-offer-modal__coupon-code">{coupon.code}</code>
+                  <button
+                    type="button"
+                    className={`vc-offer-modal__copy-btn ${
+                      copied ? 'vc-offer-modal__copy-btn--copied' : ''
+                    }`}
+                    onClick={handleCopyCoupon}
+                    aria-label={copied ? `Copied coupon code ${coupon.code}` : `Copy coupon code ${coupon.code}`}
+                    title={copied ? 'Copied!' : 'Copy coupon code'}
+                  >
+                    {copied ? (
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    ) : (
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
 
-                {/* Coupon Eligibility Conditions */}
-                {(coupon.couponType === 'product' ||
-                  coupon.couponType === 'category' ||
+                {/* Non-product Eligibility Pills when applicable */}
+                {((coupon.couponType === 'category' && category?.name) ||
                   coupon.minOrderValue > 0 ||
                   coupon.maxDiscountAmount > 0) && (
                   <div className="vc-offer-modal__conditions">
-                    {coupon.couponType === 'product' && product && (
-                      <span className="vc-offer-modal__condition-pill">
-                        VALID ON THIS PRODUCT ONLY
-                      </span>
-                    )}
                     {coupon.couponType === 'category' && category?.name && (
                       <span className="vc-offer-modal__condition-pill">
                         CATEGORY: {category.mainCategory} • {category.name}
