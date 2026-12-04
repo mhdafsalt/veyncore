@@ -15,6 +15,12 @@ import {
   formatIstDisplay,
 } from '@/lib/istDateUtils';
 import { getProductMediaType } from '@/lib/imageUtils';
+import {
+  normalizeSizeName,
+  normalizeSizeList,
+  parseCommaSeparatedSizes,
+  reconcileSizeVariantsWithSizes,
+} from '@/lib/inventoryUtils';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -35,6 +41,9 @@ export default function ProductModal({
   const [gifValidation, setGifValidation] = useState({ isValid: true, isVerifying: false, error: null });
   const [extraMediaValidation, setExtraMediaValidation] = useState({});
   const [gifSubmitError, setGifSubmitError] = useState('');
+  const [inventoryError, setInventoryError] = useState('');
+  const [pendingRemovalConfirm, setPendingRemovalConfirm] = useState(null);
+  const [customSizeDraft, setCustomSizeDraft] = useState('');
 
   useEffect(() => {
     if (isOpen) {
@@ -44,8 +53,377 @@ export default function ProductModal({
       setGifValidation({ isValid: true, isVerifying: false, error: null });
       setExtraMediaValidation({});
       setGifSubmitError('');
+      setInventoryError('');
+      setPendingRemovalConfirm(null);
+      setCustomSizeDraft('');
     }
   }, [isOpen, editingProduct]);
+
+  const inventoryMode = formData?.inventoryMode === 'size' ? 'size' : 'legacy';
+  const sizeVariants = Array.isArray(formData?.sizeVariants) ? formData.sizeVariants : [];
+
+  const inventoryTotals = useMemo(() => {
+    if (inventoryMode === 'size') {
+      const physical = sizeVariants.reduce(
+        (sum, v) => sum + Math.max(0, Math.floor(Number(v?.stock) || 0)),
+        0
+      );
+      const reserved = sizeVariants.reduce(
+        (sum, v) => sum + Math.max(0, Math.floor(Number(v?.reservedStock) || 0)),
+        0
+      );
+      const available = sizeVariants.reduce((sum, v) => {
+        const s = Math.max(0, Math.floor(Number(v?.stock) || 0));
+        const r = Math.max(0, Math.min(s, Math.floor(Number(v?.reservedStock) || 0)));
+        return sum + Math.max(0, s - r);
+      }, 0);
+      const inStockCount = sizeVariants.filter((v) => {
+        const s = Math.max(0, Math.floor(Number(v?.stock) || 0));
+        const r = Math.max(0, Math.floor(Number(v?.reservedStock) || 0));
+        return s - r > 0;
+      }).length;
+      return {
+        physical,
+        reserved,
+        available,
+        inStockCount,
+        soldOutCount: Math.max(0, sizeVariants.length - inStockCount),
+      };
+    }
+    const physical =
+      formData?.stock !== undefined && formData?.stock !== ''
+        ? Math.max(0, Math.floor(Number(formData.stock) || 0))
+        : formData?.inStock !== false
+        ? 50
+        : 0;
+    const reserved = Math.max(0, Math.floor(Number(formData?.reservedStock) || 0));
+    const available = Math.max(0, physical - reserved);
+    return { physical, reserved, available, inStockCount: available > 0 ? 1 : 0, soldOutCount: 0 };
+  }, [inventoryMode, sizeVariants, formData?.stock, formData?.reservedStock, formData?.inStock]);
+
+  const applySizesListSafely = (nextSizesInput, { requireConfirmOnLoss = true, nextAvailableSizesText } = {}) => {
+    const cleanNextSizes = normalizeSizeList(nextSizesInput);
+    const nextText =
+      typeof nextAvailableSizesText === 'string'
+        ? nextAvailableSizesText
+        : cleanNextSizes.join(', ');
+
+    if (inventoryMode !== 'size') {
+      setFormData((prev) => ({
+        ...prev,
+        availableSizes: nextText,
+      }));
+      return true;
+    }
+
+    const { nextVariants, removedWithInventory } = reconcileSizeVariantsWithSizes(
+      cleanNextSizes,
+      sizeVariants
+    );
+
+    if (requireConfirmOnLoss && removedWithInventory.length > 0) {
+      setPendingRemovalConfirm({
+        nextSizesText: nextText,
+        nextSizesList: cleanNextSizes,
+        removedWithInventory,
+        nextVariants,
+      });
+      return false;
+    }
+
+    setPendingRemovalConfirm(null);
+    const totalPhysical = nextVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+    const totalAvailable = nextVariants.reduce((sum, v) => {
+      const s = Math.max(0, Number(v.stock) || 0);
+      const r = Math.max(0, Number(v.reservedStock) || 0);
+      return sum + Math.max(0, s - r);
+    }, 0);
+
+    setFormData((prev) => ({
+      ...prev,
+      availableSizes: nextText,
+      sizeVariants: nextVariants,
+      stock: totalPhysical,
+      inStock: totalAvailable > 0,
+    }));
+    return true;
+  };
+
+  const handleConfirmPendingSizeRemoval = () => {
+    if (!pendingRemovalConfirm) return;
+    const blockedReserved = pendingRemovalConfirm.removedWithInventory.filter(
+      (item) => item.reservedStock > 0
+    );
+    if (blockedReserved.length > 0) {
+      setInventoryError(
+        `Cannot remove ${blockedReserved.map((b) => b.size).join(', ')} because units are currently reserved by open orders.`
+      );
+      return;
+    }
+
+    const totalPhysical = pendingRemovalConfirm.nextVariants.reduce(
+      (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+      0
+    );
+    const totalAvailable = pendingRemovalConfirm.nextVariants.reduce((sum, v) => {
+      const s = Math.max(0, Number(v.stock) || 0);
+      const r = Math.max(0, Number(v.reservedStock) || 0);
+      return sum + Math.max(0, s - r);
+    }, 0);
+
+    setInventoryError('');
+    setFormData((prev) => ({
+      ...prev,
+      availableSizes: pendingRemovalConfirm.nextSizesList.join(', '),
+      sizeVariants: pendingRemovalConfirm.nextVariants,
+      stock: totalPhysical,
+      inStock: totalAvailable > 0,
+    }));
+    setPendingRemovalConfirm(null);
+  };
+
+  const handleCancelPendingSizeRemoval = () => {
+    setPendingRemovalConfirm(null);
+    setInventoryError('');
+    if (inventoryMode === 'size' && sizeVariants.length > 0) {
+      setFormData((prev) => ({
+        ...prev,
+        availableSizes: sizeVariants.map((v) => v.size).join(', '),
+      }));
+    }
+  };
+
+  const handleAvailableSizesInputChange = (e) => {
+    const rawText = e.target.value;
+    setInventoryError('');
+    setPendingRemovalConfirm(null);
+
+    if (inventoryMode !== 'size') {
+      setFormData((prev) => ({ ...prev, availableSizes: rawText }));
+      return;
+    }
+
+    const parsed = parseCommaSeparatedSizes(rawText);
+    const existingMap = new Map(sizeVariants.map((v) => [normalizeSizeName(v.size), v]));
+    const { nextVariants, removedWithInventory } = reconcileSizeVariantsWithSizes(
+      parsed,
+      sizeVariants
+    );
+
+    // While typing, never silently discard stocked/reserved variants if a size is half-edited
+    if (removedWithInventory.length > 0) {
+      const preserved = [...nextVariants];
+      for (const kept of removedWithInventory) {
+        if (!preserved.some((v) => v.size === kept.size)) {
+          preserved.push(existingMap.get(kept.size) || kept);
+        }
+      }
+      setFormData((prev) => ({
+        ...prev,
+        availableSizes: rawText,
+        sizeVariants: preserved,
+      }));
+      return;
+    }
+
+    // Wait until a complete comma-separated token or non-zero length to replace rows smoothly
+    const nextList = parsed.length > 0 ? nextVariants : sizeVariants;
+    const totalPhysical = nextList.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+    const totalAvailable = nextList.reduce((sum, v) => {
+      const s = Math.max(0, Number(v.stock) || 0);
+      const r = Math.max(0, Number(v.reservedStock) || 0);
+      return sum + Math.max(0, s - r);
+    }, 0);
+
+    setFormData((prev) => ({
+      ...prev,
+      availableSizes: rawText,
+      sizeVariants: parsed.length > 0 ? nextVariants : prev.sizeVariants,
+      stock: parsed.length > 0 ? totalPhysical : prev.stock,
+      inStock: parsed.length > 0 ? totalAvailable > 0 : prev.inStock,
+    }));
+  };
+
+  const handleAvailableSizesBlur = () => {
+    if (inventoryMode !== 'size') return;
+    const parsed = parseCommaSeparatedSizes(formData.availableSizes || '');
+    if (parsed.length === 0) {
+      setInventoryError('At least one size is required.');
+      return;
+    }
+    const { removedWithInventory, nextVariants } = reconcileSizeVariantsWithSizes(
+      parsed,
+      sizeVariants
+    );
+    if (removedWithInventory.length > 0) {
+      setPendingRemovalConfirm({
+        nextSizesText: parsed.join(', '),
+        nextSizesList: parsed,
+        removedWithInventory,
+        nextVariants,
+      });
+    } else {
+      const totalPhysical = nextVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+      const totalAvailable = nextVariants.reduce((sum, v) => {
+        const s = Math.max(0, Number(v.stock) || 0);
+        const r = Math.max(0, Number(v.reservedStock) || 0);
+        return sum + Math.max(0, s - r);
+      }, 0);
+      setFormData((prev) => ({
+        ...prev,
+        availableSizes: parsed.join(', '),
+        sizeVariants: nextVariants,
+        stock: totalPhysical,
+        inStock: totalAvailable > 0,
+      }));
+    }
+  };
+
+  const handleVariantStockChange = (sizeKey, rawValue) => {
+    setInventoryError('');
+    if (rawValue === '') {
+      setFormData((prev) => ({
+        ...prev,
+        sizeVariants: (prev.sizeVariants || []).map((v) =>
+          v.size === sizeKey ? { ...v, stock: '' } : v
+        ),
+      }));
+      return;
+    }
+
+    if (!/^\d+$/.test(String(rawValue).trim())) {
+      setInventoryError(
+        `Stock for size ${sizeKey} must be a whole non-negative integer (no decimals or negatives).`
+      );
+      return;
+    }
+
+    const parsed = parseInt(rawValue, 10);
+    const targetVariant = sizeVariants.find((v) => v.size === sizeKey);
+    const reserved = Math.max(0, Number(targetVariant?.reservedStock) || 0);
+    if (parsed < reserved) {
+      setInventoryError(
+        `Stock for size ${sizeKey} cannot be less than ${reserved} currently reserved unit(s).`
+      );
+    }
+
+    setFormData((prev) => {
+      const updated = (prev.sizeVariants || []).map((v) =>
+        v.size === sizeKey ? { ...v, stock: parsed } : v
+      );
+      const totalPhysical = updated.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+      const totalAvailable = updated.reduce((sum, v) => {
+        const s = Math.max(0, Number(v.stock) || 0);
+        const r = Math.max(0, Number(v.reservedStock) || 0);
+        return sum + Math.max(0, s - r);
+      }, 0);
+      return {
+        ...prev,
+        sizeVariants: updated,
+        stock: totalPhysical,
+        inStock: totalAvailable > 0,
+      };
+    });
+  };
+
+  const handleVariantSkuChange = (sizeKey, skuValue) => {
+    setFormData((prev) => ({
+      ...prev,
+      sizeVariants: (prev.sizeVariants || []).map((v) =>
+        v.size === sizeKey ? { ...v, sku: skuValue } : v
+      ),
+    }));
+  };
+
+  const handleStepVariantStock = (sizeKey, delta) => {
+    const target = sizeVariants.find((v) => v.size === sizeKey);
+    if (!target) return;
+    const current = Math.max(0, Math.floor(Number(target.stock) || 0));
+    const reserved = Math.max(0, Math.floor(Number(target.reservedStock) || 0));
+    const next = Math.max(reserved, current + delta);
+    if (delta < 0 && current <= reserved && reserved > 0) {
+      setInventoryError(
+        `Size ${sizeKey} has ${reserved} unit(s) reserved by open orders and cannot drop lower.`
+      );
+      return;
+    }
+    handleVariantStockChange(sizeKey, String(next));
+  };
+
+  const handleAddCustomSizeVariant = () => {
+    const clean = normalizeSizeName(customSizeDraft);
+    if (!clean) return;
+    if (sizeVariants.some((v) => v.size === clean)) {
+      setInventoryError(`Size "${clean}" already exists.`);
+      return;
+    }
+    const nextSizes = [...sizeVariants.map((v) => v.size), clean];
+    applySizesListSafely(nextSizes, { requireConfirmOnLoss: false });
+    setCustomSizeDraft('');
+    setInventoryError('');
+  };
+
+  const handleRemoveSizeVariantRow = (sizeKey) => {
+    if (sizeVariants.length <= 1) {
+      setInventoryError('At least one size variant is required.');
+      return;
+    }
+    const target = sizeVariants.find((v) => v.size === sizeKey);
+    if (!target) return;
+    if (Number(target.reservedStock || 0) > 0) {
+      setInventoryError(
+        `Cannot remove size ${sizeKey} because ${target.reservedStock} unit(s) are reserved by open orders.`
+      );
+      return;
+    }
+    const remainingSizes = sizeVariants.filter((v) => v.size !== sizeKey).map((v) => v.size);
+    applySizesListSafely(remainingSizes, { requireConfirmOnLoss: true });
+  };
+
+  const handleEnableSizeWiseInventory = () => {
+    const baseSizes = isObjectCategory
+      ? ['ONE SIZE']
+      : normalizeSizeList(
+          parseCommaSeparatedSizes(formData?.availableSizes || '')
+        );
+    const effectiveSizes = baseSizes.length > 0 ? baseSizes : ['28', '30', '32', '34', '36'];
+    setInventoryError('');
+    setPendingRemovalConfirm(null);
+    setFormData((prev) => ({
+      ...prev,
+      inventoryMode: 'size',
+      availableSizes: effectiveSizes.join(', '),
+      sizeVariants: effectiveSizes.map((size) => ({
+        size,
+        stock: 0,
+        reservedStock: 0,
+        sku: '',
+      })),
+      stock: 0,
+      inStock: false,
+    }));
+  };
+
+  const handleFillAllVariantStock = (qty) => {
+    setInventoryError('');
+    setFormData((prev) => {
+      const updated = (prev.sizeVariants || []).map((v) => {
+        const reserved = Math.max(0, Math.floor(Number(v.reservedStock) || 0));
+        return { ...v, stock: Math.max(reserved, qty) };
+      });
+      const totalPhysical = updated.reduce((sum, v) => sum + Number(v.stock || 0), 0);
+      const totalAvailable = updated.reduce(
+        (sum, v) => sum + Math.max(0, Number(v.stock || 0) - Number(v.reservedStock || 0)),
+        0
+      );
+      return {
+        ...prev,
+        sizeVariants: updated,
+        stock: totalPhysical,
+        inStock: totalAvailable > 0,
+      };
+    });
+  };
 
   // Derive active sizes
   const activeSizes = useMemo(() => {
@@ -85,11 +463,27 @@ export default function ProductModal({
     if (presetType === 'denim') {
       sizes = ['28', '30', '32', '34', '36'];
       subCat = 'BAGGY';
-      setFormData((prev) => ({ ...prev, availableSizes: '28, 30, 32, 34, 36', subCategory: 'BAGGY' }));
+      const ok = applySizesListSafely(sizes, {
+        requireConfirmOnLoss: true,
+        nextAvailableSizesText: '28, 30, 32, 34, 36',
+      });
+      setFormData((prev) => ({
+        ...prev,
+        subCategory: 'BAGGY',
+        ...(ok ? { availableSizes: '28, 30, 32, 34, 36' } : {}),
+      }));
     } else if (presetType === 'tops') {
       sizes = ['S', 'M', 'L', 'XL', 'XXL'];
       subCat = 'TOPS';
-      setFormData((prev) => ({ ...prev, availableSizes: 'S, M, L, XL, XXL', subCategory: 'TOPS' }));
+      const ok = applySizesListSafely(sizes, {
+        requireConfirmOnLoss: true,
+        nextAvailableSizesText: 'S, M, L, XL, XXL',
+      });
+      setFormData((prev) => ({
+        ...prev,
+        subCategory: 'TOPS',
+        ...(ok ? { availableSizes: 'S, M, L, XL, XXL' } : {}),
+      }));
     }
     const full = buildCompleteMeasurements(sizes, subCat, formData.category);
     setFormData((prev) => ({
@@ -442,6 +836,85 @@ export default function ProductModal({
       }
     }
     setScheduleError('');
+
+    if (pendingRemovalConfirm) {
+      e.preventDefault();
+      setInventoryError('Please confirm or cancel the pending size removal before saving.');
+      return;
+    }
+
+    if (inventoryMode === 'size') {
+      if (!isObjectCategory) {
+        const parsedSizes = parseCommaSeparatedSizes(formData.availableSizes || '');
+        if (parsedSizes.length === 0) {
+          e.preventDefault();
+          setInventoryError('At least one size is required.');
+          return;
+        }
+        const { removedWithInventory } = reconcileSizeVariantsWithSizes(parsedSizes, sizeVariants);
+        if (removedWithInventory.length > 0) {
+          e.preventDefault();
+          setPendingRemovalConfirm({
+            nextSizesText: parsedSizes.join(', '),
+            nextSizesList: parsedSizes,
+            removedWithInventory,
+            nextVariants: reconcileSizeVariantsWithSizes(parsedSizes, sizeVariants).nextVariants,
+          });
+          setInventoryError('Please confirm removing size(s) that still have stock or reservations.');
+          return;
+        }
+      }
+
+      if (sizeVariants.length === 0) {
+        e.preventDefault();
+        setInventoryError('Configure at least one size inventory row before saving.');
+        return;
+      }
+
+      for (const v of sizeVariants) {
+        if (v.stock === '' || v.stock === null || v.stock === undefined) {
+          e.preventDefault();
+          setInventoryError(`Enter a valid whole stock number (0 or higher) for size ${v.size}.`);
+          return;
+        }
+        const numStock = Number(v.stock);
+        if (!Number.isInteger(numStock) || numStock < 0) {
+          e.preventDefault();
+          setInventoryError(`Stock for size ${v.size} must be a non-negative integer.`);
+          return;
+        }
+        const reserved = Math.max(0, Number(v.reservedStock) || 0);
+        if (numStock < reserved) {
+          e.preventDefault();
+          setInventoryError(
+            `Stock for size ${v.size} (${numStock}) cannot be less than reserved units (${reserved}).`
+          );
+          return;
+        }
+      }
+    } else {
+      const legacyStockNum = Number(formData.stock);
+      const legacyReserved = Math.max(0, Number(formData.reservedStock) || 0);
+      if (
+        formData.stock === '' ||
+        !Number.isFinite(legacyStockNum) ||
+        !Number.isInteger(legacyStockNum) ||
+        legacyStockNum < 0
+      ) {
+        e.preventDefault();
+        setInventoryError('Legacy stock quantity must be a non-negative whole number.');
+        return;
+      }
+      if (legacyStockNum < legacyReserved) {
+        e.preventDefault();
+        setInventoryError(
+          `Stock (${legacyStockNum}) cannot be less than reserved units (${legacyReserved}).`
+        );
+        return;
+      }
+    }
+
+    setInventoryError('');
     onSubmit(e);
   };
 
@@ -532,20 +1005,29 @@ export default function ProductModal({
                   const newCat = e.target.value;
                   const isObj = String(newCat).toUpperCase().includes('OBJECT');
                   const defaultSub = isObj ? 'BAGS' : 'BAGGY';
-                  setFormData((prev) => ({
-                    ...prev,
-                    category: newCat,
-                    subCategory: defaultSub,
-                    fit: defaultSub.toLowerCase(),
-                    swipeCategory: defaultSub.toLowerCase(),
-                    availableSizes: isObj
-                      ? 'ONE SIZE'
-                      : prev.availableSizes === 'ONE SIZE'
-                      ? '28, 30, 32, 34, 36'
-                      : prev.availableSizes || '28, 30, 32, 34, 36',
-                    measurements: isObj ? null : prev.measurements,
-                    sizeChartImage: isObj ? '' : prev.sizeChartImage,
-                  }));
+                  const nextSizesText = isObj
+                    ? 'ONE SIZE'
+                    : formData.availableSizes === 'ONE SIZE'
+                    ? '28, 30, 32, 34, 36'
+                    : formData.availableSizes || '28, 30, 32, 34, 36';
+                  const nextSizesArr = parseCommaSeparatedSizes(nextSizesText);
+                  setFormData((prev) => {
+                    const nextVariants =
+                      prev.inventoryMode === 'size'
+                        ? reconcileSizeVariantsWithSizes(nextSizesArr, prev.sizeVariants).nextVariants
+                        : prev.sizeVariants;
+                    return {
+                      ...prev,
+                      category: newCat,
+                      subCategory: defaultSub,
+                      fit: defaultSub.toLowerCase(),
+                      swipeCategory: defaultSub.toLowerCase(),
+                      availableSizes: nextSizesText,
+                      ...(prev.inventoryMode === 'size' ? { sizeVariants: nextVariants } : {}),
+                      measurements: isObj ? null : prev.measurements,
+                      sizeChartImage: isObj ? '' : prev.sizeChartImage,
+                    };
+                  });
                 }}
               >
                 <option value="VEYN-SELECTS">VEYN-SELECTS</option>
@@ -632,15 +1114,17 @@ export default function ProductModal({
 
             {!isObjectCategory && (
               <div className="admin-form-group">
-                <label className="admin-form-label">AVAILABLE SIZES (COMMA SEPARATED)</label>
+                <label className="admin-form-label" htmlFor="product-available-sizes-input">
+                  AVAILABLE SIZES (COMMA SEPARATED)
+                </label>
                 <input
+                  id="product-available-sizes-input"
                   type="text"
                   className="admin-form-input"
                   value={formData.availableSizes ?? ''}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, availableSizes: e.target.value }))
-                  }
-                  placeholder="28, 30, 32, 34, 36"
+                  onChange={handleAvailableSizesInputChange}
+                  onBlur={handleAvailableSizesBlur}
+                  placeholder="S, M, L, XL, XXL or 28, 30, 32, 34"
                 />
               </div>
             )}
@@ -1087,174 +1571,403 @@ export default function ProductModal({
               <span>Highlight as Featured Product</span>
             </label>
 
-            {/* Dedicated Stock Input Box */}
-            <div
-              style={{
-                marginTop: '6px',
-                paddingTop: '12px',
-                borderTop: '1px solid #e2e8f0',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <label
-                  className="admin-form-label"
-                  style={{
-                    marginBottom: 0,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    letterSpacing: '0.5px',
-                    color: '#0f172a',
-                  }}
-                >
-                  STOCK QUANTITY / INVENTORY *
-                </label>
+            {/* Dedicated Size-Wise Inventory Box (with Legacy Backward Compatibility) */}
+            <div className="product-modal__inventory-box" id="product-inventory-section">
+              <div className="product-modal__inventory-header">
+                <div className="product-modal__inventory-title-group">
+                  <label className="admin-form-label product-modal__inventory-heading">
+                    {inventoryMode === 'size'
+                      ? 'SIZE-WISE INVENTORY *'
+                      : 'LEGACY GLOBAL INVENTORY *'}
+                  </label>
+                  <span
+                    className={`product-modal__inventory-mode-badge ${
+                      inventoryMode === 'size'
+                        ? 'product-modal__inventory-mode-badge--size'
+                        : 'product-modal__inventory-mode-badge--legacy'
+                    }`}
+                  >
+                    {inventoryMode === 'size' ? 'PER-SIZE TRACKING' : 'LEGACY GLOBAL MODE'}
+                  </span>
+                </div>
+
                 <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    backgroundColor:
-                      Number(
-                        formData.stock !== undefined
-                          ? formData.stock
-                          : formData.inStock !== false
-                          ? 50
-                          : 0
-                      ) > 0
-                        ? '#dcfce7'
-                        : '#fee2e2',
-                    color:
-                      Number(
-                        formData.stock !== undefined
-                          ? formData.stock
-                          : formData.inStock !== false
-                          ? 50
-                          : 0
-                      ) > 0
-                        ? '#15803d'
-                        : '#b91c1c',
-                  }}
+                  className={`product-modal__inventory-status-pill ${
+                    inventoryTotals.available > 0
+                      ? 'product-modal__inventory-status-pill--ok'
+                      : 'product-modal__inventory-status-pill--out'
+                  }`}
                 >
-                  {Number(
-                    formData.stock !== undefined
-                      ? formData.stock
-                      : formData.inStock !== false
-                      ? 50
-                      : 0
-                  ) > 0
-                    ? `✓ IN STOCK (${
-                        formData.stock !== undefined
-                          ? formData.stock
-                          : formData.inStock !== false
-                          ? 50
-                          : 0
-                      } UNITS)`
-                    : '✕ OUT OF STOCK (0 UNITS)'}
+                  {inventoryTotals.available > 0
+                    ? `✓ AVAIL ${inventoryTotals.available} / ${inventoryTotals.physical} UNITS`
+                    : `✕ SOLD OUT (${inventoryTotals.physical} PHYSICAL${
+                        inventoryTotals.reserved > 0
+                          ? `, ${inventoryTotals.reserved} RESERVED`
+                          : ''
+                      })`}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="number"
-                  className="admin-form-input"
-                  min="0"
-                  step="1"
-                  value={
-                    formData.stock !== undefined
-                      ? formData.stock
-                      : formData.inStock !== false
-                      ? 50
-                      : 0
-                  }
-                  onChange={(e) => {
-                    const rawVal = e.target.value;
-                    const val =
-                      rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
-                    setFormData((prev) => ({
-                      ...prev,
-                      stock: val,
-                      inStock: val === '' || Number(val) > 0,
-                    }));
-                  }}
-                  placeholder="e.g. 50"
-                  required
-                  style={{
-                    height: '38px',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    flex: '1 1 120px',
-                    minWidth: 0,
-                  }}
-                />
+              {inventoryMode === 'size' ? (
+                <>
+                  {/* Quick Stock Fill & Custom Size Controls */}
+                  <div className="product-modal__inventory-toolbar">
+                    <div className="product-modal__inventory-presets">
+                      <span className="product-modal__inventory-presets-label">Quick fill all:</span>
+                      {[0, 10, 25, 50].map((qty) => (
+                        <button
+                          key={qty}
+                          type="button"
+                          className="product-modal__inventory-preset-btn"
+                          onClick={() => handleFillAllVariantStock(qty)}
+                        >
+                          {qty === 0 ? 'All 0' : `${qty}`}
+                        </button>
+                      ))}
+                    </div>
 
-                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                  {[
-                    { label: 'Out of Stock', val: 0 },
-                    { label: '10', val: 10 },
-                    { label: '50', val: 50 },
-                    { label: '100', val: 100 },
-                  ].map((preset) => {
-                    const currentStock = Number(
-                      formData.stock !== undefined
-                        ? formData.stock
-                        : formData.inStock !== false
-                        ? 50
-                        : 0
-                    );
-                    const isSelected = currentStock === preset.val;
-                    return (
-                      <button
-                        key={preset.val}
-                        type="button"
-                        onClick={() =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            stock: preset.val,
-                            inStock: preset.val > 0,
-                          }))
-                        }
-                        style={{
-                          padding: '6px 10px',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          border: isSelected
-                            ? '1px solid #0f172a'
-                            : '1px solid #cbd5e1',
-                          borderRadius: '6px',
-                          background: isSelected ? '#0f172a' : '#ffffff',
-                          color: isSelected ? '#ffffff' : '#334155',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
+                    {!isObjectCategory && (
+                      <div className="product-modal__inventory-add-size">
+                        <input
+                          type="text"
+                          className="admin-form-input product-modal__inventory-add-input"
+                          value={customSizeDraft}
+                          onChange={(e) => setCustomSizeDraft(e.target.value.toUpperCase())}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomSizeVariant();
+                            }
+                          }}
+                          placeholder="Add size (e.g. XXL)"
+                        />
+                        <button
+                          type="button"
+                          className="product-modal__inventory-add-btn"
+                          onClick={handleAddCustomSizeVariant}
+                        >
+                          + Add Size
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Pending Size Removal Confirmation Prompt */}
+                  {pendingRemovalConfirm && (
+                    <div
+                      className="product-modal__removal-confirm"
+                      role="alertdialog"
+                      aria-label="Confirm size removal"
+                    >
+                      <div className="product-modal__removal-confirm-text">
+                        <strong>Confirm size removal</strong>
+                        <span>
+                          Removing:{' '}
+                          {pendingRemovalConfirm.removedWithInventory
+                            .map(
+                              (r) =>
+                                `${r.size} (${r.stock} stock${
+                                  r.reservedStock > 0 ? `, ${r.reservedStock} reserved` : ''
+                                })`
+                            )
+                            .join(', ')}
+                        </span>
+                      </div>
+                      <div className="product-modal__removal-confirm-actions">
+                        <button
+                          type="button"
+                          className="product-modal__removal-btn product-modal__removal-btn--cancel"
+                          onClick={handleCancelPendingSizeRemoval}
+                        >
+                          Keep Size(s)
+                        </button>
+                        {pendingRemovalConfirm.removedWithInventory.every(
+                          (r) => r.reservedStock === 0
+                        ) && (
+                          <button
+                            type="button"
+                            className="product-modal__removal-btn product-modal__removal-btn--danger"
+                            onClick={handleConfirmPendingSizeRemoval}
+                          >
+                            Confirm Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Per-Size Stock Rows Table */}
+                  <div className="product-modal__variants-table-wrap">
+                    <table className="product-modal__variants-table">
+                      <thead>
+                        <tr>
+                          <th>SIZE</th>
+                          <th>PHYSICAL STOCK</th>
+                          <th>RESERVED</th>
+                          <th>AVAILABLE</th>
+                          <th>SKU (OPT)</th>
+                          <th>STATUS</th>
+                          <th style={{ textAlign: 'right' }}>ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sizeVariants.map((variant) => {
+                          const numericStock =
+                            variant.stock === ''
+                              ? 0
+                              : Math.max(0, Math.floor(Number(variant.stock) || 0));
+                          const reserved = Math.max(
+                            0,
+                            Math.floor(Number(variant.reservedStock) || 0)
+                          );
+                          const available = Math.max(0, numericStock - reserved);
+                          const isOut = available <= 0;
+
+                          return (
+                            <tr
+                              key={variant.size}
+                              className={isOut ? 'product-modal__variant-row--out' : ''}
+                              data-size-row={variant.size}
+                            >
+                              <td>
+                                <span className="product-modal__variant-size-pill">
+                                  {variant.size}
+                                </span>
+                              </td>
+                              <td>
+                                <div className="product-modal__variant-qty-control">
+                                  <button
+                                    type="button"
+                                    className="product-modal__variant-step-btn"
+                                    aria-label={`Decrease stock for ${variant.size}`}
+                                    onClick={() => handleStepVariantStock(variant.size, -1)}
+                                    disabled={numericStock <= reserved}
+                                  >
+                                    −
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min={reserved}
+                                    step="1"
+                                    className="admin-form-input product-modal__variant-qty-input"
+                                    aria-label={`Stock quantity for size ${variant.size}`}
+                                    value={variant.stock === '' ? '' : variant.stock}
+                                    onChange={(e) =>
+                                      handleVariantStockChange(variant.size, e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === '.' || e.key === '-' || e.key === 'e') {
+                                        e.preventDefault();
+                                        setInventoryError(
+                                          `Stock for size ${variant.size} must be a non-negative whole number.`
+                                        );
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="product-modal__variant-step-btn"
+                                    aria-label={`Increase stock for ${variant.size}`}
+                                    onClick={() => handleStepVariantStock(variant.size, 1)}
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </td>
+                              <td>
+                                <span
+                                  className={`product-modal__variant-reserved ${
+                                    reserved > 0 ? 'product-modal__variant-reserved--active' : ''
+                                  }`}
+                                >
+                                  {reserved}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  className={`product-modal__variant-avail ${
+                                    isOut
+                                      ? 'product-modal__variant-avail--out'
+                                      : 'product-modal__variant-avail--ok'
+                                  }`}
+                                >
+                                  {available}
+                                </span>
+                              </td>
+                              <td>
+                                <input
+                                  type="text"
+                                  className="admin-form-input product-modal__variant-sku-input"
+                                  placeholder="Optional SKU"
+                                  value={variant.sku || ''}
+                                  onChange={(e) =>
+                                    handleVariantSkuChange(variant.size, e.target.value)
+                                  }
+                                />
+                              </td>
+                              <td>
+                                <span
+                                  className={`product-modal__variant-status ${
+                                    isOut
+                                      ? 'product-modal__variant-status--out'
+                                      : 'product-modal__variant-status--ok'
+                                  }`}
+                                >
+                                  {isOut ? 'SOLD OUT' : 'IN STOCK'}
+                                </span>
+                              </td>
+                              <td style={{ textAlign: 'right' }}>
+                                <div className="product-modal__variant-actions">
+                                  <button
+                                    type="button"
+                                    className="product-modal__variant-action-btn"
+                                    onClick={() =>
+                                      handleVariantStockChange(variant.size, String(reserved))
+                                    }
+                                    disabled={numericStock === reserved}
+                                    title={
+                                      reserved > 0
+                                        ? `Cannot go below ${reserved} reserved units`
+                                        : 'Set stock to 0 (Sold Out)'
+                                    }
+                                  >
+                                    Zero
+                                  </button>
+                                  {!isObjectCategory && sizeVariants.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className="product-modal__variant-action-btn product-modal__variant-action-btn--remove"
+                                      onClick={() => handleRemoveSizeVariantRow(variant.size)}
+                                      disabled={reserved > 0}
+                                      title={
+                                        reserved > 0
+                                          ? 'Reserved size cannot be removed'
+                                          : `Remove size ${variant.size}`
+                                      }
+                                    >
+                                      ×
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Inventory Totals Summary Strip */}
+                  <div className="product-modal__inventory-summary-strip">
+                    <span>
+                      <strong>Total Physical:</strong> {inventoryTotals.physical}
+                    </span>
+                    <span>
+                      <strong>Total Reserved:</strong> {inventoryTotals.reserved}
+                    </span>
+                    <span>
+                      <strong>Total Available:</strong> {inventoryTotals.available}
+                    </span>
+                    <span>
+                      <strong>Sizes In Stock:</strong> {inventoryTotals.inStockCount}/
+                      {sizeVariants.length}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                /* Legacy Global Inventory Editor (Existing Products Not Yet Converted) */
+                <div className="product-modal__legacy-inventory-wrap">
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="number"
+                      className="admin-form-input"
+                      min={inventoryTotals.reserved}
+                      step="1"
+                      value={
+                        formData.stock !== undefined
+                          ? formData.stock
+                          : formData.inStock !== false
+                          ? 50
+                          : 0
+                      }
+                      onChange={(e) => {
+                        setInventoryError('');
+                        const rawVal = e.target.value;
+                        const val =
+                          rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
+                        setFormData((prev) => ({
+                          ...prev,
+                          stock: val,
+                          inStock: val === '' || Number(val) > Number(prev.reservedStock || 0),
+                        }));
+                      }}
+                      placeholder="e.g. 50"
+                      required
+                      style={{
+                        height: '38px',
+                        fontWeight: 600,
+                        fontSize: '13px',
+                        flex: '1 1 120px',
+                        minWidth: 0,
+                      }}
+                    />
+
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                      {[0, 10, 50, 100].map((val) => {
+                        const currentStock = Number(
+                          formData.stock !== undefined
+                            ? formData.stock
+                            : formData.inStock !== false
+                            ? 50
+                            : 0
+                        );
+                        const isSelected = currentStock === val;
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                stock: Math.max(Number(prev.reservedStock || 0), val),
+                                inStock: val > Number(prev.reservedStock || 0),
+                              }))
+                            }
+                            className={`product-modal__inventory-preset-btn ${
+                              isSelected ? 'product-modal__inventory-preset-btn--active' : ''
+                            }`}
+                          >
+                            {val === 0 ? 'Out of Stock' : val}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="product-modal__legacy-upgrade-banner">
+                    <div className="product-modal__legacy-upgrade-text">
+                      <strong>Legacy global stock active ({inventoryTotals.physical} units)</strong>
+                      <span>
+                        Legacy stock applies globally until you configure exact per-size quantities.
+                        Converting does not auto-split legacy stock.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="product-modal__legacy-upgrade-btn"
+                      onClick={handleEnableSizeWiseInventory}
+                    >
+                      Configure Size-Wise Inventory
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <span
-                style={{
-                  fontSize: '11px',
-                  color: '#64748b',
-                  lineHeight: '1.4',
-                }}
-              >
-                Set available product inventory. When stock is 0, product is marked as SOLD OUT on catalog and WhatsApp ordering.
-              </span>
+              {inventoryError && (
+                <div className="product-modal__inventory-error" role="alert">
+                  {inventoryError}
+                </div>
+              )}
             </div>
           </div>
 

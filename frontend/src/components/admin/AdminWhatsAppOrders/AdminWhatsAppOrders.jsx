@@ -418,7 +418,7 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                             <span className={`admin-order-status-badge admin-order-status-badge--${ord.status || 'pending'}`}>
                               {STATUS_LABELS[ord.status] || ord.status}
                             </span>
-                            <div style={{ marginTop: '4px' }}>
+                            <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                               <span
                                 className={`admin-badge admin-badge--${
                                   ord.paymentStatus === 'paid' ? 'vip' : 'standard'
@@ -427,6 +427,28 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                               >
                                 {ord.paymentStatus === 'paid' ? 'PAID' : 'PAYMENT PENDING'}
                               </span>
+                              {ord.inventoryStatus && ord.inventoryStatus !== 'none' && (
+                                <span
+                                  className="admin-badge"
+                                  style={{
+                                    fontSize: '10px',
+                                    backgroundColor:
+                                      ord.inventoryStatus === 'committed'
+                                        ? '#dcfce7'
+                                        : ord.inventoryStatus === 'released'
+                                        ? '#f1f5f9'
+                                        : '#fef3c7',
+                                    color:
+                                      ord.inventoryStatus === 'committed'
+                                        ? '#15803d'
+                                        : ord.inventoryStatus === 'released'
+                                        ? '#475569'
+                                        : '#b45309',
+                                  }}
+                                >
+                                  STOCK: {String(ord.inventoryStatus).toUpperCase()}
+                                </span>
+                              )}
                             </div>
                           </td>
 

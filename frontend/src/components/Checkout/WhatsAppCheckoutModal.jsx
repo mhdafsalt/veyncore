@@ -113,6 +113,7 @@ export default function WhatsAppCheckoutModal() {
     closeCheckout,
     appliedDiscount,
     revalidateCoupon,
+    revalidateCartInventory,
   } = useCart();
 
   const { user, isAuthenticated, addresses } = useAuth();
@@ -132,6 +133,7 @@ export default function WhatsAppCheckoutModal() {
   // Submission / Loading / Fallback States
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [popupBlockedUrl, setPopupBlockedUrl] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
   const [orderId, setOrderId] = useState('');
 
   const modalRef = useRef(null);
@@ -144,7 +146,15 @@ export default function WhatsAppCheckoutModal() {
       setErrors({});
       setTouched({});
       setPopupBlockedUrl('');
+      setCheckoutError('');
       setIsSubmitting(false);
+      if (checkoutSource === 'cart_drawer' && revalidateCartInventory) {
+        revalidateCartInventory().then((res) => {
+          if (res && res.ok === false && res.issues?.length > 0) {
+            setCheckoutError(res.issues[0]);
+          }
+        });
+      }
 
       // Pre-fill user data if logged in
       if (user) {
@@ -475,6 +485,7 @@ export default function WhatsAppCheckoutModal() {
     }
 
     setIsSubmitting(true);
+    setCheckoutError('');
 
     try {
       // Revalidate applied coupon against backend before generating final order
@@ -504,7 +515,7 @@ export default function WhatsAppCheckoutModal() {
           pincode: (formData.pincode || '').trim(),
         },
         items: items.map((item) => ({
-          productId: item.productId || item._id || item.id || null,
+          productId: item.productId || item._id || null,
           handle: item.handle || '',
           title: item.title || 'Product',
           color: item.variant || item.color || item.fit || 'Standard',
@@ -520,37 +531,53 @@ export default function WhatsAppCheckoutModal() {
         orderRef: currentRef,
       };
 
-      // 2. Persist Order in MongoDB before WhatsApp Redirection
+      // 2. Authoritative Server-Side Stock Validation & Reservation in MongoDB before WhatsApp
+      let orderRes;
+      let orderJson;
       try {
-        const orderRes = await fetch(`${API_BASE_URL}/api/orders`, {
+        orderRes = await fetch(`${API_BASE_URL}/api/orders`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(orderPayload),
         });
-        const orderJson = await orderRes.json();
-        if (orderRes.ok && orderJson.success) {
-          if (orderJson.orderNumber) {
-            currentRef = orderJson.orderNumber;
-            setOrderId(currentRef);
-          }
-          if (orderJson.order) {
-            verifiedSummary = {
-              subtotal: orderJson.order.subtotal,
-              discountCode: orderJson.order.discountCode,
-              discountAmount: orderJson.order.discountAmount,
-              couponType: orderJson.order.couponType,
-              targetCategoryName: orderJson.order.targetCategoryName,
-              targetProductTitle: orderJson.order.targetProductTitle,
-              minOrderValue: orderJson.order.minOrderValue,
-              eligibleSubtotal: orderJson.order.eligibleSubtotal,
-              shippingFee: orderJson.order.shippingFee,
-              totalAmount: orderJson.order.totalAmount,
-            };
-          }
+        orderJson = await orderRes.json().catch(() => ({}));
+      } catch (networkErr) {
+        setCheckoutError(
+          'Unable to verify live inventory right now. Please check your connection and try again.'
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (!orderRes.ok || !orderJson?.success) {
+        const errMessage =
+          orderJson?.message ||
+          'One or more items in your order are no longer available in the requested quantity.';
+        setCheckoutError(errMessage);
+        if (checkoutSource === 'cart_drawer' && revalidateCartInventory) {
+          revalidateCartInventory().catch(() => {});
         }
-      } catch (persistErr) {
-        console.warn('[WhatsApp Checkout] Backend order persist warning:', persistErr.message);
-        // Fail-safe: continue with client reference so customer is never blocked
+        setIsSubmitting(false);
+        return;
+      }
+
+      if (orderJson.orderNumber) {
+        currentRef = orderJson.orderNumber;
+        setOrderId(currentRef);
+      }
+      if (orderJson.order) {
+        verifiedSummary = {
+          subtotal: orderJson.order.subtotal,
+          discountCode: orderJson.order.discountCode,
+          discountAmount: orderJson.order.discountAmount,
+          couponType: orderJson.order.couponType,
+          targetCategoryName: orderJson.order.targetCategoryName,
+          targetProductTitle: orderJson.order.targetProductTitle,
+          minOrderValue: orderJson.order.minOrderValue,
+          eligibleSubtotal: orderJson.order.eligibleSubtotal,
+          shippingFee: orderJson.order.shippingFee,
+          totalAmount: orderJson.order.totalAmount,
+        };
       }
 
       // 3. Construct WhatsApp Message with Order Reference & Verified Totals
@@ -822,6 +849,14 @@ export default function WhatsAppCheckoutModal() {
                 </div>
               </div>
             </div>
+
+            {/* Server Stock / Checkout Error Banner */}
+            {checkoutError && (
+              <div className="wa-checkout-error-alert" role="alert" id="wa-checkout-error-alert">
+                <strong>Order Cannot Be Placed</strong>
+                <span>{checkoutError}</span>
+              </div>
+            )}
 
             {/* Pop-up Blocker Fallback Banner */}
             {popupBlockedUrl && (

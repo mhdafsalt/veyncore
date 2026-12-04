@@ -58,6 +58,70 @@ const orderItemSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    sku: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+  },
+  { _id: false }
+);
+
+const inventoryReservationSchema = new mongoose.Schema(
+  {
+    productId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Product',
+      required: true,
+    },
+    productHandle: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    title: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    size: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: 'ONE SIZE',
+    },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
+    inventoryMode: {
+      type: String,
+      enum: ['legacy', 'size'],
+      default: 'legacy',
+    },
+    sku: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    state: {
+      type: String,
+      enum: ['reserved', 'committed', 'released'],
+      default: 'reserved',
+    },
+    reservedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    committedAt: {
+      type: Date,
+      default: null,
+    },
+    releasedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { _id: false }
 );
@@ -180,6 +244,16 @@ const orderSchema = new mongoose.Schema(
     whatsappHandoffAt: {
       type: Date,
       default: null,
+    },
+    inventoryStatus: {
+      type: String,
+      enum: ['none', 'reserved', 'committed', 'released'],
+      default: 'none',
+      index: true,
+    },
+    inventoryReservations: {
+      type: [inventoryReservationSchema],
+      default: [],
     },
     source: {
       type: String,

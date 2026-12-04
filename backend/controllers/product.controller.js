@@ -16,6 +16,142 @@ import Product, {
   parseScheduledPublishTimestamp,
   publishDueScheduledProducts,
 } from '../models/product.model.js';
+import {
+  computeInventorySummary,
+  normalizeSizeList,
+  sanitizeSizeVariants,
+  validateNonNegativeInteger,
+} from '../utils/inventoryUtils.js';
+
+const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) => {
+  const hasSizeVariantsInPayload = payload.sizeVariants !== undefined;
+  const requestedMode = payload.inventoryMode;
+
+  // Determine target inventory mode safely
+  let targetMode;
+  if (requestedMode === 'size' || (hasSizeVariantsInPayload && requestedMode !== 'legacy')) {
+    targetMode = 'size';
+  } else if (requestedMode === 'legacy') {
+    targetMode = 'legacy';
+  } else if (existingProduct?.inventoryMode === 'size') {
+    targetMode = 'size';
+  } else {
+    targetMode = 'legacy';
+  }
+
+  if (targetMode === 'size') {
+    // Switching from existing size product without sending sizeVariants (e.g. partial edit / publish)
+    if (!hasSizeVariantsInPayload && existingProduct?.inventoryMode === 'size') {
+      const summary = computeInventorySummary(existingProduct);
+      return {
+        updates: {
+          inventoryMode: 'size',
+          sizeVariants: existingProduct.sizeVariants || [],
+          availableSizes:
+            summary.variants.length > 0
+              ? summary.variants.map((v) => v.size)
+              : normalizeSizeList(existingProduct.availableSizes),
+          stock: summary.totalPhysicalStock,
+          reservedStock: summary.totalReservedStock,
+          availableStock: summary.totalAvailableStock,
+          inStock: summary.inStock,
+        },
+      };
+    }
+
+    if (!Array.isArray(payload.sizeVariants) || payload.sizeVariants.length === 0) {
+      return {
+        error: 'At least one size variant is required when using size-wise inventory mode.',
+      };
+    }
+
+    const validation = sanitizeSizeVariants(
+      payload.sizeVariants,
+      existingProduct?.sizeVariants || [],
+      { preserveExistingReservations: Boolean(existingProduct) }
+    );
+    if (!validation.ok) {
+      return { error: validation.errors[0] || 'Invalid size-wise inventory data.' };
+    }
+
+    const summary = computeInventorySummary({
+      inventoryMode: 'size',
+      sizeVariants: validation.variants,
+    });
+
+    return {
+      updates: {
+        inventoryMode: 'size',
+        sizeVariants: validation.variants,
+        availableSizes: validation.variants.map((v) => v.size),
+        stock: summary.totalPhysicalStock,
+        reservedStock: summary.totalReservedStock,
+        availableStock: summary.totalAvailableStock,
+        inStock: summary.inStock,
+      },
+    };
+  }
+
+  // Legacy mode validation & preservation
+  if (
+    existingProduct?.inventoryMode === 'size' &&
+    requestedMode === 'legacy' &&
+    Number(existingProduct?.reservedStock || 0) > 0
+  ) {
+    return {
+      error:
+        'Cannot switch back to legacy inventory while this product has active order reservations.',
+    };
+  }
+
+  let nextPhysicalStock;
+  if (payload.stock !== undefined) {
+    const stockCheck = validateNonNegativeInteger(payload.stock, 'Stock quantity');
+    if (!stockCheck.valid) {
+      return { error: stockCheck.error };
+    }
+    nextPhysicalStock = stockCheck.value;
+  } else if (payload.inStock !== undefined) {
+    nextPhysicalStock = payload.inStock ? Number(existingProduct?.stock) || 50 : 0;
+  } else if (existingProduct) {
+    nextPhysicalStock = Math.max(0, Math.floor(Number(existingProduct.stock) || 0));
+  } else {
+    nextPhysicalStock = 50;
+  }
+
+  const existingReserved =
+    existingProduct && existingProduct.inventoryMode !== 'size'
+      ? Math.max(0, Math.floor(Number(existingProduct.reservedStock) || 0))
+      : 0;
+
+  if (nextPhysicalStock < existingReserved) {
+    return {
+      error: `Cannot set stock to ${nextPhysicalStock} because ${existingReserved} unit(s) are currently reserved by open orders.`,
+    };
+  }
+
+  const available = Math.max(0, nextPhysicalStock - existingReserved);
+  const legacyUpdates = {
+    inventoryMode: 'legacy',
+    stock: nextPhysicalStock,
+    reservedStock: existingReserved,
+    availableStock: available,
+    inStock: available > 0,
+  };
+
+  if (requestedMode === 'legacy' && existingProduct?.inventoryMode === 'size') {
+    legacyUpdates.sizeVariants = [];
+  }
+
+  if (payload.availableSizes !== undefined) {
+    const cleanSizes = normalizeSizeList(payload.availableSizes);
+    if (cleanSizes.length > 0) {
+      legacyUpdates.availableSizes = cleanSizes;
+    }
+  }
+
+  return { updates: legacyUpdates };
+};
 
 const sanitizeProductSelectStory = (story, product = {}) => {
   const isObj = Boolean(product?.isObject || product?.category === 'VEYN-OBJECTS');
@@ -725,12 +861,14 @@ export const createProduct = async (req, res) => {
       data.isObject = true;
     }
 
-    if (data.stock !== undefined) {
-      data.stock = Math.max(0, Number(data.stock) || 0);
-      data.inStock = data.stock > 0;
-    } else if (data.inStock !== undefined) {
-      data.stock = data.inStock ? 50 : 0;
+    const inventoryCheck = resolveProductInventoryUpdates(data, null);
+    if (inventoryCheck.error) {
+      return res.status(400).json({
+        success: false,
+        message: inventoryCheck.error,
+      });
     }
+    Object.assign(data, inventoryCheck.updates);
 
     if (data.sizeChartImage) {
       data.sizeChartImage = String(data.sizeChartImage).trim();
@@ -848,13 +986,6 @@ export const updateProduct = async (req, res) => {
       updates.isObject = false;
     }
 
-    if (updates.stock !== undefined) {
-      updates.stock = Math.max(0, Number(updates.stock) || 0);
-      updates.inStock = updates.stock > 0;
-    } else if (updates.inStock !== undefined && updates.stock === undefined) {
-      updates.stock = updates.inStock ? 50 : 0;
-    }
-
     if (updates.sizeChartImage !== undefined) {
       updates.sizeChartImage = String(updates.sizeChartImage).trim();
     }
@@ -874,6 +1005,17 @@ export const updateProduct = async (req, res) => {
         message: 'Product not found.',
       });
     }
+
+    delete updates.reservedStock;
+    delete updates.availableStock;
+    const inventoryUpdateCheck = resolveProductInventoryUpdates(updates, existingBeforeUpdate);
+    if (inventoryUpdateCheck.error) {
+      return res.status(400).json({
+        success: false,
+        message: inventoryUpdateCheck.error,
+      });
+    }
+    Object.assign(updates, inventoryUpdateCheck.updates);
 
     const incomingUpdateMedia =
       updates.productGif !== undefined

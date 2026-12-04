@@ -8,6 +8,12 @@ import { useCart, UPSELL_PRODUCTS } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { parseNumericPrice } from '@/lib/priceUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import {
+  computeInventorySummary,
+  getFirstAvailableSize,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+} from '@/lib/inventoryUtils';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
 
@@ -24,6 +30,8 @@ export default function CartDrawer() {
     appliedDiscount,
     discountAmount,
     finalTotal,
+    stockNotice,
+    clearStockNotice,
     openCheckout,
   } = useCart();
 
@@ -47,15 +55,21 @@ export default function CartDrawer() {
             const rawPrice = parseNumericPrice(p.price ?? p.salePrice, 1299);
             const rawCompare = p.comparePrice || p.regularPrice ? parseNumericPrice(p.comparePrice || p.regularPrice, null) : null;
             const mainImg = p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg';
-            const availableSizes = p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34'];
+            const availableSizes = getProductDisplaySizes(p);
+            const invSummary = computeInventorySummary(p);
+            const firstAvailableSize = getFirstAvailableSize(p) || availableSizes[0] || 'ONE SIZE';
+            const firstSizeStatus = getSizeInventoryStatus(p, firstAvailableSize);
 
             return {
               id: p._id || p.id,
               productId: p._id || p.id,
               handle: p.handle || String(p.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
               title: p.title,
-              size: availableSizes[0] || '30',
+              size: firstAvailableSize,
               availableSizes,
+              availableStock: firstSizeStatus.availableStock,
+              maxStock: firstSizeStatus.availableStock,
+              isSoldOut: !invSummary.inStock || !firstSizeStatus.canPurchase,
               price: rawPrice,
               comparePrice: rawCompare,
               image: mainImg,
@@ -154,11 +168,20 @@ export default function CartDrawer() {
     if (openCheckout) {
       openCheckout(
         cartItems.map((item) => ({
+          productId: item.productId || item._id || '',
+          id: item.id,
           title: item.title,
           handle: item.handle || item.productId || item.id,
+          category: item.category || '',
+          subCategory: item.subCategory || '',
+          fit: item.fit || '',
+          swipeCategory: item.swipeCategory || '',
+          isObject: Boolean(item.isObject),
           variant: item.variant || item.fit || item.color || 'Standard',
           size: item.size || 'ONE SIZE',
           quantity: item.quantity || 1,
+          availableStock: item.availableStock,
+          maxStock: item.maxStock,
           price: parseNumericPrice(item.price, 1299),
           image: item.image,
           url: `${origin}/products/${item.handle || item.productId || item.id}`,
@@ -211,6 +234,20 @@ export default function CartDrawer() {
 
         {/* Body Content */}
         <div className="cart-drawer__body">
+          {stockNotice && stockNotice.message && (
+            <div className="cart-drawer__stock-alert" role="alert">
+              <span>{stockNotice.message}</span>
+              <button
+                type="button"
+                className="cart-drawer__stock-alert-close"
+                onClick={clearStockNotice}
+                aria-label="Dismiss stock message"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
           {cartItems.length > 0 ? (
             /* =========================================
                FILLED CART STATE (Dynamic & Real-time)
@@ -269,27 +306,55 @@ export default function CartDrawer() {
                         </div>
 
                         {/* Quantity Stepper */}
-                        <div className="cart-drawer__quantity">
-                          <button
-                            type="button"
-                            className="cart-drawer__quantity-btn"
-                            onClick={() => updateQuantity(item.id, -1)}
-                            aria-label="Decrease quantity"
-                          >
-                            −
-                          </button>
-                          <span className="cart-drawer__quantity-value">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            className="cart-drawer__quantity-btn"
-                            onClick={() => updateQuantity(item.id, 1)}
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
+                        {(() => {
+                          const rawMax =
+                            item.availableStock !== undefined && item.availableStock !== null
+                              ? item.availableStock
+                              : item.maxStock;
+                          const maxQty =
+                            rawMax !== undefined && rawMax !== null && Number.isFinite(Number(rawMax))
+                              ? Math.max(0, Math.floor(Number(rawMax)))
+                              : null;
+                          const atMax = maxQty !== null && item.quantity >= maxQty;
+                          return (
+                            <div className="cart-drawer__quantity-row">
+                              <div className="cart-drawer__quantity">
+                                <button
+                                  type="button"
+                                  className="cart-drawer__quantity-btn"
+                                  onClick={() => updateQuantity(item.id, -1)}
+                                  aria-label="Decrease quantity"
+                                >
+                                  −
+                                </button>
+                                <span className="cart-drawer__quantity-value">
+                                  {item.quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="cart-drawer__quantity-btn"
+                                  onClick={() => updateQuantity(item.id, 1)}
+                                  aria-label="Increase quantity"
+                                  disabled={atMax}
+                                  title={
+                                    atMax
+                                      ? maxQty === 0
+                                        ? 'This size is sold out'
+                                        : `Only ${maxQty} unit(s) available`
+                                      : 'Increase quantity'
+                                  }
+                                >
+                                  +
+                                </button>
+                              </div>
+                              {maxQty !== null && maxQty <= 5 && (
+                                <span className="cart-drawer__stock-hint">
+                                  {maxQty === 0 ? 'Sold out' : `${maxQty} avail`}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   );
@@ -374,16 +439,18 @@ export default function CartDrawer() {
                     <button
                       type="button"
                       className="cart-drawer__recommendations-add-btn"
+                      disabled={currentUpsell.isSoldOut}
                       onClick={() =>
                         addItem({
                           ...currentUpsell,
-                          size: currentUpsell.size || '30',
+                          id: `${currentUpsell.handle || currentUpsell.productId || currentUpsell.id}-${currentUpsell.size || 'ONE SIZE'}`,
+                          size: currentUpsell.size || 'ONE SIZE',
                           quantity: 1,
                         })
                       }
                       aria-label={`Add ${currentUpsell.title} to cart`}
                     >
-                      Add
+                      {currentUpsell.isSoldOut ? 'Sold Out' : 'Add'}
                     </button>
                   </div>
                 </div>
@@ -471,15 +538,17 @@ export default function CartDrawer() {
                           <button
                             type="button"
                             className="cart-drawer__empty-featured-add-btn"
+                            disabled={prod.isSoldOut}
                             onClick={() =>
                               addItem({
                                 ...prod,
-                                size: prod.size || '30',
+                                id: `${prod.handle || prod.productId || prod.id}-${prod.size || 'ONE SIZE'}`,
+                                size: prod.size || 'ONE SIZE',
                                 quantity: 1,
                               })
                             }
                           >
-                            Add
+                            {prod.isSoldOut ? 'Sold Out' : 'Add'}
                           </button>
                         </div>
                       ))}

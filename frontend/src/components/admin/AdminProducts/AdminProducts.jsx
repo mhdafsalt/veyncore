@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { formatIstDateParts } from '@/lib/istDateUtils';
+import { computeInventorySummary } from '@/lib/inventoryUtils';
 import './AdminProducts.css';
 
 export default function AdminProducts({
@@ -221,18 +222,67 @@ export default function AdminProducts({
                       )}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        onClick={() => onToggleStock(p)}
-                        className={`admin-badge admin-badge--${
-                          p.inStock !== false && (p.stock === undefined || p.stock > 0) ? 'in-stock' : 'out-stock'
-                        } admin-products__stock-btn`}
-                        title="Click to toggle stock status"
-                      >
-                        {p.inStock !== false && (p.stock === undefined || p.stock > 0)
-                          ? `✓ IN STOCK${p.stock !== undefined ? ` (${p.stock})` : ''}`
-                          : '✕ SOLD OUT'}
-                      </button>
+                      {(() => {
+                        const inv = computeInventorySummary(p);
+                        if (inv.inventoryMode === 'size' && inv.variants.length > 0) {
+                          return (
+                            <div className="admin-products__size-stock-wrap">
+                              <button
+                                type="button"
+                                onClick={() => onEditProduct(p)}
+                                className={`admin-badge admin-badge--${
+                                  inv.inStock ? 'in-stock' : 'out-stock'
+                                } admin-products__stock-btn`}
+                                title="Size-wise inventory — click to edit individual size stock"
+                              >
+                                {inv.inStock
+                                  ? `✓ AVAIL ${inv.totalAvailableStock} / ${inv.totalPhysicalStock}`
+                                  : `✕ SOLD OUT (0 / ${inv.totalPhysicalStock})`}
+                              </button>
+                              {inv.totalReservedStock > 0 && (
+                                <span className="admin-products__reserved-meta">
+                                  {inv.totalReservedStock} reserved
+                                </span>
+                              )}
+                              <div className="admin-products__size-chips">
+                                {inv.variants.map((v) => (
+                                  <span
+                                    key={v.size}
+                                    className={`admin-products__size-chip ${
+                                      v.availableStock <= 0
+                                        ? 'admin-products__size-chip--out'
+                                        : 'admin-products__size-chip--ok'
+                                    }`}
+                                    title={`Size ${v.size}: ${v.stock} physical, ${v.reservedStock} reserved, ${v.availableStock} available`}
+                                  >
+                                    {v.size}:{v.availableStock}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="admin-products__size-stock-wrap">
+                            <button
+                              type="button"
+                              onClick={() => onToggleStock(p)}
+                              className={`admin-badge admin-badge--${
+                                inv.inStock ? 'in-stock' : 'out-stock'
+                              } admin-products__stock-btn`}
+                              title="Legacy global stock — click to toggle stock or Edit Product to configure per-size stock"
+                            >
+                              {inv.inStock
+                                ? `✓ IN STOCK (${inv.totalAvailableStock})`
+                                : '✕ SOLD OUT'}
+                            </button>
+                            <span className="admin-products__legacy-meta">
+                              LEGACY{inv.totalReservedStock > 0 ? ` • ${inv.totalReservedStock} res` : ''}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>
                       <div className="admin-products__status-col">

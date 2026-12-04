@@ -136,10 +136,58 @@ const productSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    inventoryMode: {
+      type: String,
+      enum: ['legacy', 'size'],
+      default: 'legacy',
+    },
     stock: {
       type: Number,
       default: 50,
       min: 0,
+    },
+    reservedStock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    availableStock: {
+      type: Number,
+      default: 50,
+      min: 0,
+    },
+    sizeVariants: {
+      type: [
+        new mongoose.Schema(
+          {
+            size: {
+              type: String,
+              required: true,
+              trim: true,
+              uppercase: true,
+            },
+            stock: {
+              type: Number,
+              required: true,
+              min: 0,
+              default: 0,
+            },
+            reservedStock: {
+              type: Number,
+              required: true,
+              min: 0,
+              default: 0,
+            },
+            sku: {
+              type: String,
+              default: '',
+              trim: true,
+            },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
     },
     inStock: {
       type: Boolean,
@@ -203,8 +251,41 @@ productSchema.pre('save', function (next) {
   if (this.category === 'VEYN-OBJECTS') {
     this.isObject = true;
   }
-  if (this.stock !== undefined) {
-    this.inStock = Number(this.stock) > 0;
+  if (this.inventoryMode === 'size') {
+    const variants = Array.isArray(this.sizeVariants) ? this.sizeVariants : [];
+    const normalizedSizes = [];
+    let totalStock = 0;
+    let totalReserved = 0;
+    let totalAvailable = 0;
+    for (const v of variants) {
+      if (!v) continue;
+      v.size = String(v.size || '').trim().toUpperCase();
+      v.stock = Math.max(0, Math.floor(Number(v.stock) || 0));
+      v.reservedStock = Math.max(0, Math.min(v.stock, Math.floor(Number(v.reservedStock) || 0)));
+      const avail = Math.max(0, v.stock - v.reservedStock);
+      totalStock += v.stock;
+      totalReserved += v.reservedStock;
+      totalAvailable += avail;
+      if (v.size) normalizedSizes.push(v.size);
+    }
+    if (normalizedSizes.length > 0) {
+      this.availableSizes = normalizedSizes;
+    }
+    this.stock = totalStock;
+    this.reservedStock = totalReserved;
+    this.availableStock = totalAvailable;
+    this.inStock = totalAvailable > 0;
+  } else {
+    const physical =
+      this.stock !== undefined && this.stock !== null
+        ? Math.max(0, Math.floor(Number(this.stock) || 0))
+        : 50;
+    const reserved = Math.max(0, Math.min(physical, Math.floor(Number(this.reservedStock) || 0)));
+    this.stock = physical;
+    this.reservedStock = reserved;
+    const avail = Math.max(0, physical - reserved);
+    this.availableStock = avail;
+    this.inStock = avail > 0;
   }
   if (!this.shipping || this.shipping.length === 0) {
     this.shipping = [...DEFAULT_PRODUCT_SHIPPING];

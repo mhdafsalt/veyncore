@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { parseNumericPrice } from '@/lib/priceUtils';
 import { toCategorySlug } from '@/lib/categoryFilterUtils';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
+import { getSizeInventoryStatus, normalizeSizeName } from '@/lib/inventoryUtils';
 
 const CartContext = createContext(null);
 
@@ -158,6 +159,7 @@ export function CartProvider({ children }) {
   const [appliedDiscount, setAppliedDiscount] = useState(null);
   const [isCouponValidating, setIsCouponValidating] = useState(false);
   const [couponNotice, setCouponNotice] = useState(null);
+  const [stockNotice, setStockNotice] = useState(null);
 
   // WhatsApp Checkout Modal State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -223,7 +225,75 @@ export function CartProvider({ children }) {
     }
   }, [appliedDiscount, isCartLoaded]);
 
-  const openCart = () => setIsCartOpen(true);
+  const revalidateCartInventory = useCallback(async (itemsSnapshot) => {
+    const targetItems = Array.isArray(itemsSnapshot) ? itemsSnapshot : cartItems;
+    if (!targetItems || targetItems.length === 0) return { ok: true, issues: [] };
+
+    const uniqueHandles = Array.from(
+      new Set(
+        targetItems
+          .map((i) => String(i.handle || i.productId || '').trim())
+          .filter(Boolean)
+      )
+    );
+    if (uniqueHandles.length === 0) return { ok: true, issues: [] };
+
+    const productMap = new Map();
+    await Promise.all(
+      uniqueHandles.map(async (key) => {
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(key)}`, {
+            cache: 'no-store',
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.success && json?.data) {
+              productMap.set(key, json.data);
+            }
+          }
+        } catch (err) {}
+      })
+    );
+
+    if (productMap.size === 0) return { ok: true, issues: [] };
+
+    const issues = [];
+    setCartItems((prev) =>
+      prev.map((cartItem) => {
+        const key = String(cartItem.handle || cartItem.productId || '').trim();
+        const freshProd = productMap.get(key);
+        if (!freshProd) return cartItem;
+
+        const status = getSizeInventoryStatus(freshProd, cartItem.size);
+        const avail = Math.max(0, Math.floor(Number(status.availableStock) || 0));
+        if (avail === 0) {
+          issues.push(`"${cartItem.title}" (Size ${cartItem.size}) is currently sold out.`);
+        } else if (cartItem.quantity > avail) {
+          issues.push(
+            `Only ${avail} unit(s) available for "${cartItem.title}" (Size ${cartItem.size}). Quantity adjusted.`
+          );
+        }
+
+        return {
+          ...cartItem,
+          productId: freshProd._id || cartItem.productId,
+          availableStock: avail,
+          maxStock: avail,
+          quantity: avail > 0 ? Math.min(cartItem.quantity, avail) : cartItem.quantity,
+        };
+      })
+    );
+
+    if (issues.length > 0) {
+      setStockNotice({ type: 'warning', message: issues[0] });
+    }
+    return { ok: issues.length === 0, issues };
+  }, [cartItems]);
+
+  const openCart = () => {
+    setIsCartOpen(true);
+    revalidateCartInventory();
+  };
   const closeCart = () => setIsCartOpen(false);
   const toggleCart = () => setIsCartOpen((prev) => !prev);
 
@@ -231,6 +301,7 @@ export function CartProvider({ children }) {
     setCartItems([]);
     setAppliedDiscount(null);
     setCouponNotice(null);
+    setStockNotice(null);
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem('veyncore_cart');
@@ -239,36 +310,97 @@ export function CartProvider({ children }) {
     }
   };
 
+  const clearStockNotice = useCallback(() => {
+    setStockNotice(null);
+  }, []);
+
   const addItem = (item, quantity = 1) => {
+    const normalizedSize = normalizeSizeName(item.size || 'ONE SIZE') || 'ONE SIZE';
+    const baseKey = item.handle || item.productId || item.id || 'item';
+    const compositeId = item.id ? item.id : `${baseKey}-${normalizedSize}`;
+    const addQty = Math.max(1, Math.floor(Number(item.quantity || quantity || 1)));
+    const rawMax =
+      item.availableStock !== undefined && item.availableStock !== null
+        ? item.availableStock
+        : item.maxStock;
+    const maxAvail =
+      rawMax !== undefined && rawMax !== null && Number.isFinite(Number(rawMax))
+        ? Math.max(0, Math.floor(Number(rawMax)))
+        : null;
+
+    if (maxAvail === 0) {
+      const msg = `"${item.title || 'Item'}" (Size ${normalizedSize}) is currently sold out.`;
+      setStockNotice({ type: 'error', message: msg });
+      return { ok: false, message: msg };
+    }
+
+    const existingNow = cartItems.find((i) => i.id === compositeId);
+    const existingQtyNow = existingNow ? Math.max(0, Number(existingNow.quantity) || 0) : 0;
+    if (maxAvail !== null && existingQtyNow >= maxAvail) {
+      const msg = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (Size ${normalizedSize}). Maximum stock already in cart.`;
+      setStockNotice({ type: 'warning', message: msg });
+      setIsCartOpen(true);
+      return { ok: false, message: msg };
+    }
+
+    let resultNotice = null;
+    if (maxAvail !== null && existingQtyNow + addQty > maxAvail) {
+      resultNotice = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (Size ${normalizedSize}). Adjusted to ${maxAvail}.`;
+      setStockNotice({ type: 'warning', message: resultNotice });
+    } else {
+      setStockNotice(null);
+    }
+
     setCartItems((prevItems) => {
-      const compositeId = item.id ? item.id : `${item.handle || item.productId || 'item'}-${item.size || 'default'}`;
-      const addQty = item.quantity || quantity || 1;
       const cleanPrice = parseNumericPrice(item.price ?? item.salePrice, 1299);
-      const cleanComparePrice = item.comparePrice || item.regularPrice ? parseNumericPrice(item.comparePrice || item.regularPrice, null) : null;
+      const cleanComparePrice =
+        item.comparePrice || item.regularPrice
+          ? parseNumericPrice(item.comparePrice || item.regularPrice, null)
+          : null;
       const existingIndex = prevItems.findIndex((i) => i.id === compositeId);
 
       if (existingIndex > -1) {
         const updated = [...prevItems];
-        updated[existingIndex].quantity += addQty;
+        const current = updated[existingIndex];
+        const prevMax =
+          maxAvail !== null
+            ? maxAvail
+            : current.availableStock !== undefined && current.availableStock !== null
+            ? Math.max(0, Math.floor(Number(current.availableStock)))
+            : null;
+        const uncappedQty = current.quantity + addQty;
+        const nextQty = prevMax !== null ? Math.min(prevMax, uncappedQty) : uncappedQty;
+        updated[existingIndex] = {
+          ...current,
+          quantity: Math.max(1, nextQty),
+          ...(prevMax !== null ? { availableStock: prevMax, maxStock: prevMax } : {}),
+        };
         return updated;
       }
+
+      const initialQty = maxAvail !== null ? Math.min(maxAvail, addQty) : addQty;
       return [
         ...prevItems,
         {
           ...item,
           id: compositeId,
+          size: normalizedSize,
           handle: item.handle || item.productId || item.id,
           productId: item.productId || item.id,
           price: cleanPrice,
           comparePrice: cleanComparePrice,
-          quantity: addQty,
+          ...(maxAvail !== null ? { availableStock: maxAvail, maxStock: maxAvail } : {}),
+          quantity: Math.max(1, initialQty),
         },
       ];
     });
+
     setIsCartOpen(true);
+    return { ok: true, message: resultNotice || '' };
   };
 
   const removeItem = (itemId) => {
+    setStockNotice(null);
     setCartItems((prevItems) => prevItems.filter((i) => i.id !== itemId));
   };
 
@@ -278,7 +410,32 @@ export function CartProvider({ children }) {
         .map((item) => {
           if (item.id === itemId) {
             const newQty = item.quantity + delta;
-            return newQty > 0 ? { ...item, quantity: newQty } : null;
+            if (newQty <= 0) {
+              setStockNotice(null);
+              return null;
+            }
+            const rawMax =
+              item.availableStock !== undefined && item.availableStock !== null
+                ? item.availableStock
+                : item.maxStock;
+            const maxAvail =
+              rawMax !== undefined && rawMax !== null && Number.isFinite(Number(rawMax))
+                ? Math.max(0, Math.floor(Number(rawMax)))
+                : null;
+
+            if (delta > 0 && maxAvail !== null && newQty > maxAvail) {
+              setStockNotice({
+                type: 'warning',
+                message:
+                  maxAvail === 0
+                    ? `"${item.title}" (Size ${item.size}) is currently sold out.`
+                    : `Only ${maxAvail} unit(s) available for "${item.title}" (Size ${item.size}).`,
+              });
+              return maxAvail === 0 ? item : { ...item, quantity: maxAvail };
+            }
+
+            setStockNotice(null);
+            return { ...item, quantity: newQty };
           }
           return item;
         })
@@ -542,6 +699,9 @@ export function CartProvider({ children }) {
         isCouponValidating,
         couponNotice,
         clearCouponNotice,
+        stockNotice,
+        clearStockNotice,
+        revalidateCartInventory,
         applyDiscount,
         revalidateCoupon,
         removeDiscount,

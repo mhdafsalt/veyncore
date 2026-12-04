@@ -31,6 +31,11 @@ import {
   broadcastFloatingOfferUpdated,
 } from '../FloatingOffer/FloatingOfferWidget';
 import { getProductMediaType } from '@/lib/imageUtils';
+import {
+  computeInventorySummary,
+  normalizeSizeList,
+  parseCommaSeparatedSizes,
+} from '@/lib/inventoryUtils';
 import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
   istDateTimeToUtcIso,
@@ -402,6 +407,7 @@ export default function AdminDashboard() {
   // =========================================================================
   const handleOpenAddProduct = () => {
     setEditingProduct(null);
+    const defaultSizes = ['28', '30', '32', '34', '36'];
     setProductFormData({
       title: '',
       handle: '',
@@ -415,13 +421,21 @@ export default function AdminDashboard() {
       productGif: '',
       productMediaType: '',
       productMedia: [],
-      availableSizes: '28, 30, 32, 34, 36',
+      availableSizes: defaultSizes.join(', '),
+      inventoryMode: 'size',
+      sizeVariants: defaultSizes.map((size) => ({
+        size,
+        stock: 0,
+        reservedStock: 0,
+        sku: '',
+      })),
       description: '',
       swipeCategory: '',
       featured: false,
       newArrival: false,
-      stock: 50,
-      inStock: true,
+      stock: 0,
+      reservedStock: 0,
+      inStock: false,
       measurements: null,
       sizeChartImage: '',
       publishStatus: 'published',
@@ -455,7 +469,23 @@ export default function AdminDashboard() {
         ? [product.thumbnail.trim()]
         : [''];
 
-    const initialSizes = Array.isArray(product.availableSizes)
+    const isSizeMode =
+      product.inventoryMode === 'size' &&
+      Array.isArray(product.sizeVariants) &&
+      product.sizeVariants.length > 0;
+
+    const savedVariants = isSizeMode
+      ? product.sizeVariants.map((v) => ({
+          size: String(v?.size || '').trim().toUpperCase(),
+          stock: Math.max(0, Math.floor(Number(v?.stock) || 0)),
+          reservedStock: Math.max(0, Math.floor(Number(v?.reservedStock) || 0)),
+          sku: typeof v?.sku === 'string' ? v.sku : '',
+        }))
+      : [];
+
+    const initialSizes = isSizeMode
+      ? savedVariants.map((v) => v.size).join(', ')
+      : Array.isArray(product.availableSizes)
       ? product.availableSizes
           .map((s) => String(s ?? '').trim())
           .filter(Boolean)
@@ -472,6 +502,8 @@ export default function AdminDashboard() {
       !Array.isArray(product.measurements)
         ? product.measurements
         : null;
+
+    const invSummary = computeInventorySummary(product);
 
     setProductFormData({
       title: product.title ?? '',
@@ -496,16 +528,15 @@ export default function AdminDashboard() {
             }))
         : [],
       availableSizes: initialSizes,
+      inventoryMode: isSizeMode ? 'size' : 'legacy',
+      sizeVariants: savedVariants,
       description: product.description ?? '',
       swipeCategory: product.swipeCategory ?? '',
       featured: Boolean(product.featured),
       newArrival: Boolean(product.newArrival),
-      stock: product.stock !== undefined && product.stock !== null
-        ? product.stock
-        : product.inStock !== false
-        ? 50
-        : 0,
-      inStock: product.inStock !== false && (product.stock === undefined || product.stock === null || Number(product.stock) > 0),
+      stock: invSummary.totalPhysicalStock,
+      reservedStock: invSummary.totalReservedStock,
+      inStock: invSummary.inStock,
       measurements: validMeasurements,
       sizeChartImage: product.sizeChartImage ?? '',
       publishStatus: resolvedPublishStatus,
@@ -542,23 +573,48 @@ export default function AdminDashboard() {
     try {
       setIsSaving(true);
       const isObject = String(productFormData.category || '').toUpperCase().includes('OBJECT');
+      const isSizeInventoryMode = productFormData.inventoryMode === 'size';
       const parsedSizes = isObject
         ? ['ONE SIZE']
         : Array.isArray(productFormData.availableSizes)
-        ? productFormData.availableSizes.map((s) => String(s ?? '').trim()).filter(Boolean)
+        ? normalizeSizeList(productFormData.availableSizes)
         : typeof productFormData.availableSizes === 'string' && productFormData.availableSizes.trim()
-        ? productFormData.availableSizes.split(',').map((s) => s.trim()).filter(Boolean)
+        ? parseCommaSeparatedSizes(productFormData.availableSizes)
         : ['28', '30', '32', '34', '36'];
 
       const cleanedImages = (Array.isArray(productFormData.images) ? productFormData.images : [])
         .map((img) => String(img ?? '').trim())
         .filter(Boolean);
 
-      const parsedStock = parseInt(productFormData.stock, 10);
-      const stockNum =
-        productFormData.stock !== '' && productFormData.stock !== undefined && productFormData.stock !== null && !Number.isNaN(parsedStock)
-          ? Math.max(0, parsedStock)
-          : (productFormData.inStock !== false ? 50 : 0);
+      let stockNum = 0;
+      let cleanedSizeVariants = [];
+      if (isSizeInventoryMode) {
+        const rawVariants = Array.isArray(productFormData.sizeVariants)
+          ? productFormData.sizeVariants
+          : [];
+        if (rawVariants.length === 0) {
+          showToast('Please configure at least one size variant stock row.', 'error');
+          setIsSaving(false);
+          return;
+        }
+        cleanedSizeVariants = rawVariants.map((v) => ({
+          size: String(v?.size || '').trim().toUpperCase(),
+          stock: Math.max(0, Math.floor(Number(v?.stock) || 0)),
+          sku: typeof v?.sku === 'string' ? v.sku.trim() : '',
+        }));
+        stockNum = cleanedSizeVariants.reduce((sum, v) => sum + v.stock, 0);
+      } else {
+        const parsedStock = parseInt(productFormData.stock, 10);
+        stockNum =
+          productFormData.stock !== '' &&
+          productFormData.stock !== undefined &&
+          productFormData.stock !== null &&
+          !Number.isNaN(parsedStock)
+            ? Math.max(0, parsedStock)
+            : productFormData.inStock !== false
+            ? 50
+            : 0;
+      }
 
       const cleanTitle = String(productFormData.title ?? '').toUpperCase().trim();
       const cleanSubCat = String(productFormData.subCategory ?? '').trim();
@@ -595,7 +651,14 @@ export default function AdminDashboard() {
           ? getProductMediaType(trimmedMediaUrl, productFormData.productMediaType)
           : '',
         productMedia: cleanedExtraMedia,
-        availableSizes: parsedSizes.length > 0 ? parsedSizes : ['28', '30', '32', '34', '36'],
+        availableSizes:
+          isSizeInventoryMode && cleanedSizeVariants.length > 0
+            ? cleanedSizeVariants.map((v) => v.size)
+            : parsedSizes.length > 0
+            ? parsedSizes
+            : ['28', '30', '32', '34', '36'],
+        inventoryMode: isSizeInventoryMode ? 'size' : 'legacy',
+        ...(isSizeInventoryMode ? { sizeVariants: cleanedSizeVariants } : {}),
         description: productFormData.description ?? '',
         swipeCategory:
           String(productFormData.swipeCategory ?? '').trim() || cleanSubCat.toLowerCase(),
@@ -709,6 +772,11 @@ export default function AdminDashboard() {
   };
 
   const handleToggleStock = async (product) => {
+    if (product?.inventoryMode === 'size') {
+      handleOpenEditProduct(product);
+      showToast('This product uses size-wise inventory. Update per-size quantities below.', 'info');
+      return;
+    }
     try {
       const isCurrentlyInStock = product.inStock !== false && (product.stock === undefined || product.stock > 0);
       const nextInStock = !isCurrentlyInStock;

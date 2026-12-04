@@ -7,6 +7,11 @@ import Product, {
 } from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import { evaluateCouponCodeFromDB } from './coupon.controller.js';
+import {
+  computeInventorySummary,
+  getSizeInventoryStatus,
+  normalizeSizeName,
+} from '../utils/inventoryUtils.js';
 
 /**
  * Clean Indian phone number to 10 digits
@@ -57,9 +62,6 @@ const VC_ORDER_FORMAT = /^VC-\d{8}-\d{4}$/;
 
 /**
  * Generate a guaranteed unique order reference.
- * Authoritative: Validates format and checks for collisions in MongoDB.
- * Rejects manipulated, invalid, or duplicate client references and falls back
- * to server-side generated unique VC-YYYYMMDD-XXXX format.
  */
 const generateUniqueOrderNumber = async (requestedRef = '') => {
   const cleanRequested = String(requestedRef || '').trim().toUpperCase();
@@ -80,11 +82,285 @@ const generateUniqueOrderNumber = async (requestedRef = '') => {
 };
 
 /**
+ * Keep top-level Product inventory summary fields synchronized after atomic variant/legacy $inc updates.
+ */
+const syncProductSummaryFields = async (productDoc) => {
+  if (!productDoc?._id) return null;
+  const summary = computeInventorySummary(productDoc);
+  return Product.updateOne(
+    { _id: productDoc._id },
+    {
+      $set: {
+        stock: summary.totalPhysicalStock,
+        reservedStock: summary.totalReservedStock,
+        availableStock: summary.totalAvailableStock,
+        inStock: summary.inStock,
+      },
+    }
+  );
+};
+
+/**
+ * Atomically reserves requested quantity for a single product + size in MongoDB.
+ * Uses conditional $expr so stock - reservedStock >= qty must hold at write time.
+ */
+const atomicReserveStock = async ({ productId, size, quantity, inventoryMode }) => {
+  const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
+  const qty = Math.floor(Number(quantity) || 0);
+  if (qty <= 0) return null;
+
+  if (inventoryMode === 'size') {
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        isDeleted: { $ne: true },
+        isActive: { $ne: false },
+        inventoryMode: 'size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$sizeVariants', []] },
+                  as: 'sv',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$sv.size', normalizedSize] },
+                      {
+                        $gte: [
+                          { $subtract: ['$$sv.stock', { $ifNull: ['$$sv.reservedStock', 0] }] },
+                          qty,
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      { $inc: { 'sizeVariants.$[elem].reservedStock': qty } },
+      { arrayFilters: [{ 'elem.size': normalizedSize }], new: true }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
+
+  // Legacy mode atomic reservation
+  const updated = await Product.findOneAndUpdate(
+    {
+      _id: productId,
+      isDeleted: { $ne: true },
+      isActive: { $ne: false },
+      inventoryMode: { $ne: 'size' },
+      inStock: { $ne: false },
+      $expr: {
+        $gte: [
+          { $subtract: [{ $ifNull: ['$stock', 50] }, { $ifNull: ['$reservedStock', 0] }] },
+          qty,
+        ],
+      },
+    },
+    { $inc: { reservedStock: qty } },
+    { new: true }
+  ).lean();
+
+  if (updated) {
+    await syncProductSummaryFields(updated);
+  }
+  return updated;
+};
+
+/**
+ * Releases previously reserved stock cleanly (never lets reservedStock go negative).
+ */
+const atomicReleaseReservedStock = async ({ productId, size, quantity, inventoryMode }) => {
+  const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
+  const qty = Math.floor(Number(quantity) || 0);
+  if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'size') {
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$sizeVariants', []] },
+                  as: 'sv',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$sv.size', normalizedSize] },
+                      { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      { $inc: { 'sizeVariants.$[elem].reservedStock': -qty } },
+      { arrayFilters: [{ 'elem.size': normalizedSize }], new: true }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
+
+  const updated = await Product.findOneAndUpdate(
+    {
+      _id: productId,
+      inventoryMode: { $ne: 'size' },
+      reservedStock: { $gte: qty },
+    },
+    { $inc: { reservedStock: -qty } },
+    { new: true }
+  ).lean();
+
+  if (updated) {
+    await syncProductSummaryFields(updated);
+  }
+  return updated;
+};
+
+/**
+ * Commits a reservation on order confirmation/processing (deducts physical stock & clears reservation).
+ */
+const atomicCommitReservedStock = async ({ productId, size, quantity, inventoryMode }) => {
+  const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
+  const qty = Math.floor(Number(quantity) || 0);
+  if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'size') {
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$sizeVariants', []] },
+                  as: 'sv',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$sv.size', normalizedSize] },
+                      { $gte: ['$$sv.stock', qty] },
+                      { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      {
+        $inc: {
+          'sizeVariants.$[elem].stock': -qty,
+          'sizeVariants.$[elem].reservedStock': -qty,
+        },
+      },
+      { arrayFilters: [{ 'elem.size': normalizedSize }], new: true }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
+
+  const updated = await Product.findOneAndUpdate(
+    {
+      _id: productId,
+      inventoryMode: { $ne: 'size' },
+      stock: { $gte: qty },
+      reservedStock: { $gte: qty },
+    },
+    { $inc: { stock: -qty, reservedStock: -qty } },
+    { new: true }
+  ).lean();
+
+  if (updated) {
+    await syncProductSummaryFields(updated);
+  }
+  return updated;
+};
+
+/**
+ * Restores physical stock when an already-committed order is cancelled later.
+ */
+const atomicRestoreCommittedStock = async ({ productId, size, quantity, inventoryMode }) => {
+  const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
+  const qty = Math.floor(Number(quantity) || 0);
+  if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'size') {
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'size',
+        'sizeVariants.size': normalizedSize,
+      },
+      { $inc: { 'sizeVariants.$[elem].stock': qty } },
+      { arrayFilters: [{ 'elem.size': normalizedSize }], new: true }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
+
+  const updated = await Product.findOneAndUpdate(
+    { _id: productId, inventoryMode: { $ne: 'size' } },
+    { $inc: { stock: qty } },
+    { new: true }
+  ).lean();
+
+  if (updated) {
+    await syncProductSummaryFields(updated);
+  }
+  return updated;
+};
+
+const rollbackReservedEntries = async (reservedEntries = []) => {
+  for (let i = reservedEntries.length - 1; i >= 0; i -= 1) {
+    const entry = reservedEntries[i];
+    try {
+      await atomicReleaseReservedStock(entry);
+    } catch (rollbackErr) {
+      console.error(
+        '[Order Controller] Failed to rollback stock reservation:',
+        entry,
+        rollbackErr.message
+      );
+    }
+  }
+};
+
+/**
  * POST /api/orders
  * Creates and persists a customer order prior to WhatsApp redirection.
- * Validates stock, calculates server-verified prices, shipping, and discounts.
+ * Validates real product inventory, atomically reserves stock per size, and prevents overselling.
  */
 export const createOrder = async (req, res) => {
+  const reservedEntries = [];
+
   try {
     await connectDB();
 
@@ -134,7 +410,7 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    // 3. Validate Items
+    // 3. Validate Items Array
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
@@ -142,57 +418,110 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    // 4. Server-Side Price & Product Verification
+    // 4. Authoritative Server-Side Product, Size, Price & Inventory Verification
     const verifiedItems = [];
     const resolvedCouponItems = [];
+    const reservationPlan = [];
     let calculatedSubtotal = 0;
 
     const now = new Date();
     await publishDueScheduledProducts(now);
 
     for (const item of items) {
-      const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
-      const title = String(item.title || 'Product').trim();
+      const rawQty = Number(item?.quantity);
+      if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_QUANTITY',
+          message: `Invalid quantity for "${item?.title || 'product'}". Quantity must be a whole number of at least 1.`,
+        });
+      }
+      const qty = rawQty;
+      const requestedTitle = String(item.title || 'Product').trim();
       const color = String(item.color || item.variant || item.fit || 'Standard').trim();
-      const size = String(item.size || 'ONE SIZE').trim();
       const handle = String(item.handle || item.productHandle || '').trim();
       const rawId = String(item.productId || item._id || '').trim();
 
-      let unitPrice = typeof item.price === 'number' ? item.price : parseFloat(String(item.price || 0).replace(/[^0-9.]/g, ''));
       let matchedDbProduct = null;
-
-      // If item references a valid MongoDB product, verify canonical price & category
       if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
-        try {
-          matchedDbProduct = await Product.findOne({ _id: rawId, isDeleted: { $ne: true } }).lean();
-        } catch (dbErr) {}
+        matchedDbProduct = await Product.findOne({ _id: rawId, isDeleted: { $ne: true } }).lean();
       }
       if (!matchedDbProduct && handle) {
-        try {
-          matchedDbProduct = await Product.findOne({ handle: handle.toLowerCase(), isDeleted: { $ne: true } }).lean();
-        } catch (dbErr) {
-          // Fall back gracefully to provided validated price
-        }
-      }
-
-      if (matchedDbProduct && !isProductPubliclyVisible(matchedDbProduct, now)) {
-        matchedDbProduct = null;
-      }
-
-      if (matchedDbProduct && typeof matchedDbProduct.price === 'number') {
-        const now = new Date();
-        const activeSale = await LaunchSale.findOne({
-          productId: matchedDbProduct._id,
-          status: { $nin: ['paused', 'expired'] },
-          startDateTime: { $lte: now },
-          endDateTime: { $gt: now },
+        matchedDbProduct = await Product.findOne({
+          handle: handle.toLowerCase(),
+          isDeleted: { $ne: true },
         }).lean();
+      }
 
-        if (activeSale && Number(activeSale.discountPercentage) > 0) {
-          unitPrice = Math.round(matchedDbProduct.price * (1 - Number(activeSale.discountPercentage) / 100));
-        } else {
-          unitPrice = matchedDbProduct.price;
-        }
+      if (!matchedDbProduct) {
+        return res.status(404).json({
+          success: false,
+          code: 'PRODUCT_NOT_FOUND',
+          productTitle: requestedTitle,
+          message: `"${requestedTitle}" is no longer available in our catalog.`,
+        });
+      }
+
+      if (!isProductPubliclyVisible(matchedDbProduct, now)) {
+        return res.status(400).json({
+          success: false,
+          code: 'PRODUCT_UNAVAILABLE',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          message: `"${matchedDbProduct.title}" is not currently available for ordering.`,
+        });
+      }
+
+      const defaultFallbackSize =
+        matchedDbProduct.isObject || matchedDbProduct.category === 'VEYN-OBJECTS'
+          ? 'ONE SIZE'
+          : matchedDbProduct.availableSizes?.[0] || 'ONE SIZE';
+      const normalizedSize = normalizeSizeName(item.size || defaultFallbackSize);
+      const sizeStatus = getSizeInventoryStatus(matchedDbProduct, normalizedSize);
+
+      if (!sizeStatus.found) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_SIZE',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          size: normalizedSize,
+          message: `Size "${normalizedSize}" is not valid for "${matchedDbProduct.title}". Please reselect an available size.`,
+        });
+      }
+
+      if (sizeStatus.availableStock < qty) {
+        return res.status(409).json({
+          success: false,
+          code: sizeStatus.availableStock === 0 ? 'OUT_OF_STOCK' : 'INSUFFICIENT_STOCK',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          size: sizeStatus.size,
+          availableStock: sizeStatus.availableStock,
+          requestedQuantity: qty,
+          message:
+            sizeStatus.availableStock === 0
+              ? `"${matchedDbProduct.title}" (Size ${sizeStatus.size}) is currently sold out.`
+              : `Only ${sizeStatus.availableStock} unit(s) available for "${matchedDbProduct.title}" (Size ${sizeStatus.size}).`,
+        });
+      }
+
+      // Compute canonical price (including active launch sale)
+      let unitPrice = Number(matchedDbProduct.price) || 0;
+      const activeSale = await LaunchSale.findOne({
+        productId: matchedDbProduct._id,
+        status: { $nin: ['paused', 'expired'] },
+        startDateTime: { $lte: now },
+        endDateTime: { $gt: now },
+      }).lean();
+
+      if (activeSale && Number(activeSale.discountPercentage) > 0) {
+        unitPrice = Math.round(
+          matchedDbProduct.price * (1 - Number(activeSale.discountPercentage) / 100)
+        );
       }
 
       if (isNaN(unitPrice) || unitPrice < 0) {
@@ -202,26 +531,35 @@ export const createOrder = async (req, res) => {
       const itemTotal = unitPrice * qty;
       calculatedSubtotal += itemTotal;
 
-      if (matchedDbProduct) {
-        resolvedCouponItems.push({
-          product: matchedDbProduct,
-          quantity: qty,
-          unitPrice,
-          itemTotal,
-        });
-      }
+      resolvedCouponItems.push({
+        product: matchedDbProduct,
+        quantity: qty,
+        unitPrice,
+        itemTotal,
+      });
+
+      reservationPlan.push({
+        productId: matchedDbProduct._id,
+        productHandle: matchedDbProduct.handle,
+        title: matchedDbProduct.title,
+        size: sizeStatus.size,
+        quantity: qty,
+        inventoryMode: sizeStatus.inventoryMode,
+        sku: sizeStatus.sku || '',
+      });
 
       verifiedItems.push({
-        productId: matchedDbProduct?._id || (mongoose.Types.ObjectId.isValid(rawId) ? rawId : null),
-        productHandle: matchedDbProduct?.handle || handle,
-        title,
+        productId: matchedDbProduct._id,
+        productHandle: matchedDbProduct.handle || handle,
+        title: matchedDbProduct.title || requestedTitle,
         color,
-        size,
+        size: sizeStatus.size,
         quantity: qty,
         unitPrice,
         itemTotal,
         url: item.url || '',
-        thumbnail: item.thumbnail || item.image || '',
+        thumbnail: item.thumbnail || item.image || matchedDbProduct.thumbnail || '',
+        sku: sizeStatus.sku || '',
       });
     }
 
@@ -229,7 +567,7 @@ export const createOrder = async (req, res) => {
     const isKerala = isKeralaPincode(pincode);
     const shippingFee = isKerala ? 0 : 50;
 
-    // 6. Calculate Discounts (authoritative DB coupon validation across category/product/cart_value)
+    // 6. Calculate Discounts (authoritative DB coupon validation)
     const discountEvaluation = await evaluateDiscount(
       discountCode,
       resolvedCouponItems,
@@ -241,11 +579,53 @@ export const createOrder = async (req, res) => {
     // 7. Calculate Grand Total
     const totalAmount = Math.max(0, calculatedSubtotal - discountAmount + shippingFee);
 
-    // 8. Generate Guaranteed Unique Order Number
+    // 8. Atomically Reserve Inventory for Every Item (with full compensating rollback on any conflict)
+    // Deterministic ordering by productId+size avoids starvation patterns across multi-item carts
+    const orderedPlan = [...reservationPlan].sort((a, b) =>
+      `${a.productId}-${a.size}`.localeCompare(`${b.productId}-${b.size}`)
+    );
+
+    for (const planItem of orderedPlan) {
+      const reservedProduct = await atomicReserveStock(planItem);
+      if (!reservedProduct) {
+        await rollbackReservedEntries(reservedEntries);
+        reservedEntries.length = 0;
+
+        // Re-read current available stock to produce an accurate user-facing error
+        const latestProduct = await Product.findById(planItem.productId).lean();
+        const latestStatus = latestProduct
+          ? getSizeInventoryStatus(latestProduct, planItem.size)
+          : { availableStock: 0 };
+
+        return res.status(409).json({
+          success: false,
+          code: latestStatus.availableStock === 0 ? 'OUT_OF_STOCK' : 'INSUFFICIENT_STOCK',
+          productId: planItem.productId,
+          productHandle: planItem.productHandle,
+          productTitle: planItem.title,
+          size: planItem.size,
+          availableStock: latestStatus.availableStock,
+          requestedQuantity: planItem.quantity,
+          message:
+            latestStatus.availableStock === 0
+              ? `"${planItem.title}" (Size ${planItem.size}) just sold out. Please update your cart.`
+              : `Only ${latestStatus.availableStock} unit(s) remaining for "${planItem.title}" (Size ${planItem.size}).`,
+        });
+      }
+
+      reservedEntries.push({
+        ...planItem,
+        state: 'reserved',
+        reservedAt: now,
+        committedAt: null,
+        releasedAt: null,
+      });
+    }
+
+    // 9. Generate Guaranteed Unique Order Number & Persist Order
     const requestedRef = req.body.orderNumber || req.body.orderRef || '';
     const orderNumber = await generateUniqueOrderNumber(requestedRef);
 
-    // 9. Persist Order Record in MongoDB
     const newOrder = await Order.create({
       orderNumber,
       customer: {
@@ -269,7 +649,9 @@ export const createOrder = async (req, res) => {
       status: 'pending',
       paymentStatus: 'unpaid',
       paymentMethod: 'whatsapp_cod',
-      whatsappHandoffAt: new Date(),
+      whatsappHandoffAt: now,
+      inventoryStatus: reservedEntries.length > 0 ? 'reserved' : 'none',
+      inventoryReservations: reservedEntries,
       source,
       notes: String(notes || '').trim(),
       ip: req.ip || '',
@@ -294,9 +676,13 @@ export const createOrder = async (req, res) => {
         shippingFee: newOrder.shippingFee,
         totalAmount: newOrder.totalAmount,
         status: newOrder.status,
+        inventoryStatus: newOrder.inventoryStatus,
       },
     });
   } catch (error) {
+    if (reservedEntries.length > 0) {
+      await rollbackReservedEntries(reservedEntries);
+    }
     console.error('[Order Controller] Create order failed:', error);
     return res.status(500).json({
       success: false,
@@ -425,9 +811,12 @@ const ALLOWED_ORDER_TRANSITIONS = {
   cancelled: [], // Terminal state
 };
 
+const COMMIT_ORDER_STATUSES = new Set(['confirmed', 'processing', 'shipped', 'delivered']);
+
 /**
  * PATCH /api/orders/:id/status
  * Admin route to update order status or payment status with state machine validation
+ * and atomic, idempotent inventory reservation commit / release handling.
  */
 export const updateOrderStatus = async (req, res) => {
   try {
@@ -444,9 +833,12 @@ export const updateOrderStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order not found.' });
     }
 
-    // 1. Validate Status Transition if status update requested
+    let cleanStatus = order.status;
+    let statusChanged = false;
+
+    // 1. Validate Status Transition BEFORE mutating any inventory
     if (status !== undefined) {
-      const cleanStatus = String(status).toLowerCase().trim();
+      cleanStatus = String(status).toLowerCase().trim();
       if (!VALID_ORDER_STATUSES.includes(cleanStatus)) {
         return res.status(400).json({
           success: false,
@@ -462,11 +854,12 @@ export const updateOrderStatus = async (req, res) => {
             message: `Invalid status transition: Cannot move order from "${order.status}" to "${cleanStatus}". Allowed transitions: ${allowedNext.join(', ') || 'None (terminal)'}.`,
           });
         }
-        order.status = cleanStatus;
+        statusChanged = true;
       }
     }
 
     // 2. Validate Payment Status if paymentStatus update requested
+    let nextPaymentStatus = order.paymentStatus;
     if (paymentStatus !== undefined) {
       const cleanPayment = String(paymentStatus).toLowerCase().trim();
       if (!VALID_PAYMENT_STATUSES.includes(cleanPayment)) {
@@ -475,10 +868,71 @@ export const updateOrderStatus = async (req, res) => {
           message: `Invalid payment status "${paymentStatus}". Allowed values: ${VALID_PAYMENT_STATUSES.join(', ')}`,
         });
       }
-      order.paymentStatus = cleanPayment;
+      nextPaymentStatus = cleanPayment;
     }
 
-    // 3. Update notes if provided
+    // 3. Atomically transition inventory reservation state (at most once)
+    const now = new Date();
+    const reservations = Array.isArray(order.inventoryReservations) ? order.inventoryReservations : [];
+
+    if (statusChanged && reservations.length > 0) {
+      if (cleanStatus === 'cancelled') {
+        // Claim either 'reserved' -> 'released' or 'committed' -> 'released'
+        const claimedReserved = await Order.findOneAndUpdate(
+          { _id: order._id, inventoryStatus: 'reserved' },
+          { $set: { inventoryStatus: 'released' } },
+          { new: true }
+        );
+
+        if (claimedReserved) {
+          for (const entry of reservations) {
+            if (entry.state === 'reserved') {
+              await atomicReleaseReservedStock(entry);
+              entry.state = 'released';
+              entry.releasedAt = now;
+            }
+          }
+          order.inventoryStatus = 'released';
+        } else {
+          const claimedCommitted = await Order.findOneAndUpdate(
+            { _id: order._id, inventoryStatus: 'committed' },
+            { $set: { inventoryStatus: 'released' } },
+            { new: true }
+          );
+          if (claimedCommitted) {
+            for (const entry of reservations) {
+              if (entry.state === 'committed') {
+                await atomicRestoreCommittedStock(entry);
+                entry.state = 'released';
+                entry.releasedAt = now;
+              }
+            }
+            order.inventoryStatus = 'released';
+          }
+        }
+      } else if (COMMIT_ORDER_STATUSES.has(cleanStatus)) {
+        const claimedForCommit = await Order.findOneAndUpdate(
+          { _id: order._id, inventoryStatus: 'reserved' },
+          { $set: { inventoryStatus: 'committed' } },
+          { new: true }
+        );
+
+        if (claimedForCommit) {
+          for (const entry of reservations) {
+            if (entry.state === 'reserved') {
+              await atomicCommitReservedStock(entry);
+              entry.state = 'committed';
+              entry.committedAt = now;
+            }
+          }
+          order.inventoryStatus = 'committed';
+        }
+      }
+    }
+
+    // 4. Persist Order Status, Payment Status, Notes & Updated Reservation Array
+    order.status = cleanStatus;
+    order.paymentStatus = nextPaymentStatus;
     if (typeof notes === 'string') {
       order.notes = notes.trim();
     }
