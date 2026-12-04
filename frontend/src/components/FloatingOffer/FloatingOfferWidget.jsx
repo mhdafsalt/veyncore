@@ -527,8 +527,8 @@ export default function FloatingOfferWidget() {
                 </div>
 
                 {/* Coupon Code (Centered) + Copy Icon Control in Bottom Ticket Stub */}
+                <span className="vc-offer-modal__coupon-label">COUPON CODE</span>
                 <div className="vc-offer-modal__coupon-box">
-                  <span className="vc-offer-modal__coupon-spacer" aria-hidden="true" />
                   <code className="vc-offer-modal__coupon-code">{coupon.code}</code>
                   <button
                     type="button"

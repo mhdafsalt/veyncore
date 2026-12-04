@@ -6,7 +6,7 @@
   position: fixed;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 9900;
+  z-index: 9500;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -16,7 +16,7 @@
   user-select: none;
   -webkit-user-select: none;
   transition: box-shadow 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
-  max-width: 40px;
+  max-width: 42px;
 }
 
 .vc-offer-tab--right {
@@ -45,13 +45,17 @@
   border: none;
   background: transparent;
   color: #ffffff;
-  padding: 14px 10px;
+  padding: 14px 12px 14px 9px;
   cursor: grab;
   display: flex;
   align-items: center;
   justify-content: center;
   touch-action: none;
   outline: none;
+}
+
+.vc-offer-tab--left .vc-offer-tab__trigger {
+  padding: 14px 9px 14px 12px;
 }
 
 .vc-offer-tab--dragging .vc-offer-tab__trigger {
@@ -86,7 +90,7 @@
 .vc-offer-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10050;
+  z-index: 100050;
   background-color: rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(4px);
   display: flex;
@@ -125,8 +129,8 @@
   -webkit-mask-image:
     radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
     radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 122px), transparent 15px, #000 15.5px),
-    radial-gradient(circle at 100% calc(100% - 122px), transparent 15px, #000 15.5px);
+    radial-gradient(circle at 0 calc(100% - 142px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 142px), transparent 15px, #000 15.5px);
   -webkit-mask-size: 20px 100%, 20px 100%, 100% 100%, 100% 100%;
   -webkit-mask-position: 0 0, 0 0, 0 0, 0 0;
   -webkit-mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
@@ -134,8 +138,8 @@
   mask-image:
     radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
     radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 122px), transparent 15px, #000 15.5px),
-    radial-gradient(circle at 100% calc(100% - 122px), transparent 15px, #000 15.5px);
+    radial-gradient(circle at 0 calc(100% - 142px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 142px), transparent 15px, #000 15.5px);
   mask-size: 20px 100%, 20px 100%, 100% 100%, 100% 100%;
   mask-position: 0 0, 0 0, 0 0, 0 0;
   mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
@@ -146,13 +150,13 @@
   -webkit-mask-image:
     radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
     radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 76px), transparent 15px, #000 15.5px),
-    radial-gradient(circle at 100% calc(100% - 76px), transparent 15px, #000 15.5px);
+    radial-gradient(circle at 0 calc(100% - 92px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 92px), transparent 15px, #000 15.5px);
   mask-image:
     radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
     radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 76px), transparent 15px, #000 15.5px),
-    radial-gradient(circle at 100% calc(100% - 76px), transparent 15px, #000 15.5px);
+    radial-gradient(circle at 0 calc(100% - 92px), transparent 15px, #000 15.5px),
+    radial-gradient(circle at 100% calc(100% - 92px), transparent 15px, #000 15.5px);
 }
 
 @keyframes vcOfferSlideUp {
@@ -242,36 +246,46 @@
   flex-shrink: 0;
 }
 
-/* Coupon Code (Centered) + Inline Copy Icon */
-.vc-offer-modal__coupon-box {
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(32px, 1fr) auto minmax(32px, 1fr);
-  align-items: center;
-  gap: 8px;
-  margin: 2px 0 12px;
+/* Coupon Code Label + Centered Code + Inline Copy Icon */
+.vc-offer-modal__coupon-label {
+  display: block;
+  margin: 0 0 4px;
+  padding-left: 0.2em;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: #78716c;
+  text-align: center;
 }
 
-.vc-offer-modal__coupon-spacer {
-  grid-column: 1;
+.vc-offer-modal__coupon-box {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 2px auto 12px;
 }
 
 .vc-offer-modal__coupon-code {
-  grid-column: 2;
-  justify-self: center;
+  display: inline-block;
+  padding-left: 0.14em;
   text-align: center;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 23px;
   font-weight: 700;
   letter-spacing: 0.14em;
+  line-height: 1.15;
   color: #111111;
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 
 .vc-offer-modal__copy-btn {
-  grid-column: 3;
-  justify-self: start;
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -491,11 +505,15 @@
 /* Mobile Responsive Refinements */
 @media (max-width: 640px) {
   .vc-offer-tab {
-    max-width: 30px;
+    max-width: 32px;
   }
 
   .vc-offer-tab__trigger {
-    padding: 9px 7px;
+    padding: 9px 10px 9px 7px;
+  }
+
+  .vc-offer-tab--left .vc-offer-tab__trigger {
+    padding: 9px 7px 9px 10px;
   }
 
   .vc-offer-tab__text {
@@ -516,14 +534,14 @@
     -webkit-mask-image:
       radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
       radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px),
-      radial-gradient(circle at 0 calc(100% - 96px), transparent 12px, #000 12.5px),
-      radial-gradient(circle at 100% calc(100% - 96px), transparent 12px, #000 12.5px);
+      radial-gradient(circle at 0 calc(100% - 116px), transparent 12px, #000 12.5px),
+      radial-gradient(circle at 100% calc(100% - 116px), transparent 12px, #000 12.5px);
     -webkit-mask-size: 16px 100%, 16px 100%, 100% 100%, 100% 100%;
     mask-image:
       radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
       radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px),
-      radial-gradient(circle at 0 calc(100% - 96px), transparent 12px, #000 12.5px),
-      radial-gradient(circle at 100% calc(100% - 96px), transparent 12px, #000 12.5px);
+      radial-gradient(circle at 0 calc(100% - 116px), transparent 12px, #000 12.5px),
+      radial-gradient(circle at 100% calc(100% - 116px), transparent 12px, #000 12.5px);
     mask-size: 16px 100%, 16px 100%, 100% 100%, 100% 100%;
   }
 
@@ -531,13 +549,13 @@
     -webkit-mask-image:
       radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
       radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px),
-      radial-gradient(circle at 0 calc(100% - 62px), transparent 12px, #000 12.5px),
-      radial-gradient(circle at 100% calc(100% - 62px), transparent 12px, #000 12.5px);
+      radial-gradient(circle at 0 calc(100% - 74px), transparent 12px, #000 12.5px),
+      radial-gradient(circle at 100% calc(100% - 74px), transparent 12px, #000 12.5px);
     mask-image:
       radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
       radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px),
-      radial-gradient(circle at 0 calc(100% - 62px), transparent 12px, #000 12.5px),
-      radial-gradient(circle at 100% calc(100% - 62px), transparent 12px, #000 12.5px);
+      radial-gradient(circle at 0 calc(100% - 74px), transparent 12px, #000 12.5px),
+      radial-gradient(circle at 100% calc(100% - 74px), transparent 12px, #000 12.5px);
   }
 
   .vc-offer-modal__close {
@@ -568,13 +586,20 @@
     margin: 10px 0 9px;
   }
 
+  .vc-offer-modal__coupon-label {
+    padding-left: 0.18em;
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    margin-bottom: 3px;
+  }
+
   .vc-offer-modal__coupon-box {
-    grid-template-columns: minmax(28px, 1fr) auto minmax(28px, 1fr);
     gap: 6px;
-    margin: 1px 0 9px;
+    margin: 1px auto 9px;
   }
 
   .vc-offer-modal__coupon-code {
+    padding-left: 0.12em;
     font-size: 17px;
     letter-spacing: 0.12em;
   }
