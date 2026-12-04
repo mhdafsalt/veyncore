@@ -69,6 +69,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
           const changed =
             (prev.productGif || '') !== (fresh.productGif || '') ||
             (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
+            JSON.stringify(prev.productMedia || []) !== JSON.stringify(fresh.productMedia || []) ||
             JSON.stringify(prev.images || []) !== JSON.stringify(fresh.images || []) ||
             (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
             prev.price !== fresh.price ||
@@ -190,7 +191,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const galleryVideoRef = useRef(null);
   const lightboxVideoRef = useRef(null);
   const videoLoadingTimerRef = useRef(null);
-  const [failedGifUrl, setFailedGifUrl] = useState('');
+  const [failedMediaUrls, setFailedMediaUrls] = useState([]);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isGalleryVideoLoading, setIsGalleryVideoLoading] = useState(false);
 
@@ -216,6 +217,38 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     ? getProductMediaType(configuredGifUrl, product?.productMediaType)
     : '';
 
+  const configuredMediaItems = useMemo(() => {
+    const items = [];
+    const seen = new Set();
+    if (configuredGifUrl) {
+      seen.add(configuredGifUrl);
+      items.push({ url: configuredGifUrl, mediaType: configuredMediaType });
+    }
+    if (Array.isArray(product?.productMedia)) {
+      for (const entry of product.productMedia) {
+        const url = typeof entry === 'string' ? entry.trim() : String(entry?.url || '').trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        const explicitType = typeof entry === 'object' && entry ? entry.mediaType : '';
+        items.push({ url, mediaType: getProductMediaType(url, explicitType) });
+      }
+    }
+    return items;
+  }, [configuredGifUrl, configuredMediaType, product?.productMedia]);
+
+  const configuredMediaTypeByUrl = useMemo(() => {
+    const map = new Map();
+    for (const item of configuredMediaItems) {
+      map.set(item.url, item.mediaType);
+    }
+    return map;
+  }, [configuredMediaItems]);
+
+  const configuredMediaSignature = useMemo(
+    () => configuredMediaItems.map((m) => `${m.url}:${m.mediaType}`).join('|'),
+    [configuredMediaItems]
+  );
+
   const baseStaticImages = useMemo(() => {
     const cleaned = Array.isArray(product?.images)
       ? product.images.filter((src) => typeof src === 'string' && src.trim().length > 0)
@@ -228,34 +261,28 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   }, [product?.images, product?.thumbnail]);
 
   const images = useMemo(() => {
-    if (
-      configuredGifUrl &&
-      configuredGifUrl !== failedGifUrl &&
-      !baseStaticImages.includes(configuredGifUrl)
-    ) {
-      return [...baseStaticImages, configuredGifUrl];
-    }
-    return baseStaticImages;
-  }, [baseStaticImages, configuredGifUrl, failedGifUrl]);
+    const extraMediaUrls = configuredMediaItems
+      .map((item) => item.url)
+      .filter((url) => !baseStaticImages.includes(url) && !failedMediaUrls.includes(url));
+    return [...baseStaticImages, ...extraMediaUrls];
+  }, [baseStaticImages, configuredMediaItems, failedMediaUrls]);
 
   const videoPosterUrl = baseStaticImages[0] || '/images/products/artic-blue-wide.jpg';
   const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
   const activeMediaUrl = images[safeImageIndex];
   const isActiveVideo = Boolean(
     activeMediaUrl &&
-      (isMp4Url(activeMediaUrl) ||
-        (configuredGifUrl && activeMediaUrl === configuredGifUrl && configuredMediaType === 'mp4'))
+      (isMp4Url(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'mp4')
   );
   const isActiveGif = Boolean(
     !isActiveVideo &&
       activeMediaUrl &&
-      (isGifUrl(activeMediaUrl) ||
-        (configuredGifUrl && activeMediaUrl === configuredGifUrl && configuredMediaType === 'gif'))
+      (isGifUrl(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'gif')
   );
 
   // Reset gallery index & failed media state when product or active Product Media changes
   useEffect(() => {
-    setFailedGifUrl('');
+    setFailedMediaUrls([]);
     setAutoplayBlocked(false);
     clearVideoLoading();
     if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
@@ -264,7 +291,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
       lightboxVideoRef.current.pause();
     }
-  }, [product?._id, product?.handle, configuredGifUrl, configuredMediaType, clearVideoLoading]);
+  }, [product?._id, product?.handle, configuredMediaSignature, clearVideoLoading]);
 
   useEffect(() => {
     setCurrentImageIndex(0);
@@ -818,8 +845,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         onError={() => {
                           clearVideoLoading();
                           setAutoplayBlocked(false);
-                          if (activeMediaUrl === configuredGifUrl) {
-                            setFailedGifUrl(configuredGifUrl);
+                          if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                            setFailedMediaUrls((prev) =>
+                              prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                            );
                           }
                         }}
                       />
@@ -862,8 +891,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       height={1067}
                       onError={(e) => {
                         e.currentTarget.onerror = null;
-                        if (isActiveGif && activeMediaUrl === configuredGifUrl) {
-                          setFailedGifUrl(configuredGifUrl);
+                        if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                          setFailedMediaUrls((prev) =>
+                            prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                          );
                         } else {
                           e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
                         }
@@ -921,13 +952,12 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   {images.map((imgUrl, idx) => {
                     const isThumbVideo = Boolean(
                       imgUrl &&
-                        (isMp4Url(imgUrl) ||
-                          (configuredGifUrl && imgUrl === configuredGifUrl && configuredMediaType === 'mp4'))
+                        (isMp4Url(imgUrl) || configuredMediaTypeByUrl.get(imgUrl) === 'mp4')
                     );
                     const isThumbGif = Boolean(
                       !isThumbVideo &&
                         imgUrl &&
-                        (isGifUrl(imgUrl) || (configuredGifUrl && imgUrl === configuredGifUrl))
+                        (isGifUrl(imgUrl) || configuredMediaTypeByUrl.has(imgUrl))
                     );
                     const thumbSrc = isThumbVideo
                       ? optimizeImageUrl(videoPosterUrl, 240)
@@ -1875,8 +1905,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 aria-label={`${product.title} - Fullscreen Video View ${safeImageIndex + 1} of ${images.length}`}
                 className="lightbox-modal__video"
                 onError={() => {
-                  if (activeMediaUrl === configuredGifUrl) {
-                    setFailedGifUrl(configuredGifUrl);
+                  if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                    setFailedMediaUrls((prev) =>
+                      prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                    );
                   }
                 }}
               />
@@ -1889,8 +1921,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 draggable={false}
                 onError={(e) => {
                   e.currentTarget.onerror = null;
-                  if (isActiveGif && activeMediaUrl === configuredGifUrl) {
-                    setFailedGifUrl(configuredGifUrl);
+                  if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                    setFailedMediaUrls((prev) =>
+                      prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                    );
                   } else {
                     e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
                   }

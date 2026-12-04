@@ -96,6 +96,7 @@ export default function AdminDashboard() {
     images: [''],
     productGif: '',
     productMediaType: '',
+    productMedia: [],
     availableSizes: '28, 30, 32, 34, 36',
     description: '',
     swipeCategory: '',
@@ -413,6 +414,7 @@ export default function AdminDashboard() {
       images: [''],
       productGif: '',
       productMediaType: '',
+      productMedia: [],
       availableSizes: '28, 30, 32, 34, 36',
       description: '',
       swipeCategory: '',
@@ -485,6 +487,14 @@ export default function AdminDashboard() {
       productMediaType: product.productGif
         ? product.productMediaType || getProductMediaType(product.productGif)
         : '',
+      productMedia: Array.isArray(product.productMedia)
+        ? product.productMedia
+            .filter((item) => item && typeof item.url === 'string' && item.url.trim())
+            .map((item) => ({
+              url: item.url.trim(),
+              mediaType: getProductMediaType(item.url.trim(), item.mediaType),
+            }))
+        : [],
       availableSizes: initialSizes,
       description: product.description ?? '',
       swipeCategory: product.swipeCategory ?? '',
@@ -554,6 +564,18 @@ export default function AdminDashboard() {
       const cleanSubCat = String(productFormData.subCategory ?? '').trim();
 
       const trimmedMediaUrl = String(productFormData.productGif ?? '').trim();
+      const seenExtraUrls = new Set(trimmedMediaUrl ? [trimmedMediaUrl] : []);
+      const cleanedExtraMedia = [];
+      for (const entry of Array.isArray(productFormData.productMedia) ? productFormData.productMedia : []) {
+        const entryUrl = String(typeof entry === 'string' ? entry : entry?.url || '').trim();
+        const entryType = typeof entry === 'object' && entry ? entry.mediaType : '';
+        if (!entryUrl || seenExtraUrls.has(entryUrl)) continue;
+        seenExtraUrls.add(entryUrl);
+        cleanedExtraMedia.push({
+          url: entryUrl,
+          mediaType: getProductMediaType(entryUrl, entryType),
+        });
+      }
       const payload = {
         title: cleanTitle,
         handle:
@@ -572,6 +594,7 @@ export default function AdminDashboard() {
         productMediaType: trimmedMediaUrl
           ? getProductMediaType(trimmedMediaUrl, productFormData.productMediaType)
           : '',
+        productMedia: cleanedExtraMedia,
         availableSizes: parsedSizes.length > 0 ? parsedSizes : ['28', '30', '32', '34', '36'],
         description: productFormData.description ?? '',
         swipeCategory:

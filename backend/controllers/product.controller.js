@@ -92,13 +92,53 @@ const resolveProductScheduling = (body = {}, existingProduct = null) => {
   };
 };
 
+const validateExtraProductMediaList = async (rawList, primaryUrl = '') => {
+  if (!Array.isArray(rawList)) {
+    return { valid: true, items: [] };
+  }
+  const seen = new Set();
+  if (primaryUrl) seen.add(String(primaryUrl).trim());
+  const validated = [];
+
+  for (const entry of rawList) {
+    const rawUrl = typeof entry === 'string' ? entry : entry?.url;
+    const rawType = typeof entry === 'object' && entry ? entry.mediaType : '';
+    const trimmedUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!trimmedUrl || seen.has(trimmedUrl)) continue;
+
+    const mediaCheck = await validateProductMediaForSave(trimmedUrl, { allowMp4: true });
+    if (!mediaCheck.valid) {
+      return {
+        valid: false,
+        message:
+          mediaCheck.message ||
+          'Invalid Extra Product Media format. Only valid GIF (.gif) or MP4 (.mp4) files/URLs are allowed.',
+      };
+    }
+    if (mediaCheck.url && !seen.has(mediaCheck.url)) {
+      seen.add(mediaCheck.url);
+      validated.push({
+        url: mediaCheck.url,
+        mediaType: mediaCheck.mediaType || (rawType === 'mp4' ? 'mp4' : 'gif'),
+      });
+    }
+  }
+
+  return { valid: true, items: validated };
+};
+
 const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null, oldMediaType = '') => {
   const cleanUrl = typeof oldGifUrl === 'string' ? oldGifUrl.trim() : '';
   if (!cleanUrl || cleanUrl.startsWith('data:')) return;
   try {
     if (typeof Product.countDocuments === 'function') {
       const refFilter = {
-        $or: [{ productGif: cleanUrl }, { images: cleanUrl }, { thumbnail: cleanUrl }],
+        $or: [
+          { productGif: cleanUrl },
+          { 'productMedia.url': cleanUrl },
+          { images: cleanUrl },
+          { thumbnail: cleanUrl },
+        ],
       };
       if (excludeProductId) {
         refFilter._id = { $ne: excludeProductId };
@@ -723,6 +763,19 @@ export const createProduct = async (req, res) => {
       data.productMediaType = '';
     }
 
+    if (data.productMedia !== undefined) {
+      const extraMediaCheck = await validateExtraProductMediaList(data.productMedia, data.productGif);
+      if (!extraMediaCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: extraMediaCheck.message,
+        });
+      }
+      data.productMedia = extraMediaCheck.items;
+    } else {
+      data.productMedia = [];
+    }
+
     if (Array.isArray(data.details)) {
       data.details = sanitizeProductDetails(data.details);
     } else {
@@ -853,6 +906,23 @@ export const updateProduct = async (req, res) => {
       delete updates.productMediaType;
     }
 
+    const incomingUpdateExtraMedia = updates.productMedia !== undefined ? updates.productMedia : undefined;
+    const previousExtraMedia = Array.isArray(existingBeforeUpdate.productMedia)
+      ? existingBeforeUpdate.productMedia
+      : [];
+    const targetPrimaryMedia =
+      incomingUpdateMedia !== undefined ? updates.productGif : existingBeforeUpdate.productGif || '';
+    if (incomingUpdateExtraMedia !== undefined) {
+      const extraMediaCheck = await validateExtraProductMediaList(incomingUpdateExtraMedia, targetPrimaryMedia);
+      if (!extraMediaCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: extraMediaCheck.message,
+        });
+      }
+      updates.productMedia = extraMediaCheck.items;
+    }
+
     const scheduleCheck = resolveProductScheduling(updates, existingBeforeUpdate);
     if (scheduleCheck.error) {
       return res.status(400).json({
@@ -919,6 +989,17 @@ export const updateProduct = async (req, res) => {
     if (incomingUpdateMedia !== undefined && previousGifUrl && previousGifUrl !== product.productGif) {
       await cleanupOrphanedGifAsset(previousGifUrl, product._id, previousMediaType);
     }
+    if (incomingUpdateExtraMedia !== undefined && previousExtraMedia.length > 0) {
+      const retainedUrls = new Set([
+        ...(product.productGif ? [product.productGif] : []),
+        ...(Array.isArray(product.productMedia) ? product.productMedia.map((m) => m?.url).filter(Boolean) : []),
+      ]);
+      for (const prevItem of previousExtraMedia) {
+        if (prevItem?.url && !retainedUrls.has(prevItem.url)) {
+          await cleanupOrphanedGifAsset(prevItem.url, product._id, prevItem.mediaType || '');
+        }
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -967,6 +1048,13 @@ export const deleteProduct = async (req, res) => {
 
     if (product.productGif) {
       await cleanupOrphanedGifAsset(product.productGif, product._id, product.productMediaType);
+    }
+    if (Array.isArray(product.productMedia) && product.productMedia.length > 0) {
+      for (const extraItem of product.productMedia) {
+        if (extraItem?.url) {
+          await cleanupOrphanedGifAsset(extraItem.url, product._id, extraItem.mediaType || '');
+        }
+      }
     }
 
     return res.status(200).json({

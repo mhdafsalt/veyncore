@@ -33,6 +33,7 @@ export default function ProductModal({
   const [isCustomizingSizeChart, setIsCustomizingSizeChart] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
   const [gifValidation, setGifValidation] = useState({ isValid: true, isVerifying: false, error: null });
+  const [extraMediaValidation, setExtraMediaValidation] = useState({});
   const [gifSubmitError, setGifSubmitError] = useState('');
 
   useEffect(() => {
@@ -41,6 +42,7 @@ export default function ProductModal({
       setIsCustomizingSizeChart(false);
       setScheduleError('');
       setGifValidation({ isValid: true, isVerifying: false, error: null });
+      setExtraMediaValidation({});
       setGifSubmitError('');
     }
   }, [isOpen, editingProduct]);
@@ -354,6 +356,42 @@ export default function ProductModal({
     });
   };
 
+  const handleAddProductMediaSlot = () => {
+    setFormData((prev) => ({
+      ...prev,
+      productMedia: [...(Array.isArray(prev.productMedia) ? prev.productMedia : []), { url: '', mediaType: '' }],
+    }));
+  };
+
+  const handleUpdateProductMediaSlot = (idx, mediaUrl, detectedType) => {
+    setGifSubmitError('');
+    setFormData((prev) => {
+      const list = [...(Array.isArray(prev.productMedia) ? prev.productMedia : [])];
+      list[idx] = {
+        url: mediaUrl,
+        mediaType: mediaUrl ? getProductMediaType(mediaUrl, detectedType) : '',
+      };
+      return { ...prev, productMedia: list };
+    });
+  };
+
+  const handleRemoveProductMediaSlot = (idx) => {
+    setGifSubmitError('');
+    setFormData((prev) => ({
+      ...prev,
+      productMedia: (Array.isArray(prev.productMedia) ? prev.productMedia : []).filter((_, i) => i !== idx),
+    }));
+    setExtraMediaValidation((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        const ki = Number(k);
+        if (ki < idx) next[ki] = v;
+        else if (ki > idx) next[ki - 1] = v;
+      });
+      return next;
+    });
+  };
+
   const handlePublishStatusSelect = (nextStatus) => {
     setScheduleError('');
     setFormData((prev) => {
@@ -373,15 +411,19 @@ export default function ProductModal({
   };
 
   const handleFormSubmit = (e) => {
-    if (gifValidation.isVerifying) {
+    const extraStates = Object.values(extraMediaValidation);
+    if (gifValidation.isVerifying || extraStates.some((st) => st?.isVerifying)) {
       e.preventDefault();
       setGifSubmitError('Please wait while the Product Media URL is being verified.');
       return;
     }
-    if (!gifValidation.isValid) {
+    const invalidExtra = extraStates.find((st) => st && !st.isValid);
+    if (!gifValidation.isValid || invalidExtra) {
       e.preventDefault();
       setGifSubmitError(
-        gifValidation.error || 'Please fix or clear the invalid Product Media URL before saving.'
+        gifValidation.error ||
+          invalidExtra?.error ||
+          'Please fix or clear the invalid Product Media URL before saving.'
       );
       return;
     }
@@ -979,6 +1021,37 @@ export default function ProductModal({
               placeholder="https://.../product-showcase.gif or .mp4"
               helpText="Upload an optional animated GIF or MP4 video to showcase this product."
             />
+            <div className="product-modal__additional-media">
+              {(Array.isArray(formData.productMedia) ? formData.productMedia : []).map((mediaItem, idx) => (
+                <div key={idx} className="product-modal__extra-image-box">
+                  <AdminImageUploader
+                    label={`Extra GIF / MP4 ${idx + 2}`}
+                    value={typeof mediaItem === 'string' ? mediaItem : mediaItem?.url || ''}
+                    mediaType={typeof mediaItem === 'object' ? mediaItem?.mediaType || '' : ''}
+                    onChange={(mediaUrl, detectedType) =>
+                      handleUpdateProductMediaSlot(idx, mediaUrl, detectedType)
+                    }
+                    onRemove={() => handleRemoveProductMediaSlot(idx)}
+                    onValidationStateChange={(state) => {
+                      setExtraMediaValidation((prev) => ({ ...prev, [idx]: state }));
+                      if (state.isValid && !state.isVerifying) {
+                        setGifSubmitError('');
+                      }
+                    }}
+                    acceptProductMedia={true}
+                    aspectRatio="3/4"
+                    placeholder="https://.../extra-showcase.gif or .mp4"
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                className="admin-btn admin-btn--xs admin-btn--outline product-modal__add-media-btn"
+                onClick={handleAddProductMediaSlot}
+              >
+                + Add Extra GIF / MP4
+              </button>
+            </div>
             {gifSubmitError && (
               <div className="admin-uploader__error" role="alert" style={{ marginTop: '6px' }}>
                 <span>⚠️</span>

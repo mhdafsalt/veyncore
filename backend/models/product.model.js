@@ -88,6 +88,20 @@ const productSchema = new mongoose.Schema(
       enum: ['', 'gif', 'mp4'],
       default: '',
     },
+    productMedia: [
+      {
+        url: {
+          type: String,
+          trim: true,
+          required: true,
+        },
+        mediaType: {
+          type: String,
+          enum: ['gif', 'mp4'],
+          default: 'gif',
+        },
+      },
+    ],
     availableSizes: {
       type: [String],
       default: ['28', '30', '32', '34'],
