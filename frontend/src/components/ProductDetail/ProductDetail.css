@@ -741,8 +741,6 @@
 .product-size-swatch--sold-out:hover,
 .product-size-swatch--sold-out:focus,
 .product-size-swatch--sold-out:active {
-  flex-direction: column;
-  gap: 1px;
   opacity: 0.42;
   filter: blur(0.35px) grayscale(0.6);
   background-color: #f3f4f6 !important;
@@ -757,15 +755,6 @@
 .product-size-swatch--sold-out .product-size-swatch__label {
   text-decoration: line-through;
   line-height: 1.05;
-}
-
-.product-size-swatch__sold-tag {
-  font-size: 7.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  color: #991b1b;
-  text-transform: uppercase;
 }
 
 .product-size-selector__low-stock {

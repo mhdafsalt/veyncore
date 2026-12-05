@@ -1252,9 +1252,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                           }
                         >
                           <span className="product-size-swatch__label">{size}</span>
-                          {isSizeSoldOut && (
-                            <span className="product-size-swatch__sold-tag">SOLD OUT</span>
-                          )}
                         </button>
                       );
                     })}

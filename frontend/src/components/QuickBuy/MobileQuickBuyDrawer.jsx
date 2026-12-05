@@ -394,9 +394,6 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                   }
                 >
                   <span className="mobile-quick-buy__size-pill-text">{size}</span>
-                  {isSizeSoldOut && (
-                    <span className="mobile-quick-buy__size-sold-tag">SOLD OUT</span>
-                  )}
                 </button>
               );
             })}
