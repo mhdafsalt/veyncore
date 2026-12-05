@@ -160,28 +160,54 @@
    Size Section: Pill Buttons with Active State
    -------------------------------------------------------------------------- */
 .mobile-quick-buy__size-section {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
+}
+
+.mobile-quick-buy__size-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .mobile-quick-buy__size-label {
   font-size: 13.5px;
   font-weight: 600;
   color: #111111;
-  display: block;
-  margin-bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.mobile-quick-buy__selected-value {
+  font-weight: 700;
+  color: #111111;
+}
+
+.mobile-quick-buy__low-stock {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #b45309;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 2px 8px;
 }
 
 .mobile-quick-buy__size-list {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
   flex-wrap: wrap;
 }
 
 .mobile-quick-buy__size-pill {
-  height: 42px;
+  min-height: 44px;
   min-width: 58px;
-  padding: 0 16px;
+  padding: 5px 14px;
   border-radius: 4px;
   border: 1.5px solid #111111;
   background-color: #ffffff;
@@ -191,14 +217,43 @@
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   box-sizing: border-box;
 }
 
+.mobile-quick-buy__size-pill-text {
+  line-height: 1.1;
+}
+
+.mobile-quick-buy__size-sold-tag {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #b91c1c;
+  line-height: 1;
+}
+
+.mobile-quick-buy__size-pill--sold-out,
+.mobile-quick-buy__size-pill--sold-out:hover {
+  border-color: #d4d4d8 !important;
+  background-color: #f4f4f5 !important;
+  color: #71717a !important;
+  opacity: 0.55;
+  filter: blur(0.25px);
+  cursor: not-allowed !important;
+}
+
+.mobile-quick-buy__size-pill--sold-out .mobile-quick-buy__size-pill-text {
+  text-decoration: line-through;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .mobile-quick-buy__size-pill:hover:not(.mobile-quick-buy__size-pill--selected) {
+  .mobile-quick-buy__size-pill:hover:not(.mobile-quick-buy__size-pill--selected):not(:disabled) {
     border-color: #000000;
     background-color: #f7f7f7;
   }
@@ -211,6 +266,30 @@
   background-color: #000000 !important;
   color: #ffffff !important;
   border-color: #000000 !important;
+}
+
+.mobile-quick-buy__soldout-banner {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 4px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.mobile-quick-buy__stock-feedback {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* --------------------------------------------------------------------------
@@ -337,4 +416,37 @@
   width: 20px;
   height: 20px;
   flex-shrink: 0;
+}
+
+.mobile-quick-buy__qty-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mobile-quick-buy__add-cart-btn:disabled,
+.mobile-quick-buy__add-cart-btn--sold-out {
+  background-color: #d4d4d8;
+  color: #52525b;
+  cursor: not-allowed;
+}
+
+.mobile-quick-buy__add-cart-btn:disabled:hover,
+.mobile-quick-buy__add-cart-btn--sold-out:hover {
+  background-color: #d4d4d8;
+}
+
+.mobile-quick-buy__whatsapp-btn:disabled,
+.mobile-quick-buy__whatsapp-btn--disabled {
+  background-color: #e4e4e7;
+  color: #71717a;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.mobile-quick-buy__whatsapp-btn:disabled:hover,
+.mobile-quick-buy__whatsapp-btn--disabled:hover {
+  background-color: #e4e4e7;
+  box-shadow: none;
+  transform: none;
 }

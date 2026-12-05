@@ -9,6 +9,12 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import {
+  computeInventorySummary,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+  extractProductInventoryFields,
+} from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
@@ -43,7 +49,13 @@ function mapProductsToNewArrivals(dbItems) {
     images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
     thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
     badge: p.badge || (p.newArrival ? 'New' : ''),
+    category: p.category || 'VEYN-SELECTS',
+    subCategory: p.subCategory || '',
+    fit: p.fit || '',
+    swipeCategory: p.swipeCategory || '',
+    isObject: Boolean(p.isObject),
     availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+    ...extractProductInventoryFields(p),
   }));
 }
 
@@ -81,21 +93,40 @@ function ProductCard({ product, priority = false }) {
     e.preventDefault();
     e.stopPropagation();
 
-    addItem({
-      id: `${product.id}-${size}`,
+    const status = getSizeInventoryStatus(product, size);
+    if (!status.canPurchase) return;
+
+    const addResult = addItem({
+      id: `${product._id || product.id || product.handle}-${size}`,
+      productId: product._id || product.id || product.handle,
+      handle: product.handle || product.id,
       title: product.title,
+      category: product.category || 'VEYN-SELECTS',
+      subCategory: product.subCategory || '',
+      fit: product.fit || '',
+      swipeCategory: product.swipeCategory || '',
+      isObject: Boolean(product.isObject),
       size: size,
+      availableStock: status.availableStock,
+      maxStock: status.availableStock,
+      inventoryMode: status.inventoryMode,
       price: product.price || 1099,
       comparePrice: product.comparePrice || 1499,
       image: mainImage,
       quantity: 1,
     });
 
+    if (addResult && addResult.ok === false) return;
+
     setAddedStatus(true);
     setShowSizes(false);
     openCart();
     setTimeout(() => setAddedStatus(false), 2200);
   };
+
+  const displaySizes = getProductDisplaySizes(product);
+  const invSummary = computeInventorySummary(product);
+  const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
 
   return (
     <article className="product-card">
@@ -161,16 +192,30 @@ function ProductCard({ product, priority = false }) {
                 </button>
               </div>
               <div className="product-card__size-list">
-                {(product.availableSizes || ['28', '30', '32', '34', '36']).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className="product-card__size-button"
-                    onClick={(e) => handleSelectSize(e, size)}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {displaySizes.map((size) => {
+                  const status = getSizeInventoryStatus(product, size);
+                  const isSizeSoldOut = !status.canPurchase;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      disabled={isSizeSoldOut}
+                      aria-disabled={isSizeSoldOut}
+                      tabIndex={isSizeSoldOut ? -1 : 0}
+                      className={`product-card__size-button ${
+                        isSizeSoldOut ? 'product-card__size-button--sold-out' : ''
+                      }`}
+                      onClick={(e) => handleSelectSize(e, size)}
+                      title={
+                        isSizeSoldOut
+                          ? `Size ${size} — Sold Out`
+                          : `Select Size ${size} (${status.availableStock} left)`
+                      }
+                    >
+                      {size}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -222,7 +267,7 @@ function ProductCard({ product, priority = false }) {
                       d="M14.608 12.563v5m2.5-2.5h-5"
                     />
                   </svg>
-                  <span>Choose</span>
+                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
                 </>
               )}
             </button>

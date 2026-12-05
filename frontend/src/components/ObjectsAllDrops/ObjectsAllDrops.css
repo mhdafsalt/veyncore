@@ -800,6 +800,18 @@
   transform: translateY(-1px);
 }
 
+.obj-all-card__size-btn--sold-out,
+.obj-all-card__size-btn--sold-out:hover {
+  background-color: #f4f4f5 !important;
+  border-color: #e4e4e7 !important;
+  color: #71717a !important;
+  opacity: 0.45;
+  filter: blur(0.25px);
+  text-decoration: line-through;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+
 /* Product Meta */
 .obj-all-card__info {
   padding-top: 10px;

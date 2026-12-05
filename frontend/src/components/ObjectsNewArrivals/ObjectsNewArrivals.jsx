@@ -8,6 +8,12 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import {
+  computeInventorySummary,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+  extractProductInventoryFields,
+} from '@/lib/inventoryUtils';
 import './ObjectsNewArrivals.css';
 
 /**
@@ -44,22 +50,40 @@ function ObjectCard({ product }) {
     e.preventDefault();
     e.stopPropagation();
 
-    addItem({
-      id: `${product.handle || product.id}-${size}`,
-      productId: product.handle || product.id,
+    const status = getSizeInventoryStatus(product, size);
+    if (!status.canPurchase) return;
+
+    const addResult = addItem({
+      id: `${product._id || product.id || product.handle}-${size}`,
+      productId: product._id || product.id || product.handle,
+      handle: product.handle || product.id,
       title: product.title,
+      category: product.category || 'VEYN-OBJECTS',
+      subCategory: product.subCategory || '',
+      fit: product.fit || '',
+      swipeCategory: product.swipeCategory || '',
+      isObject: true,
       size: size,
+      availableStock: status.availableStock,
+      maxStock: status.availableStock,
+      inventoryMode: status.inventoryMode,
       price: product.price,
       comparePrice: product.comparePrice,
       image: mainImage,
       quantity: 1
     });
 
+    if (addResult && addResult.ok === false) return;
+
     setAddedStatus(true);
     setShowSizes(false);
     openCart();
     setTimeout(() => setAddedStatus(false), 2200);
   };
+
+  const displaySizes = getProductDisplaySizes(product);
+  const invSummary = computeInventorySummary(product);
+  const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
 
   return (
     <article className="product-card">
@@ -124,16 +148,30 @@ function ObjectCard({ product }) {
                 </button>
               </div>
               <div className="product-card__size-list">
-                {(product.availableSizes || ['ONE SIZE']).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className="product-card__size-button"
-                    onClick={(e) => handleSelectSize(e, size)}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {displaySizes.map((size) => {
+                  const status = getSizeInventoryStatus(product, size);
+                  const isSizeSoldOut = !status.canPurchase;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      disabled={isSizeSoldOut}
+                      aria-disabled={isSizeSoldOut}
+                      tabIndex={isSizeSoldOut ? -1 : 0}
+                      className={`product-card__size-button ${
+                        isSizeSoldOut ? 'product-card__size-button--sold-out' : ''
+                      }`}
+                      onClick={(e) => handleSelectSize(e, size)}
+                      title={
+                        isSizeSoldOut
+                          ? `${size} — Sold Out`
+                          : `Select ${size} (${status.availableStock} left)`
+                      }
+                    >
+                      {size}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -185,7 +223,7 @@ function ObjectCard({ product }) {
                       d="M14.608 12.563v5m2.5-2.5h-5"
                     />
                   </svg>
-                  <span>Choose</span>
+                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
                 </>
               )}
             </button>
@@ -277,6 +315,7 @@ export default function ObjectsNewArrivals() {
           thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
           badge: p.badge || (p.newArrival ? 'New' : ''),
           availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
+          ...extractProductInventoryFields(p),
         }));
         if (isMounted) {
           setProducts(mapped);

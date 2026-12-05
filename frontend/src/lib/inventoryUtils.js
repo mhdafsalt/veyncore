@@ -220,3 +220,27 @@ export const reconcileSizeVariantsWithSizes = (nextSizes, currentVariants = []) 
     removedWithInventory,
   };
 };
+
+/**
+ * Extracts normalized inventory fields so storefront list mappers and caches
+ * preserve complete size-wise stock metadata instead of stripping it.
+ */
+export const extractProductInventoryFields = (product) => {
+  if (!product || typeof product !== 'object') return {};
+  const inventoryMode = product.inventoryMode === 'size' ? 'size' : 'legacy';
+  const sizeVariants = Array.isArray(product.sizeVariants) ? product.sizeVariants : [];
+  const summary = computeInventorySummary({
+    ...product,
+    inventoryMode,
+    sizeVariants,
+  });
+  return {
+    _id: product._id || product.id,
+    inventoryMode,
+    sizeVariants,
+    stock: product.stock,
+    reservedStock: product.reservedStock ?? summary.totalReservedStock,
+    availableStock: product.availableStock ?? summary.totalAvailableStock,
+    inStock: summary.inStock,
+  };
+};

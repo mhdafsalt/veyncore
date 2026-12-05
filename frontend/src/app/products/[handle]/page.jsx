@@ -5,6 +5,7 @@ import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
 import ProductDetail from '@/components/ProductDetail/ProductDetail';
 import { API_BASE_URL } from '@/lib/constants';
+import { computeInventorySummary } from '@/lib/inventoryUtils';
 
 export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
@@ -256,7 +257,7 @@ export default async function ProductDetailPage({ params }) {
       : 'VEYN-SELECTS';
 
   const priceValue = activeLaunchSale?.salePrice || product.price || 0;
-  const inStock = (product.stockQuantity ?? 10) > 0;
+  const inStock = computeInventorySummary(product).inStock;
   const productJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',

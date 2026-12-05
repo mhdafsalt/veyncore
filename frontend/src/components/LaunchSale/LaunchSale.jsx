@@ -7,6 +7,11 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import {
+  computeInventorySummary,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+} from '@/lib/inventoryUtils';
 import '@/components/AllDrops/AllDrops.css';
 import './LaunchSale.css';
 
@@ -74,9 +79,9 @@ function LaunchSaleCard({ saleItem, onExpire }) {
     : [saleItem.thumbnail || '/images/products/artic-blue-wide.jpg'];
   const mainImage = saleItem.thumbnail || images[0];
 
-  const availableSizes = saleItem.availableSizes && saleItem.availableSizes.length > 0
-    ? saleItem.availableSizes
-    : ['28', '30', '32', '34', '36'];
+  const displaySizes = getProductDisplaySizes(saleItem);
+  const invSummary = computeInventorySummary(saleItem);
+  const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
 
   const originalPriceNum = Number(saleItem.originalPrice) || Number(saleItem.price) || 0;
   const salePriceNum = Number(saleItem.price) || 0;
@@ -95,16 +100,30 @@ function LaunchSaleCard({ saleItem, onExpire }) {
     e.preventDefault();
     e.stopPropagation();
 
-    addItem({
-      id: `${saleItem.handle || saleItem._id || saleItem.productId}-${size}`,
-      productId: saleItem.handle,
+    const status = getSizeInventoryStatus(saleItem, size);
+    if (!status.canPurchase) return;
+
+    const addResult = addItem({
+      id: `${saleItem.productId || saleItem.handle || saleItem._id}-${size}`,
+      productId: saleItem.productId || saleItem.handle || saleItem._id,
+      handle: saleItem.handle,
       title: saleItem.title,
+      category: saleItem.category || 'VEYN-SELECTS',
+      subCategory: saleItem.subCategory || '',
+      fit: saleItem.fit || '',
+      swipeCategory: saleItem.swipeCategory || '',
+      isObject: Boolean(saleItem.isObject),
       size: size,
+      availableStock: status.availableStock,
+      maxStock: status.availableStock,
+      inventoryMode: status.inventoryMode,
       price: salePriceNum,
       comparePrice: originalPriceNum,
       image: mainImage,
       quantity: 1,
     });
+
+    if (addResult && addResult.ok === false) return;
 
     setAddedStatus(true);
     setShowSizes(false);
@@ -114,14 +133,26 @@ function LaunchSaleCard({ saleItem, onExpire }) {
 
   // Mobile adapter for drawer
   const mobileProductAdapter = {
-    id: saleItem.handle || saleItem._id || saleItem.productId,
+    _id: saleItem.productId || saleItem._id,
+    id: saleItem.productId || saleItem.handle || saleItem._id,
     title: saleItem.title,
     handle: saleItem.handle,
+    category: saleItem.category || 'VEYN-SELECTS',
+    subCategory: saleItem.subCategory || '',
+    fit: saleItem.fit || '',
+    isObject: Boolean(saleItem.isObject),
+    discountPercentage: saleItem.discountPercentage,
     price: salePriceNum,
     comparePrice: originalPriceNum,
     thumbnail: mainImage,
     images: images,
-    availableSizes: availableSizes,
+    availableSizes: displaySizes,
+    inventoryMode: saleItem.inventoryMode === 'size' ? 'size' : 'legacy',
+    sizeVariants: Array.isArray(saleItem.sizeVariants) ? saleItem.sizeVariants : [],
+    stock: saleItem.stock,
+    reservedStock: saleItem.reservedStock,
+    availableStock: saleItem.availableStock,
+    inStock: invSummary.inStock,
   };
 
   const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
@@ -238,7 +269,7 @@ function LaunchSaleCard({ saleItem, onExpire }) {
                     <circle cx="12" cy="12" r="9.5" />
                     <polyline points="12 6.5 12 12 15.5 14" />
                   </svg>
-                  <span>Choose</span>
+                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
                 </>
               )}
             </button>
@@ -260,16 +291,30 @@ function LaunchSaleCard({ saleItem, onExpire }) {
                 </button>
               </div>
               <div className="all-drops-card__sizes-list">
-                {availableSizes.map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className="all-drops-card__size-btn"
-                    onClick={(e) => handleSelectSize(e, size)}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {displaySizes.map((size) => {
+                  const status = getSizeInventoryStatus(saleItem, size);
+                  const isSizeSoldOut = !status.canPurchase;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      disabled={isSizeSoldOut}
+                      aria-disabled={isSizeSoldOut}
+                      tabIndex={isSizeSoldOut ? -1 : 0}
+                      className={`all-drops-card__size-btn ${
+                        isSizeSoldOut ? 'all-drops-card__size-btn--sold-out' : ''
+                      }`}
+                      onClick={(e) => handleSelectSize(e, size)}
+                      title={
+                        isSizeSoldOut
+                          ? `Size ${size} — Sold Out`
+                          : `Select Size ${size} (${status.availableStock} left)`
+                      }
+                    >
+                      {size}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

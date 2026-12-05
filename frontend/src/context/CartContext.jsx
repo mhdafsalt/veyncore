@@ -316,8 +316,20 @@ export function CartProvider({ children }) {
 
   const addItem = (item, quantity = 1) => {
     const normalizedSize = normalizeSizeName(item.size || 'ONE SIZE') || 'ONE SIZE';
-    const baseKey = item.handle || item.productId || item.id || 'item';
+    const baseKey = item.productId || item.handle || item.id || 'item';
     const compositeId = item.id ? item.id : `${baseKey}-${normalizedSize}`;
+    const incomingHandle = String(item.handle || '').trim().toLowerCase();
+    const incomingPid = String(item.productId || '').trim();
+    const matchesTargetLine = (entry) => {
+      const entrySize = normalizeSizeName(entry.size || 'ONE SIZE') || 'ONE SIZE';
+      if (entrySize !== normalizedSize) return false;
+      if (entry.id === compositeId) return true;
+      const entryHandle = String(entry.handle || '').trim().toLowerCase();
+      const entryPid = String(entry.productId || '').trim();
+      if (incomingHandle && entryHandle && incomingHandle === entryHandle) return true;
+      if (incomingPid && entryPid && incomingPid === entryPid) return true;
+      return false;
+    };
     const addQty = Math.max(1, Math.floor(Number(item.quantity || quantity || 1)));
     const rawMax =
       item.availableStock !== undefined && item.availableStock !== null
@@ -334,7 +346,7 @@ export function CartProvider({ children }) {
       return { ok: false, message: msg };
     }
 
-    const existingNow = cartItems.find((i) => i.id === compositeId);
+    const existingNow = cartItems.find(matchesTargetLine);
     const existingQtyNow = existingNow ? Math.max(0, Number(existingNow.quantity) || 0) : 0;
     if (maxAvail !== null && existingQtyNow >= maxAvail) {
       const msg = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (Size ${normalizedSize}). Maximum stock already in cart.`;
@@ -357,7 +369,7 @@ export function CartProvider({ children }) {
         item.comparePrice || item.regularPrice
           ? parseNumericPrice(item.comparePrice || item.regularPrice, null)
           : null;
-      const existingIndex = prevItems.findIndex((i) => i.id === compositeId);
+      const existingIndex = prevItems.findIndex(matchesTargetLine);
 
       if (existingIndex > -1) {
         const updated = [...prevItems];

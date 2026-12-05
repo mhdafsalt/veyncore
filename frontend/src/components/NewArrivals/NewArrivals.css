@@ -436,6 +436,19 @@
   transform: translateY(0);
 }
 
+.product-card__size-button--sold-out,
+.product-card__size-button--sold-out:hover {
+  background-color: #f4f4f5 !important;
+  border-color: #e4e4e7 !important;
+  color: #71717a !important;
+  opacity: 0.45;
+  filter: blur(0.25px);
+  text-decoration: line-through;
+  cursor: not-allowed !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
 /* --------------------------------------------------------------------------
    Product Details (Title & Pricing)
    -------------------------------------------------------------------------- */

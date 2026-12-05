@@ -1,11 +1,17 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FaWhatsapp } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
-import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
+import { API_BASE_URL } from '@/lib/constants';
 import { parseNumericPrice } from '@/lib/priceUtils';
+import {
+  computeInventorySummary,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+  getFirstAvailableSize,
+} from '@/lib/inventoryUtils';
 import './MobileQuickBuyDrawer.css';
 
 /**
@@ -20,24 +26,112 @@ function formatPriceText(val) {
 }
 
 export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
-  const { addItem, openCart, whatsappNumber, openCheckout } = useCart();
+  const { addItem, openCart, openCheckout } = useCart();
   const [mounted, setMounted] = useState(false);
-  const [selectedSize, setSelectedSize] = useState('28');
+  const [liveProduct, setLiveProduct] = useState(null);
+  const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [stockFeedback, setStockFeedback] = useState('');
 
   // SSR portal mount check
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Update default selected size and reset quantity whenever product changes or drawer opens
+  // Silently fetch live inventory when Quick Buy opens so stock counts are always current
   useEffect(() => {
-    if (product && isOpen) {
-      const sizes = product.availableSizes || product.sizes || ['28', '30', '32', '34', '36'];
-      setSelectedSize(sizes[0] || '28');
-      setQuantity(1);
+    if (!isOpen || !product) {
+      setLiveProduct(null);
+      return;
     }
-  }, [product, isOpen]);
+
+    const lookup = product.handle || product._id || product.id;
+    if (!lookup) {
+      setLiveProduct(product);
+      return;
+    }
+
+    let isMounted = true;
+    const controller = new AbortController();
+    setLiveProduct(product);
+
+    fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!isMounted || !json?.success || !json?.data) return;
+        const fresh = json.data;
+        setLiveProduct((prev) => ({
+          ...(prev || product),
+          ...fresh,
+          id: fresh._id || fresh.id || (prev || product)?.id,
+          // Keep sale discount price if drawer was launched from LaunchSale card
+          price: product.discountPercentage ? product.price : (fresh.price ?? product.price),
+          comparePrice: product.discountPercentage
+            ? product.comparePrice
+            : (fresh.comparePrice ?? product.comparePrice),
+        }));
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [isOpen, product]);
+
+  const activeProduct = liveProduct || product;
+
+  const sizes = useMemo(() => {
+    if (!activeProduct) return [];
+    return getProductDisplaySizes(activeProduct);
+  }, [activeProduct]);
+
+  const inventorySummary = useMemo(() => {
+    if (!activeProduct) {
+      return { inventoryMode: 'legacy', inStock: false, totalAvailableStock: 0, variants: [] };
+    }
+    return computeInventorySummary(activeProduct);
+  }, [activeProduct]);
+
+  const isAllSoldOut = useMemo(() => {
+    if (!activeProduct) return true;
+    if (!inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0) return true;
+    return sizes.every((s) => !getSizeInventoryStatus(activeProduct, s).canPurchase);
+  }, [activeProduct, inventorySummary, sizes]);
+
+  const selectedSizeStatus = useMemo(() => {
+    if (!activeProduct || !selectedSize) return null;
+    return getSizeInventoryStatus(activeProduct, selectedSize);
+  }, [activeProduct, selectedSize]);
+
+  const maxSelectableQty =
+    selectedSizeStatus && selectedSizeStatus.canPurchase ? selectedSizeStatus.availableStock : 0;
+
+  // Reset state when drawer opens or sync safely if stock changes
+  useEffect(() => {
+    if (!isOpen || !activeProduct) return;
+    setStockFeedback('');
+    const currentStatus = selectedSize ? getSizeInventoryStatus(activeProduct, selectedSize) : null;
+    if (!selectedSize || !currentStatus?.canPurchase) {
+      setSelectedSize(getFirstAvailableSize(activeProduct) || '');
+      setQuantity(1);
+      return;
+    }
+    const maxQty = currentStatus.availableStock;
+    setQuantity((prev) => Math.max(1, Math.min(prev, maxQty)));
+  }, [isOpen, activeProduct, selectedSize]);
+
+  // Reset initial selection freshly each time drawer opens on a product
+  useEffect(() => {
+    if (isOpen && product) {
+      setSelectedSize(getFirstAvailableSize(product) || '');
+      setQuantity(1);
+      setStockFeedback('');
+    }
+  }, [isOpen, product]);
 
   // Lock body scroll while drawer is open
   useEffect(() => {
@@ -62,37 +156,92 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!mounted || !isOpen || !product) return null;
+  if (!mounted || !isOpen || !activeProduct) return null;
 
-  const images = product.images && product.images.length > 0
-    ? product.images
-    : [product.image || '/images/products/artic-blue-wide.jpg'];
-  const thumbnail = images[0];
-  const sizes = product.availableSizes || product.sizes || ['28', '30', '32', '34', '36'];
+  const images =
+    activeProduct.images && activeProduct.images.length > 0
+      ? activeProduct.images
+      : [activeProduct.image || activeProduct.thumbnail || '/images/products/artic-blue-wide.jpg'];
+  const thumbnail = activeProduct.thumbnail || images[0];
 
-  const salePriceDisplay = formatPriceText(product.price ?? product.salePrice ?? 1299);
-  const regularPriceDisplay = formatPriceText(product.comparePrice ?? product.regularPrice ?? product.compareAtPrice ?? null);
+  const salePriceDisplay = formatPriceText(activeProduct.price ?? activeProduct.salePrice ?? 1299);
+  const regularPriceDisplay = formatPriceText(
+    activeProduct.comparePrice ?? activeProduct.regularPrice ?? activeProduct.compareAtPrice ?? null
+  );
 
-  const numSalePrice = parseNumericPrice(product.price ?? product.salePrice ?? 1299);
-  const numRegularPrice = product.comparePrice || product.regularPrice || product.compareAtPrice
-    ? parseNumericPrice(product.comparePrice ?? product.regularPrice ?? product.compareAtPrice)
-    : null;
+  const numSalePrice = parseNumericPrice(activeProduct.price ?? activeProduct.salePrice ?? 1299);
+  const numRegularPrice =
+    activeProduct.comparePrice || activeProduct.regularPrice || activeProduct.compareAtPrice
+      ? parseNumericPrice(
+          activeProduct.comparePrice ?? activeProduct.regularPrice ?? activeProduct.compareAtPrice
+        )
+      : null;
+
+  const isObject = Boolean(
+    activeProduct.isObject || activeProduct.category === 'VEYN-OBJECTS'
+  );
+
+  const handleQtyDecrease = () => {
+    setStockFeedback('');
+    setQuantity((q) => Math.max(1, q - 1));
+  };
+
+  const handleQtyIncrease = () => {
+    if (isAllSoldOut || !selectedSizeStatus?.canPurchase) {
+      setStockFeedback('Selected size is currently sold out.');
+      return;
+    }
+    if (quantity >= maxSelectableQty) {
+      setStockFeedback(`Only ${maxSelectableQty} unit(s) available for size ${selectedSize}.`);
+      return;
+    }
+    setStockFeedback('');
+    setQuantity((q) => Math.min(maxSelectableQty, q + 1));
+  };
 
   const handleAddToCart = (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    addItem({
-      id: `${product.handle || product.id || 'item'}-${selectedSize}`,
-      productId: product.handle || product.id,
-      title: product.title,
+    if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
+      setStockFeedback('This item is currently sold out.');
+      return;
+    }
+
+    const avail = selectedSizeStatus.availableStock;
+    if (quantity > avail) {
+      setQuantity(Math.max(1, avail));
+      setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
+      return;
+    }
+
+    const itemKeyBase = activeProduct._id || activeProduct.id || activeProduct.handle || 'item';
+    const addResult = addItem({
+      id: `${itemKeyBase}-${selectedSize}`,
+      productId: activeProduct._id || activeProduct.id || activeProduct.handle,
+      handle: activeProduct.handle || activeProduct.id,
+      title: activeProduct.title,
+      category: activeProduct.category || '',
+      subCategory: activeProduct.subCategory || '',
+      fit: activeProduct.fit || '',
+      swipeCategory: activeProduct.swipeCategory || '',
+      isObject,
       size: selectedSize,
+      availableStock: avail,
+      maxStock: avail,
+      inventoryMode: inventorySummary.inventoryMode,
       price: numSalePrice,
       comparePrice: numRegularPrice,
       image: thumbnail,
-      quantity: quantity
+      quantity: Math.min(quantity, avail),
     });
 
+    if (addResult && addResult.ok === false && addResult.message) {
+      setStockFeedback(addResult.message);
+      return;
+    }
+
+    setStockFeedback('');
     onClose();
     openCart();
   };
@@ -100,80 +249,57 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   // Direct WhatsApp Order - Opens Delivery Details checkout modal
   const handleDirectWhatsAppClick = (e) => {
     e.preventDefault();
-    const numPrice = parseNumericPrice(product?.price ?? product?.salePrice ?? 1299);
+    if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
+      setStockFeedback('This item is currently sold out.');
+      return;
+    }
 
-    const productUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/products/${product?.handle || product?.id}`
-      : '';
+    const avail = selectedSizeStatus.availableStock;
+    if (quantity > avail) {
+      setQuantity(Math.max(1, avail));
+      setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
+      return;
+    }
+
+    const productUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/products/${activeProduct?.handle || activeProduct?.id}`
+        : '';
 
     const resolvedVariant =
-      product?.color ||
-      product?.fit ||
-      product?.subCategory ||
-      'Standard';
+      activeProduct?.color ||
+      activeProduct?.fit ||
+      activeProduct?.subCategory ||
+      (isObject ? 'Hardware Object' : 'Standard');
 
+    setStockFeedback('');
     onClose();
     if (openCheckout) {
-      openCheckout([
-        {
-          title: product?.title || 'Product',
-          handle: product?.handle || product?.id,
-          variant: resolvedVariant,
-          size: selectedSize || 'ONE SIZE',
-          quantity: 1,
-          price: numPrice,
-          image: (product?.images && product.images[0]) || product?.thumbnail || '/images/hero/hero-card-3.jpg',
-          url: productUrl,
-        }
-      ], 'quick_buy');
+      openCheckout(
+        [
+          {
+            productId: activeProduct?._id || activeProduct?.id || activeProduct?.handle,
+            id: `${activeProduct?._id || activeProduct?.id || activeProduct?.handle}-${selectedSize}`,
+            title: activeProduct?.title || 'Product',
+            handle: activeProduct?.handle || activeProduct?.id,
+            category: activeProduct?.category || '',
+            subCategory: activeProduct?.subCategory || '',
+            fit: activeProduct?.fit || '',
+            swipeCategory: activeProduct?.swipeCategory || '',
+            isObject,
+            variant: resolvedVariant,
+            size: selectedSize || 'ONE SIZE',
+            quantity: Math.min(quantity, avail),
+            availableStock: avail,
+            maxStock: avail,
+            price: numSalePrice,
+            image: thumbnail,
+            url: productUrl,
+          },
+        ],
+        'quick_buy'
+      );
     }
-  };
-
-  // Build Direct WhatsApp Order Link (legacy fallback)
-  const buildDirectWhatsAppLink = () => {
-    const itemTotal = numSalePrice * quantity;
-    const productUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/products/${product.handle || product.id}`
-      : '';
-
-    const lines = [
-      '*New Order Request - VEYNCORE*',
-      '--------------------------------',
-      '*Item Details:*',
-      `• *${product?.title || 'Product'}*`,
-      `  Size: ${selectedSize}`,
-      `  Quantity: ${quantity}`,
-      `  Price: Rs. ${numSalePrice.toLocaleString('en-IN')}.00 INR`,
-      productUrl ? `  Product Link: ${productUrl}` : '',
-      '--------------------------------',
-      `*Total Amount:* Rs. ${itemTotal.toLocaleString('en-IN')}.00 INR`,
-      '*Shipping:* Free Shipping All Over India',
-      '--------------------------------',
-      'Please confirm my order and share payment instructions. Thank you!'
-    ].filter(Boolean);
-
-    const message = lines.join('\n');
-    const WHATSAPP_NUMBER = '919446391166';
-    return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-  };
-
-  const handleBuyNow = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    addItem({
-      id: `${product.handle || product.id || 'item'}-${selectedSize}`,
-      productId: product.handle || product.id,
-      title: product.title,
-      size: selectedSize,
-      price: numSalePrice,
-      comparePrice: numRegularPrice,
-      image: thumbnail,
-      quantity: quantity
-    });
-
-    onClose();
-    openCart();
   };
 
   const content = (
@@ -195,13 +321,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
           <div className="mobile-quick-buy__thumbnail-wrapper">
             <img
               src={thumbnail}
-              alt={product.title}
+              alt={activeProduct.title}
               className="mobile-quick-buy__thumbnail"
             />
           </div>
 
           <div className="mobile-quick-buy__meta">
-            <h3 className="mobile-quick-buy__title">{product.title}</h3>
+            <h3 className="mobile-quick-buy__title">{activeProduct.title}</h3>
             <div className="mobile-quick-buy__pricing">
               <span className="mobile-quick-buy__sale-price">{salePriceDisplay}</span>
               {regularPriceDisplay && (
@@ -225,27 +351,69 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
         {/* Size Selection Section */}
         <div className="mobile-quick-buy__size-section">
-          <label className="mobile-quick-buy__size-label">Size</label>
+          <div className="mobile-quick-buy__size-header">
+            <label className="mobile-quick-buy__size-label">
+              <span>Size:</span>{' '}
+              <strong className="mobile-quick-buy__selected-value">
+                {isAllSoldOut ? 'SOLD OUT' : selectedSize || '—'}
+              </strong>
+            </label>
+            {!isAllSoldOut && selectedSizeStatus?.canPurchase && selectedSizeStatus.availableStock <= 5 && (
+              <span className="mobile-quick-buy__low-stock">
+                Only {selectedSizeStatus.availableStock} left
+              </span>
+            )}
+          </div>
+
           <div className="mobile-quick-buy__size-list" role="radiogroup" aria-label="Select size">
             {sizes.map((size) => {
-              const isSelected = selectedSize === size;
+              const sizeStatus = getSizeInventoryStatus(activeProduct, size);
+              const isSizeSoldOut = !sizeStatus.canPurchase;
+              const isSelected = !isSizeSoldOut && selectedSize === size;
               return (
                 <button
                   key={size}
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
+                  aria-disabled={isSizeSoldOut}
+                  disabled={isSizeSoldOut}
+                  tabIndex={isSizeSoldOut ? -1 : 0}
                   className={`mobile-quick-buy__size-pill ${
                     isSelected ? 'mobile-quick-buy__size-pill--selected' : ''
-                  }`}
-                  onClick={() => setSelectedSize(size)}
+                  } ${isSizeSoldOut ? 'mobile-quick-buy__size-pill--sold-out' : ''}`}
+                  onClick={() => {
+                    if (isSizeSoldOut) return;
+                    setStockFeedback('');
+                    setSelectedSize(size);
+                  }}
+                  title={
+                    isSizeSoldOut
+                      ? `Size ${size} — Sold Out`
+                      : `Size ${size} (${sizeStatus.availableStock} available)`
+                  }
                 >
-                  {size}
+                  <span className="mobile-quick-buy__size-pill-text">{size}</span>
+                  {isSizeSoldOut && (
+                    <span className="mobile-quick-buy__size-sold-tag">SOLD OUT</span>
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
+
+        {isAllSoldOut && (
+          <div className="mobile-quick-buy__soldout-banner" role="status">
+            SOLD OUT — All sizes of this item are currently out of stock.
+          </div>
+        )}
+
+        {stockFeedback && (
+          <div className="mobile-quick-buy__stock-feedback" role="alert">
+            {stockFeedback}
+          </div>
+        )}
 
         {/* Quantity Stepper + Add To Cart Row */}
         <div className="mobile-quick-buy__actions-row">
@@ -253,16 +421,18 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
             <button
               type="button"
               className="mobile-quick-buy__qty-btn"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              onClick={handleQtyDecrease}
+              disabled={isAllSoldOut || quantity <= 1}
               aria-label="Decrease quantity"
             >
               −
             </button>
-            <span className="mobile-quick-buy__qty-value">{quantity}</span>
+            <span className="mobile-quick-buy__qty-value">{isAllSoldOut ? 0 : quantity}</span>
             <button
               type="button"
               className="mobile-quick-buy__qty-btn"
-              onClick={() => setQuantity((q) => q + 1)}
+              onClick={handleQtyIncrease}
+              disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase || quantity >= maxSelectableQty}
               aria-label="Increase quantity"
             >
               +
@@ -271,8 +441,11 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
           <button
             type="button"
-            className="mobile-quick-buy__add-cart-btn"
+            className={`mobile-quick-buy__add-cart-btn ${
+              isAllSoldOut ? 'mobile-quick-buy__add-cart-btn--sold-out' : ''
+            }`}
             onClick={handleAddToCart}
+            disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
           >
             <svg
               className="mobile-quick-buy__add-cart-icon"
@@ -297,19 +470,22 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                 d="M14.608 12.563v5m2.5-2.5h-5"
               />
             </svg>
-            <span>Add to cart</span>
+            <span>{isAllSoldOut ? 'Sold Out' : 'Add to cart'}</span>
           </button>
         </div>
 
         {/* Direct WhatsApp Order Button */}
         <button
           type="button"
-          className="mobile-quick-buy__whatsapp-btn"
+          className={`mobile-quick-buy__whatsapp-btn ${
+            isAllSoldOut ? 'mobile-quick-buy__whatsapp-btn--disabled' : ''
+          }`}
           onClick={handleDirectWhatsAppClick}
+          disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
           aria-label="Direct WhatsApp Order"
         >
           <FaWhatsapp className="mobile-quick-buy__whatsapp-icon" size={20} aria-hidden="true" />
-          <span>Direct WhatsApp Order</span>
+          <span>{isAllSoldOut ? 'Currently Sold Out' : 'Direct WhatsApp Order'}</span>
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { computeInventorySummary } from '@/lib/inventoryUtils';
 
 const toDateTimeLocalString = (dateInput) => {
   if (!dateInput) return '';
@@ -550,7 +551,7 @@ export default function CouponModal({
                       <ul className="admin-coupon-product-dropdown" role="listbox">
                         {filteredProducts.length > 0 ? (
                           filteredProducts.slice(0, 40).map((p) => {
-                            const inStock = p.inStock !== false && (p.stock === undefined || p.stock > 0);
+                            const inStock = computeInventorySummary(p).inStock;
                             return (
                               <li
                                 key={p._id || p.id}

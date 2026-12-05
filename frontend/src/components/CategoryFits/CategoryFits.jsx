@@ -10,6 +10,12 @@ import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import {
+  computeInventorySummary,
+  getProductDisplaySizes,
+  getSizeInventoryStatus,
+  extractProductInventoryFields,
+} from '@/lib/inventoryUtils';
 import './CategoryFits.css';
 
 // Module-level in-memory cache with Admin version sync for instant Frame-0 render
@@ -103,21 +109,40 @@ function FitProductCard({ product = {} }) {
     e.preventDefault();
     e.stopPropagation();
 
-    addItem({
-      id: `${product.id}-${size}`,
+    const status = getSizeInventoryStatus(product, size);
+    if (!status.canPurchase) return;
+
+    const addResult = addItem({
+      id: `${product._id || product.id || product.handle}-${size}`,
+      productId: product._id || product.id || product.handle,
+      handle: product.handle || product.id,
       title: product.title,
+      category: product.category || 'VEYN-SELECTS',
+      subCategory: product.subCategory || '',
+      fit: product.fit || '',
+      swipeCategory: product.swipeCategory || '',
+      isObject: Boolean(product.isObject),
       size: size,
+      availableStock: status.availableStock,
+      maxStock: status.availableStock,
+      inventoryMode: status.inventoryMode,
       price: product.price || 1199,
       comparePrice: product.comparePrice || 1699,
       image: mainImage,
       quantity: 1,
     });
 
+    if (addResult && addResult.ok === false) return;
+
     setAddedStatus(true);
     setShowSizes(false);
     openCart();
     setTimeout(() => setAddedStatus(false), 2200);
   };
+
+  const displaySizes = getProductDisplaySizes(product);
+  const invSummary = computeInventorySummary(product);
+  const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
 
   return (
     <article className="fit-card">
@@ -182,16 +207,30 @@ function FitProductCard({ product = {} }) {
                 </button>
               </div>
               <div className="fit-card__size-list">
-                {(product.availableSizes || ['28', '30', '32', '34', '36']).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className="fit-card__size-button"
-                    onClick={(e) => handleSelectSize(e, size)}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {displaySizes.map((size) => {
+                  const status = getSizeInventoryStatus(product, size);
+                  const isSizeSoldOut = !status.canPurchase;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      disabled={isSizeSoldOut}
+                      aria-disabled={isSizeSoldOut}
+                      tabIndex={isSizeSoldOut ? -1 : 0}
+                      className={`fit-card__size-button ${
+                        isSizeSoldOut ? 'fit-card__size-button--sold-out' : ''
+                      }`}
+                      onClick={(e) => handleSelectSize(e, size)}
+                      title={
+                        isSizeSoldOut
+                          ? `Size ${size} — Sold Out`
+                          : `Select Size ${size} (${status.availableStock} left)`
+                      }
+                    >
+                      {size}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -244,7 +283,7 @@ function FitProductCard({ product = {} }) {
                       d="M14.608 12.563v5m2.5-2.5h-5"
                     />
                   </svg>
-                  <span>Choose</span>
+                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
                 </>
               )}
             </button>
@@ -602,7 +641,11 @@ export default function CategoryFits() {
                 id: p._id || p.id,
                 title: p.title,
                 handle: p.handle,
+                category: p.category || 'VEYN-SELECTS',
+                subCategory: p.subCategory || cat.label || '',
                 fit: p.fit || cat.id,
+                swipeCategory: p.swipeCategory || '',
+                isObject: Boolean(p.isObject),
                 salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
                 regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
                 price: p.price,
@@ -614,6 +657,7 @@ export default function CategoryFits() {
                   p.availableSizes && p.availableSizes.length > 0
                     ? p.availableSizes
                     : ['28', '30', '32', '34', '36'],
+                ...extractProductInventoryFields(p),
               });
             }
           });
