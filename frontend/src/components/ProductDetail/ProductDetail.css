@@ -2167,7 +2167,43 @@
   font-size: 13.5px;
   line-height: 1.65;
   color: #333333;
-  margin: 0 0 16px;
+  margin: 0 0 14px;
+}
+
+.product-description-structured {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.product-description-structured > .product-tabs__description-text:last-child {
+  margin-bottom: 0;
+}
+
+.product-description__heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #111111;
+  margin: 12px 0 8px;
+}
+
+.product-description__heading:first-child {
+  margin-top: 0;
+}
+
+.product-description__list {
+  margin: 0 0 10px;
+  gap: 7px;
+}
+
+.product-description__note {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #666666;
+  margin: 0 0 8px;
 }
 
 .product-tabs__specs-grid {

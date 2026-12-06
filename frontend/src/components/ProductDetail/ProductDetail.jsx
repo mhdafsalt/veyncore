@@ -45,6 +45,123 @@ const LEGACY_DEFAULT_SHIPPING_SET = new Set([
  */
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 
+const DESCRIPTION_SECTION_HEADING_RE =
+  /^(Details|Fit\s*&\s*Styling|Fit\s*&\s*Sizing|Specifications|Features|Material\s*&\s*Care|Fabric\s*&\s*Care|Care Instructions|Please Note)$/i;
+
+/**
+ * Parses editorial product descriptions into structured headings, bullet lists,
+ * paragraphs, and notes (handles both newline-separated and inline * / • bullets).
+ */
+const parseStructuredDescription = (rawText) => {
+  const input = String(rawText || '').trim();
+  if (!input) return [];
+
+  // Preserve intentional line breaks and split inline section headings / inline bullet markers (*, •)
+  let normalized = input
+    .replace(/\r\n?/g, '\n')
+    .replace(
+      /(?:^|\n|\s+)(Details|Fit\s*&\s*Styling|Fit\s*&\s*Sizing|Specifications|Features|Material\s*&\s*Care|Fabric\s*&\s*Care|Care Instructions|Please Note)\s*:?(?=\s+[•*]|\s+[A-Z]|\s*$|\n)/gi,
+      '\n$1\n'
+    );
+
+  // Split inline bullet markers like " * Classic ... *240 GSM" or " • Lenses ... • Free size"
+  const rawLines = normalized.split('\n');
+  const lines = [];
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    if (/[•*]/.test(trimmed)) {
+      const splitInline = trimmed
+        .replace(/\s*([•*])\s*(?=[A-Za-z0-9"'(\[])/g, '\n• ')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      lines.push(...splitInline);
+    } else {
+      lines.push(trimmed);
+    }
+  }
+
+  const blocks = [];
+  let pendingBullets = [];
+  let inNoteSection = false;
+
+  const flushBullets = () => {
+    if (pendingBullets.length > 0) {
+      blocks.push({ type: 'list', items: pendingBullets });
+      pendingBullets = [];
+    }
+  };
+
+  for (const line of lines) {
+    const cleanHeading = line.replace(/:$/, '').trim();
+    if (DESCRIPTION_SECTION_HEADING_RE.test(cleanHeading)) {
+      flushBullets();
+      inNoteSection = /^please note$/i.test(cleanHeading);
+      blocks.push({ type: 'heading', text: cleanHeading });
+      continue;
+    }
+
+    const bulletMatch = line.match(/^(?:[•*]|-\s+)\s*(.+)$/);
+    if (bulletMatch) {
+      inNoteSection = false;
+      const itemText = bulletMatch[1].trim();
+      if (itemText) pendingBullets.push(itemText);
+      continue;
+    }
+
+    flushBullets();
+    blocks.push({ type: inNoteSection ? 'note' : 'paragraph', text: line });
+  }
+
+  flushBullets();
+  return blocks;
+};
+
+const StructuredDescription = ({ text }) => {
+  const blocks = useMemo(() => parseStructuredDescription(text), [text]);
+  if (blocks.length === 0) return null;
+
+  return (
+    <div className="product-description-structured">
+      {blocks.map((block, idx) => {
+        if (block.type === 'heading') {
+          return (
+            <h4 key={idx} className="product-description__heading">
+              {block.text}
+            </h4>
+          );
+        }
+        if (block.type === 'list') {
+          return (
+            <ul key={idx} className="product-tabs__list product-description__list">
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx} className="product-tabs__list-item">
+                  <span className="product-tabs__bullet" aria-hidden="true">&bull;</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === 'note') {
+          return (
+            <p key={idx} className="product-description__note">
+              {block.text}
+            </p>
+          );
+        }
+        return (
+          <p key={idx} className="product-tabs__description-text">
+            {block.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
+
 /**
  * High-performance Product Details Page (PDP) Component
  * Humanized BEM classnames, responsive media gallery, size chart modal,
@@ -1402,9 +1519,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   {activeTab === 'description' && (
                     <div className="product-tabs__pane">
                       {product.description && (
-                        <p className="product-tabs__description-text">
-                          {product.description}
-                        </p>
+                        <StructuredDescription text={product.description} />
                       )}
                       {product.specs && product.specs.length > 0 && (
                         <div className="product-tabs__specs-grid">
@@ -1470,7 +1585,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   {mobileOpenSection === 'description' && (
                     <div className="product-accordion__content">
                       {product.description ? (
-                        <p className="product-tabs__description-text">{product.description}</p>
+                        <StructuredDescription text={product.description} />
                       ) : productDetails.length === 0 ? (
                         <p className="product-tabs__description-text">{brandStoryText}</p>
                       ) : null}
