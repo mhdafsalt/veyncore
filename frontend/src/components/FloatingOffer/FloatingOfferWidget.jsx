@@ -558,6 +558,9 @@ export default function FloatingOfferWidget() {
                   <span className="vc-offer-ticket-divider__line" />
                 </div>
 
+                {/* Headline above Hero Discount */}
+                <p className="vc-offer-modal__eyebrow">YOUR EXCLUSIVE OFFER</p>
+
                 {/* Hero Discount Typography matching ticket layout */}
                 <h2 id="vc-offer-modal-heading" className="vc-offer-modal__heading">
                   <span className="vc-offer-modal__heading-prefix">GET </span>
