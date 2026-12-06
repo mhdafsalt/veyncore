@@ -618,10 +618,13 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
 
           {/* Clicks Table */}
           <div className="admin-card">
-            <div className="admin-card__header">
+            <div className="admin-card__header admin-card__header--clicks">
               <h3 className="admin-card__title">
                 LOGGED INTERACTIONS ({filteredClicks.length})
               </h3>
+              <p className="admin-whatsapp-clicks-retention-note">
+                Interaction logs are automatically refreshed weekly. Records older than 7 days are permanently removed.
+              </p>
             </div>
 
             <div className="admin-table-responsive">

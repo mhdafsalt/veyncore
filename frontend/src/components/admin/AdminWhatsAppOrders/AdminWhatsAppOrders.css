@@ -526,3 +526,18 @@
   border-radius: 4px;
   padding: 2px 7px;
 }
+
+.admin-card__header--clicks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.admin-whatsapp-clicks-retention-note {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--admin-text-muted, #64748b);
+}

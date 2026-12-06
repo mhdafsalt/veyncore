@@ -1,4 +1,4 @@
-import WhatsAppClick from '../models/whatsappClick.model.js';
+import WhatsAppClick, { ensureWhatsAppClickTtlIndex } from '../models/whatsappClick.model.js';
 
 /**
  * POST /api/analytics/whatsapp-click
@@ -6,6 +6,7 @@ import WhatsAppClick from '../models/whatsappClick.model.js';
  */
 export const trackWhatsAppClick = async (req, res) => {
   try {
+    await ensureWhatsAppClickTtlIndex().catch(() => {});
     const {
       productHandle = '',
       productTitle = 'Product',
@@ -23,6 +24,7 @@ export const trackWhatsAppClick = async (req, res) => {
       '';
     const userAgent = req.headers['user-agent'] || '';
 
+    const now = new Date();
     const clickRecord = new WhatsAppClick({
       productHandle,
       productTitle,
@@ -34,6 +36,8 @@ export const trackWhatsAppClick = async (req, res) => {
       userPhone,
       ip,
       userAgent,
+      createdAt: now,
+      updatedAt: now,
     });
 
     await clickRecord.save();
@@ -59,6 +63,7 @@ export const trackWhatsAppClick = async (req, res) => {
  */
 export const getWhatsAppClicks = async (req, res) => {
   try {
+    await ensureWhatsAppClickTtlIndex().catch(() => {});
     const limit = parseInt(req.query.limit, 10) || 50;
     const page = parseInt(req.query.page, 10) || 1;
     const skip = (page - 1) * limit;
