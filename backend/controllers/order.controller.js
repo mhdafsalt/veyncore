@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import connectDB from '../config/db.js';
-import Order from '../models/order.model.js';
+import Order, { computeOrderDeleteAt } from '../models/order.model.js';
 import Product, {
   isProductPubliclyVisible,
   publishDueScheduledProducts,
@@ -626,6 +626,8 @@ export const createOrder = async (req, res) => {
     const requestedRef = req.body.orderNumber || req.body.orderRef || '';
     const orderNumber = await generateUniqueOrderNumber(requestedRef);
 
+    const deleteAt = computeOrderDeleteAt(now);
+
     const newOrder = await Order.create({
       orderNumber,
       customer: {
@@ -650,6 +652,8 @@ export const createOrder = async (req, res) => {
       paymentStatus: 'unpaid',
       paymentMethod: 'whatsapp_cod',
       whatsappHandoffAt: now,
+      createdAt: now,
+      deleteAt,
       inventoryStatus: reservedEntries.length > 0 ? 'reserved' : 'none',
       inventoryReservations: reservedEntries,
       source,
@@ -677,6 +681,8 @@ export const createOrder = async (req, res) => {
         totalAmount: newOrder.totalAmount,
         status: newOrder.status,
         inventoryStatus: newOrder.inventoryStatus,
+        createdAt: newOrder.createdAt,
+        deleteAt: newOrder.deleteAt,
       },
     });
   } catch (error) {

@@ -1097,7 +1097,7 @@ export default function ProductModal({
               </div>
 
               {/* Unit Switcher & Actions */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div className="admin-sizechart-header-actions">
                 <div className="size-modal__unit-toggle" style={{ margin: 0 }}>
                   <button
                     type="button"
@@ -1129,7 +1129,7 @@ export default function ProductModal({
             </div>
 
             {/* Quick Presets */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className="admin-sizechart-presets">
               <button
                 type="button"
                 className="admin-route-pill"

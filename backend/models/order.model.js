@@ -260,6 +260,10 @@ const orderSchema = new mongoose.Schema(
       trim: true,
       default: 'whatsapp_checkout',
     },
+    deleteAt: {
+      type: Date,
+      immutable: true,
+    },
     notes: {
       type: String,
       trim: true,
@@ -279,13 +283,99 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
+export const ORDER_RETENTION_DAYS = 7;
+export const ORDER_RETENTION_MS = ORDER_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+export const ORDER_TTL_INDEX_NAME = 'order_deleteAt_ttl_idx';
+
+/**
+ * Computes exact TTL expiry timestamp (createdAt + 7 days).
+ * Returns null if no valid Date is provided.
+ */
+export const computeOrderDeleteAt = (createdAt = new Date()) => {
+  const baseDate = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  if (Number.isNaN(baseDate.getTime())) return null;
+  return new Date(baseDate.getTime() + ORDER_RETENTION_MS);
+};
+
+// Ensure newly created orders always receive an immutable deleteAt = createdAt + 7 days
+orderSchema.pre('validate', function applyInitialDeleteAt(next) {
+  if (this.isNew) {
+    if (!(this.createdAt instanceof Date) || Number.isNaN(this.createdAt.getTime())) {
+      this.createdAt = new Date();
+    }
+    if (!(this.deleteAt instanceof Date) || Number.isNaN(this.deleteAt.getTime())) {
+      this.deleteAt = computeOrderDeleteAt(this.createdAt);
+    }
+  }
+  next();
+});
+
 // Compound indexes for querying and admin filtering
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'customer.phone': 1, createdAt: -1 });
 orderSchema.index({ 'customer.userId': 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ paymentStatus: 1, createdAt: -1 });
+// Single-field TTL index targeting ONLY WhatsApp customer orders in `orders`
+orderSchema.index(
+  { deleteAt: 1 },
+  { expireAfterSeconds: 0, name: ORDER_TTL_INDEX_NAME }
+);
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
+
+/**
+ * Idempotently creates the `deleteAt` TTL index and backfills `deleteAt = createdAt + 7 days`
+ * for existing orders that do not yet have `deleteAt` without modifying timestamps or order data.
+ */
+export const ensureOrderRetentionSetup = async () => {
+  const existingIndexes = await Order.collection.indexes();
+  const matchingTtlIndex = existingIndexes.find(
+    (idx) =>
+      idx.key &&
+      idx.key.deleteAt === 1 &&
+      Object.keys(idx.key).length === 1 &&
+      idx.expireAfterSeconds === 0
+  );
+
+  let indexCreated = false;
+  let indexName = matchingTtlIndex?.name || ORDER_TTL_INDEX_NAME;
+
+  if (!matchingTtlIndex) {
+    indexName = await Order.collection.createIndex(
+      { deleteAt: 1 },
+      { expireAfterSeconds: 0, name: ORDER_TTL_INDEX_NAME }
+    );
+    indexCreated = true;
+  }
+
+  const migrationResult = await Order.collection.updateMany(
+    {
+      $or: [{ deleteAt: { $exists: false } }, { deleteAt: null }],
+      createdAt: { $type: 'date' },
+    },
+    [
+      {
+        $set: {
+          deleteAt: { $add: ['$createdAt', ORDER_RETENTION_MS] },
+        },
+      },
+    ]
+  );
+
+  const missingCreatedAtCount = await Order.collection.countDocuments({
+    $or: [{ deleteAt: { $exists: false } }, { deleteAt: null }],
+    createdAt: { $not: { $type: 'date' } },
+  });
+
+  return {
+    collectionName: Order.collection.collectionName,
+    indexName,
+    indexCreated,
+    matchedCount: migrationResult.matchedCount || 0,
+    modifiedCount: migrationResult.modifiedCount || 0,
+    missingCreatedAtCount,
+  };
+};
 
 export default Order;

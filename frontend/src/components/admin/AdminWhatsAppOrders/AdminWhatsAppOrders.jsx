@@ -26,6 +26,40 @@ const STATUS_LABELS = {
   cancelled: 'Cancelled',
 };
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const getOrderRetentionSummary = (order) => {
+  if (!order) return null;
+  const expiryRaw = order.deleteAt
+    ? new Date(order.deleteAt)
+    : order.createdAt
+    ? new Date(new Date(order.createdAt).getTime() + SEVEN_DAYS_MS)
+    : null;
+  if (!expiryRaw || Number.isNaN(expiryRaw.getTime())) return null;
+
+  const remainingMs = expiryRaw.getTime() - Date.now();
+  const expiryLabel = expiryRaw.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  if (remainingMs <= 0) {
+    return `Auto-deletion due (${expiryLabel})`;
+  }
+
+  const totalHours = Math.floor(remainingMs / (60 * 60 * 1000));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) {
+    return `Auto-deletes in ${days}d ${hours}h (${expiryLabel})`;
+  }
+  const mins = Math.max(1, Math.floor(remainingMs / (60 * 1000)));
+  return hours > 0
+    ? `Auto-deletes in ${hours}h (${expiryLabel})`
+    : `Auto-deletes in ${mins}m (${expiryLabel})`;
+};
+
 export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
   // Mode: 'orders' (real customer orders) | 'clicks' (raw button interaction analytics)
   const [activeMode, setActiveMode] = useState('orders');
@@ -288,10 +322,13 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
 
           {/* Orders Table */}
           <div className="admin-card">
-            <div className="admin-card__header">
+            <div className="admin-card__header admin-card__header--retention">
               <h3 className="admin-card__title">
                 CUSTOMER ORDERS ({filteredOrders.length})
               </h3>
+              <span className="admin-whatsapp-retention-note">
+                ORDER RETENTION: Orders are automatically deleted after 7 days.
+              </span>
             </div>
 
             <div className="admin-table-responsive">
@@ -675,9 +712,14 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
             <div className="admin-modal__header">
               <div>
                 <h3 className="admin-modal__title">ORDER #{selectedOrder.orderNumber}</h3>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>
                   Placed on {new Date(selectedOrder.createdAt).toLocaleString('en-IN')}
                 </span>
+                {getOrderRetentionSummary(selectedOrder) && (
+                  <span className="admin-order-detail-retention">
+                    {getOrderRetentionSummary(selectedOrder)}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
