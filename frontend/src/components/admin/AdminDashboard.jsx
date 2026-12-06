@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -98,7 +98,8 @@ export default function AdminDashboard() {
     price: '',
     comparePrice: '',
     badge: 'NEW',
-    images: [''],
+    images: [],
+    thumbnail: '',
     productGif: '',
     productMediaType: '',
     productMedia: [],
@@ -153,6 +154,56 @@ export default function AdminDashboard() {
       Authorization: `Bearer ${storedToken}`,
     };
   }, [token]);
+
+  const unsavedMediaUrlsRef = useRef(new Set());
+
+  const cleanupOrphanedSessionUrls = useCallback(
+    async (urlsList = []) => {
+      const cleaned = [
+        ...new Set(
+          (Array.isArray(urlsList) ? urlsList : [])
+            .map((u) => (typeof u === 'string' ? u.trim() : ''))
+            .filter(Boolean)
+        ),
+      ];
+      if (cleaned.length === 0) return;
+      try {
+        await fetch(`${API_BASE_URL}/api/upload/cleanup-orphans`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ urls: cleaned }),
+        });
+      } catch {}
+    },
+    [getAuthHeaders]
+  );
+
+  const handleTrackSessionUpload = useCallback((url) => {
+    const clean = typeof url === 'string' ? url.trim() : '';
+    if (clean) unsavedMediaUrlsRef.current.add(clean);
+  }, []);
+
+  const handleRemoveSessionUpload = useCallback(
+    (url) => {
+      const clean = typeof url === 'string' ? url.trim() : '';
+      if (!clean) return;
+      if (unsavedMediaUrlsRef.current.has(clean)) {
+        unsavedMediaUrlsRef.current.delete(clean);
+        cleanupOrphanedSessionUrls([clean]);
+      }
+    },
+    [cleanupOrphanedSessionUrls]
+  );
+
+  const handleCloseProductModal = useCallback(() => {
+    const orphaned = Array.from(unsavedMediaUrlsRef.current);
+    unsavedMediaUrlsRef.current.clear();
+    if (orphaned.length > 0) {
+      cleanupOrphanedSessionUrls(orphaned);
+    }
+    setIsProductModalOpen(false);
+    setEditingProduct(null);
+  }, [cleanupOrphanedSessionUrls]);
 
   // Fetch Overview Metrics
   const fetchOverview = useCallback(async () => {
@@ -406,6 +457,7 @@ export default function AdminDashboard() {
   // PRODUCT HANDLERS
   // =========================================================================
   const handleOpenAddProduct = () => {
+    unsavedMediaUrlsRef.current.clear();
     setEditingProduct(null);
     const defaultSizes = ['28', '30', '32', '34', '36'];
     setProductFormData({
@@ -417,7 +469,8 @@ export default function AdminDashboard() {
       price: '',
       comparePrice: '',
       badge: 'NEW',
-      images: [''],
+      images: [],
+      thumbnail: '',
       productGif: '',
       productMediaType: '',
       productMedia: [],
@@ -447,6 +500,7 @@ export default function AdminDashboard() {
 
   const handleOpenEditProduct = (product) => {
     if (!product || typeof product !== 'object') return;
+    unsavedMediaUrlsRef.current.clear();
     setEditingProduct(product);
 
     const resolvedCategory = product.category || 'VEYN-SELECTS';
@@ -460,14 +514,22 @@ export default function AdminDashboard() {
         : { date: '', time: '' };
 
     const rawImages = Array.isArray(product.images)
-      ? product.images.filter((img) => typeof img === 'string' && img.trim())
+      ? product.images.filter((img) => typeof img === 'string' && img.trim()).map((img) => img.trim())
       : [];
-    const initialImages =
-      rawImages.length > 0
-        ? rawImages
-        : typeof product.thumbnail === 'string' && product.thumbnail.trim()
-        ? [product.thumbnail.trim()]
-        : [''];
+    const primaryThumb = typeof product.thumbnail === 'string' ? product.thumbnail.trim() : '';
+    const mergedInitialImages = [];
+    const seenImg = new Set();
+    if (primaryThumb) {
+      seenImg.add(primaryThumb);
+      mergedInitialImages.push(primaryThumb);
+    }
+    for (const imgUrl of rawImages) {
+      if (!seenImg.has(imgUrl)) {
+        seenImg.add(imgUrl);
+        mergedInitialImages.push(imgUrl);
+      }
+    }
+    const initialImages = mergedInitialImages;
 
     const isSizeMode =
       product.inventoryMode === 'size' &&
@@ -586,6 +648,15 @@ export default function AdminDashboard() {
         .map((img) => String(img ?? '').trim())
         .filter(Boolean);
 
+      if (cleanedImages.length === 0) {
+        showToast(
+          'Please upload at least one image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.',
+          'error'
+        );
+        setIsSaving(false);
+        return;
+      }
+
       let stockNum = 0;
       let cleanedSizeVariants = [];
       if (isSizeInventoryMode) {
@@ -643,9 +714,8 @@ export default function AdminDashboard() {
         price: Number(productFormData.price) || 0,
         comparePrice: productFormData.comparePrice ? Number(productFormData.comparePrice) : null,
         badge: productFormData.badge ?? '',
-        images:
-          cleanedImages.length > 0 ? cleanedImages : ['/images/products/artic-blue-wide.jpg'],
-        thumbnail: cleanedImages[0] || '/images/products/artic-blue-wide.jpg',
+        images: cleanedImages,
+        thumbnail: cleanedImages[0],
         productGif: trimmedMediaUrl,
         productMediaType: trimmedMediaUrl
           ? getProductMediaType(trimmedMediaUrl, productFormData.productMediaType)
@@ -733,6 +803,7 @@ export default function AdminDashboard() {
             ? 'Product updated successfully.'
             : 'Product created and listed live!';
         showToast(successMsg, 'success');
+        unsavedMediaUrlsRef.current.clear();
         setIsProductModalOpen(false);
         setEditingProduct(null);
         fetchProducts();
@@ -1689,7 +1760,7 @@ export default function AdminDashboard() {
       {/* Modular Modals */}
       <ProductModal
         isOpen={isProductModalOpen}
-        onClose={() => setIsProductModalOpen(false)}
+        onClose={handleCloseProductModal}
         editingProduct={editingProduct}
         formData={productFormData}
         setFormData={setProductFormData}
@@ -1697,6 +1768,8 @@ export default function AdminDashboard() {
         isSaving={isSaving}
         siteContent={siteContent}
         products={products}
+        onTrackSessionUpload={handleTrackSessionUpload}
+        onRemoveSessionUpload={handleRemoveSessionUpload}
       />
 
       <ItemModal

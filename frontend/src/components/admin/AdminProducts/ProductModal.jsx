@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import AdminImageUploader from '../AdminImageUploader/AdminImageUploader';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import UnifiedProductMediaUploader from './UnifiedProductMediaUploader';
 import {
   parseSizes,
   isTopCategory,
@@ -33,14 +33,15 @@ export default function ProductModal({
   isSaving = false,
   siteContent = null,
   products = [],
+  onTrackSessionUpload = null,
+  onRemoveSessionUpload = null,
 }) {
   const [isCustomSlug, setIsCustomSlug] = useState(false);
   const [sizeChartUnit, setSizeChartUnit] = useState('inches'); // 'inches' | 'cm'
   const [isCustomizingSizeChart, setIsCustomizingSizeChart] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
-  const [gifValidation, setGifValidation] = useState({ isValid: true, isVerifying: false, error: null });
-  const [extraMediaValidation, setExtraMediaValidation] = useState({});
-  const [gifSubmitError, setGifSubmitError] = useState('');
+  const [isMediaUploading, setIsMediaUploading] = useState(false);
+  const [mediaSubmitError, setMediaSubmitError] = useState('');
   const [inventoryError, setInventoryError] = useState('');
   const [pendingRemovalConfirm, setPendingRemovalConfirm] = useState(null);
   const [customSizeDraft, setCustomSizeDraft] = useState('');
@@ -50,14 +51,21 @@ export default function ProductModal({
       setIsCustomSlug(Boolean(editingProduct && editingProduct.handle));
       setIsCustomizingSizeChart(false);
       setScheduleError('');
-      setGifValidation({ isValid: true, isVerifying: false, error: null });
-      setExtraMediaValidation({});
-      setGifSubmitError('');
+      setIsMediaUploading(false);
+      setMediaSubmitError('');
       setInventoryError('');
       setPendingRemovalConfirm(null);
       setCustomSizeDraft('');
     }
   }, [isOpen, editingProduct]);
+
+  const handleUploadStateChange = useCallback((state) => {
+    setIsMediaUploading(Boolean(state?.isUploading));
+  }, []);
+
+  const handleClearMediaError = useCallback(() => {
+    setMediaSubmitError('');
+  }, []);
 
   const inventoryMode = formData?.inventoryMode === 'size' ? 'size' : 'legacy';
   const sizeVariants = Array.isArray(formData?.sizeVariants) ? formData.sizeVariants : [];
@@ -720,72 +728,6 @@ export default function ProductModal({
 
   if (!isOpen || !formData) return null;
 
-  const handleMainImageChange = (url) => {
-    setFormData((prev) => {
-      const updated = [...(prev.images || [''])];
-      updated[0] = url;
-      return { ...prev, images: updated };
-    });
-  };
-
-  const handleAddImageSlot = () => {
-    setFormData((prev) => ({
-      ...prev,
-      images: [...(prev.images || []), ''],
-    }));
-  };
-
-  const handleUpdateImageSlot = (idx, url) => {
-    setFormData((prev) => {
-      const updated = [...(prev.images || [])];
-      updated[idx] = url;
-      return { ...prev, images: updated };
-    });
-  };
-
-  const handleRemoveImageSlot = (idx) => {
-    setFormData((prev) => {
-      const updated = (prev.images || []).filter((_, i) => i !== idx);
-      return { ...prev, images: updated.length > 0 ? updated : [''] };
-    });
-  };
-
-  const handleAddProductMediaSlot = () => {
-    setFormData((prev) => ({
-      ...prev,
-      productMedia: [...(Array.isArray(prev.productMedia) ? prev.productMedia : []), { url: '', mediaType: '' }],
-    }));
-  };
-
-  const handleUpdateProductMediaSlot = (idx, mediaUrl, detectedType) => {
-    setGifSubmitError('');
-    setFormData((prev) => {
-      const list = [...(Array.isArray(prev.productMedia) ? prev.productMedia : [])];
-      list[idx] = {
-        url: mediaUrl,
-        mediaType: mediaUrl ? getProductMediaType(mediaUrl, detectedType) : '',
-      };
-      return { ...prev, productMedia: list };
-    });
-  };
-
-  const handleRemoveProductMediaSlot = (idx) => {
-    setGifSubmitError('');
-    setFormData((prev) => ({
-      ...prev,
-      productMedia: (Array.isArray(prev.productMedia) ? prev.productMedia : []).filter((_, i) => i !== idx),
-    }));
-    setExtraMediaValidation((prev) => {
-      const next = {};
-      Object.entries(prev).forEach(([k, v]) => {
-        const ki = Number(k);
-        if (ki < idx) next[ki] = v;
-        else if (ki > idx) next[ki - 1] = v;
-      });
-      return next;
-    });
-  };
-
   const handlePublishStatusSelect = (nextStatus) => {
     setScheduleError('');
     setFormData((prev) => {
@@ -805,23 +747,23 @@ export default function ProductModal({
   };
 
   const handleFormSubmit = (e) => {
-    const extraStates = Object.values(extraMediaValidation);
-    if (gifValidation.isVerifying || extraStates.some((st) => st?.isVerifying)) {
+    if (isMediaUploading) {
       e.preventDefault();
-      setGifSubmitError('Please wait while the Product Media URL is being verified.');
+      setMediaSubmitError('Please wait while product media files finish uploading.');
       return;
     }
-    const invalidExtra = extraStates.find((st) => st && !st.isValid);
-    if (!gifValidation.isValid || invalidExtra) {
+
+    const validStaticImages = (Array.isArray(formData.images) ? formData.images : [])
+      .map((img) => (typeof img === 'string' ? img.trim() : ''))
+      .filter(Boolean);
+    if (validStaticImages.length === 0) {
       e.preventDefault();
-      setGifSubmitError(
-        gifValidation.error ||
-          invalidExtra?.error ||
-          'Please fix or clear the invalid Product Media URL before saving.'
+      setMediaSubmitError(
+        'Please upload at least one product image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.'
       );
       return;
     }
-    setGifSubmitError('');
+    setMediaSubmitError('');
 
     if ((formData.publishStatus || 'published') === 'scheduled') {
       if (!formData.scheduledDate || !formData.scheduledTime) {
@@ -1231,22 +1173,22 @@ export default function ProductModal({
                 <thead>
                   {isTop ? (
                     <tr>
-                      <th style={{ width: '80px' }}>SIZE</th>
+                      <th className="admin-sizechart-th-size">SIZE</th>
                       <th>CHEST ({sizeChartUnit})</th>
                       <th>LENGTH ({sizeChartUnit})</th>
                       <th>SHOULDER ({sizeChartUnit})</th>
                       <th>SLEEVE ({sizeChartUnit})</th>
-                      {isCustomizingSizeChart && <th style={{ width: '40px', textAlign: 'center' }}>ACTION</th>}
+                      {isCustomizingSizeChart && <th className="admin-sizechart-th-action">ACTION</th>}
                     </tr>
                   ) : (
                     <tr>
-                      <th style={{ width: '80px' }}>SIZE</th>
+                      <th className="admin-sizechart-th-size">SIZE</th>
                       <th>WAIST ({sizeChartUnit})</th>
                       <th>RISE ({sizeChartUnit})</th>
                       <th>THIGHS ({sizeChartUnit})</th>
                       <th>LENGTH ({sizeChartUnit})</th>
                       <th>LEG OPENING ({sizeChartUnit})</th>
-                      {isCustomizingSizeChart && <th style={{ width: '40px', textAlign: 'center' }}>ACTION</th>}
+                      {isCustomizingSizeChart && <th className="admin-sizechart-th-action">ACTION</th>}
                     </tr>
                   )}
                 </thead>
@@ -1435,114 +1377,16 @@ export default function ProductModal({
           </div>
           )}
 
-          {/* Main Thumbnail Upload */}
-          <AdminImageUploader
-            label="MAIN PRODUCT THUMBNAIL *"
-            value={Array.isArray(formData.images) ? formData.images[0] || '' : ''}
-            onChange={handleMainImageChange}
-            aspectRatio="3/4"
-            placeholder="/images/products/artic-blue-wide.jpg"
-            required
-            helpText="Main display image for catalog grids and product detail card."
+          {/* Unified Product Media Upload (Images, GIF & MP4 in One Box) */}
+          <UnifiedProductMediaUploader
+            formData={formData}
+            setFormData={setFormData}
+            onUploadStateChange={handleUploadStateChange}
+            onTrackSessionUpload={onTrackSessionUpload}
+            onRemoveSessionUpload={onRemoveSessionUpload}
+            submitError={mediaSubmitError}
+            onClearSubmitError={handleClearMediaError}
           />
-
-          {/* Additional Images */}
-          <div className="admin-form-group">
-            <label className="admin-form-label">ADDITIONAL GALLERY IMAGES</label>
-            <div className="product-modal__additional-images">
-              {(Array.isArray(formData.images) ? formData.images : []).slice(1).map((imgUrl, idx) => (
-                <div key={idx} className="product-modal__extra-image-box">
-                  <AdminImageUploader
-                    label={`Gallery Angle ${idx + 2}`}
-                    value={typeof imgUrl === 'string' ? imgUrl : ''}
-                    onChange={(newUrl) => handleUpdateImageSlot(idx + 1, newUrl)}
-                    aspectRatio="3/4"
-                    placeholder="/images/products/..."
-                    onRemove={() => handleRemoveImageSlot(idx + 1)}
-                  />
-                </div>
-              ))}
-              <button
-                type="button"
-                className="admin-btn admin-btn--xs admin-btn--outline"
-                onClick={handleAddImageSlot}
-              >
-                + Add Another Gallery Angle
-              </button>
-            </div>
-          </div>
-
-          {/* Optional Product Media (GIF or MP4) */}
-          <div className="product-modal__gif-section">
-            <AdminImageUploader
-              label="PRODUCT MEDIA (OPTIONAL)"
-              value={formData.productGif || ''}
-              mediaType={formData.productMediaType || ''}
-              onChange={(mediaUrl, detectedType) => {
-                setGifSubmitError('');
-                setFormData((prev) => ({
-                  ...prev,
-                  productGif: mediaUrl,
-                  productMediaType: mediaUrl ? getProductMediaType(mediaUrl, detectedType) : '',
-                }));
-              }}
-              onRemove={() => {
-                setGifSubmitError('');
-                setFormData((prev) => ({
-                  ...prev,
-                  productGif: '',
-                  productMediaType: '',
-                }));
-              }}
-              onValidationStateChange={(state) => {
-                setGifValidation(state);
-                if (state.isValid && !state.isVerifying) {
-                  setGifSubmitError('');
-                }
-              }}
-              acceptProductMedia={true}
-              aspectRatio="3/4"
-              placeholder="https://.../product-showcase.gif or .mp4"
-              helpText="Upload an optional animated GIF or MP4 video to showcase this product."
-            />
-            <div className="product-modal__additional-media">
-              {(Array.isArray(formData.productMedia) ? formData.productMedia : []).map((mediaItem, idx) => (
-                <div key={idx} className="product-modal__extra-image-box">
-                  <AdminImageUploader
-                    label={`Extra GIF / MP4 ${idx + 2}`}
-                    value={typeof mediaItem === 'string' ? mediaItem : mediaItem?.url || ''}
-                    mediaType={typeof mediaItem === 'object' ? mediaItem?.mediaType || '' : ''}
-                    onChange={(mediaUrl, detectedType) =>
-                      handleUpdateProductMediaSlot(idx, mediaUrl, detectedType)
-                    }
-                    onRemove={() => handleRemoveProductMediaSlot(idx)}
-                    onValidationStateChange={(state) => {
-                      setExtraMediaValidation((prev) => ({ ...prev, [idx]: state }));
-                      if (state.isValid && !state.isVerifying) {
-                        setGifSubmitError('');
-                      }
-                    }}
-                    acceptProductMedia={true}
-                    aspectRatio="3/4"
-                    placeholder="https://.../extra-showcase.gif or .mp4"
-                  />
-                </div>
-              ))}
-              <button
-                type="button"
-                className="admin-btn admin-btn--xs admin-btn--outline product-modal__add-media-btn"
-                onClick={handleAddProductMediaSlot}
-              >
-                + Add Extra GIF / MP4
-              </button>
-            </div>
-            {gifSubmitError && (
-              <div className="admin-uploader__error" role="alert" style={{ marginTop: '6px' }}>
-                <span>⚠️</span>
-                <span>{gifSubmitError}</span>
-              </div>
-            )}
-          </div>
 
           {/* Description */}
           <div className="admin-form-group">
@@ -1729,12 +1573,12 @@ export default function ProductModal({
                               className={isOut ? 'product-modal__variant-row--out' : ''}
                               data-size-row={variant.size}
                             >
-                              <td>
+                              <td className="product-modal__cell--size" data-label="Size">
                                 <span className="product-modal__variant-size-pill">
                                   {variant.size}
                                 </span>
                               </td>
-                              <td>
+                              <td className="product-modal__cell--stock" data-label="Physical Stock">
                                 <div className="product-modal__variant-qty-control">
                                   <button
                                     type="button"
@@ -1774,7 +1618,7 @@ export default function ProductModal({
                                   </button>
                                 </div>
                               </td>
-                              <td>
+                              <td className="product-modal__cell--reserved" data-label="Reserved">
                                 <span
                                   className={`product-modal__variant-reserved ${
                                     reserved > 0 ? 'product-modal__variant-reserved--active' : ''
@@ -1783,7 +1627,7 @@ export default function ProductModal({
                                   {reserved}
                                 </span>
                               </td>
-                              <td>
+                              <td className="product-modal__cell--avail" data-label="Available">
                                 <span
                                   className={`product-modal__variant-avail ${
                                     isOut
@@ -1794,7 +1638,7 @@ export default function ProductModal({
                                   {available}
                                 </span>
                               </td>
-                              <td>
+                              <td className="product-modal__cell--sku" data-label="SKU">
                                 <input
                                   type="text"
                                   className="admin-form-input product-modal__variant-sku-input"
@@ -1805,7 +1649,7 @@ export default function ProductModal({
                                   }
                                 />
                               </td>
-                              <td>
+                              <td className="product-modal__cell--status" data-label="Status">
                                 <span
                                   className={`product-modal__variant-status ${
                                     isOut
@@ -1816,7 +1660,7 @@ export default function ProductModal({
                                   {isOut ? 'SOLD OUT' : 'IN STOCK'}
                                 </span>
                               </td>
-                              <td style={{ textAlign: 'right' }}>
+                              <td className="product-modal__cell--action" style={{ textAlign: 'right' }}>
                                 <div className="product-modal__variant-actions">
                                   <button
                                     type="button"

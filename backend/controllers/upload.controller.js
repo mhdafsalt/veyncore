@@ -2,16 +2,22 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import Media from '../models/media.model.js';
+import Product from '../models/product.model.js';
 import {
   isCloudinaryConfigured,
   uploadBufferToCloudinary,
   deleteFromCloudinary,
+  createCloudinarySignedUploadParams,
+  verifyCloudinaryResponseSignature,
 } from '../config/cloudinary.js';
 import {
   isValidGifSignature,
   isValidMp4Signature,
+  inspectUnifiedMediaBuffer,
   verifyRemoteGifResource,
   verifyRemoteMediaResource,
+  MAX_IMAGE_OR_GIF_BYTES,
+  MAX_MP4_BYTES,
 } from '../utils/gifValidation.js';
 
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
@@ -70,9 +76,163 @@ export const handleVerifyGifUrl = async (req, res) =>
 export const handleVerifyMediaUrl = async (req, res) =>
   verifyRemoteUrlResponse(req, res, { allowMp4: true });
 
+const persistMediaBuffer = async (file, req, options = {}) => {
+  const originalName = file.originalname || 'media.jpg';
+  const rawExt = path.extname(originalName).toLowerCase();
+  const ext = options.ext || rawExt || '.jpg';
+  const detectedMediaType = options.detectedMediaType || '';
+  const needsHeicConversion = Boolean(options.needsHeicConversion);
+  const needsMovConversion = Boolean(options.needsMovConversion);
+  const detectedCategory =
+    options.mediaCategory ||
+    (detectedMediaType === 'mp4' ? 'mp4' : detectedMediaType === 'gif' ? 'gif' : 'image');
+
+  const finalExt = needsHeicConversion ? '.jpg' : needsMovConversion ? '.mp4' : ext;
+  const cleanBase = path
+    .basename(originalName, rawExt || ext)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 32);
+  const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e4)}`;
+  const filename = `${cleanBase}-${uniqueSuffix}${finalExt}`;
+
+  let savedUrl = '';
+  let savedFullUrl = '';
+  let publicId = null;
+  let storageType = 'cloudinary';
+  let resolvedFormat = needsHeicConversion
+    ? 'jpg'
+    : needsMovConversion
+    ? 'mp4'
+    : detectedMediaType || options.format || finalExt.replace('.', '');
+  let resolvedResourceType =
+    detectedMediaType === 'mp4' || needsMovConversion ? 'video' : 'image';
+  let resolvedPages = null;
+
+  if (isCloudinaryConfigured()) {
+    const cloudinaryOptions = {
+      folder: 'veyncore_uploads',
+      publicId: `${cleanBase}-${uniqueSuffix}`,
+      resourceType: resolvedResourceType,
+    };
+
+    if (needsHeicConversion) {
+      // Convert HEIC/HEIF to EXIF-oriented JPG cleanly without distorting orientation
+      cloudinaryOptions.format = 'jpg';
+      cloudinaryOptions.angle = 'exif';
+      cloudinaryOptions.quality = 'auto:good';
+    } else if (needsMovConversion || detectedMediaType === 'mp4') {
+      // Transcode QuickTime MOV (and MP4) cleanly to universal MP4
+      cloudinaryOptions.format = 'mp4';
+    } else if (detectedMediaType === 'gif') {
+      cloudinaryOptions.format = 'gif';
+    }
+
+    const cloudinaryResult = await uploadBufferToCloudinary(file.buffer, cloudinaryOptions);
+
+    savedUrl = cloudinaryResult.secure_url;
+    savedFullUrl = cloudinaryResult.secure_url;
+    publicId = cloudinaryResult.public_id;
+    resolvedFormat = cloudinaryResult.format || resolvedFormat;
+    resolvedResourceType = cloudinaryResult.resource_type || resolvedResourceType;
+    resolvedPages = cloudinaryResult.pages ?? null;
+    storageType = 'cloudinary';
+  } else {
+    if (needsHeicConversion) {
+      throw new Error(
+        `${originalName}: Server-side HEIC/HEIF conversion requires Cloudinary storage configuration.`
+      );
+    }
+    if (needsMovConversion) {
+      throw new Error(
+        `${originalName}: Server-side MOV-to-MP4 conversion requires Cloudinary storage configuration.`
+      );
+    }
+
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    const targetDir = isServerless
+      ? path.join(os.tmpdir(), 'uploads')
+      : path.resolve(process.cwd(), 'uploads');
+
+    try {
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      fs.writeFileSync(path.join(targetDir, filename), file.buffer);
+    } catch (writeErr) {
+      console.warn('[Upload Controller] Local fallback write warning:', writeErr.message);
+    }
+
+    const baseUrl = process.env.API_URL || `${req.protocol}://${req.get('host')}`;
+    savedUrl = `/uploads/${filename}`;
+    savedFullUrl = `${baseUrl}/uploads/${filename}`;
+    storageType = isServerless ? 'tmp' : 'local';
+
+    if (!isServerless) {
+      try {
+        const frontendPublicUploads = path.resolve(process.cwd(), '../frontend/public/uploads');
+        const frontendPublic = path.resolve(process.cwd(), '../frontend/public');
+        if (fs.existsSync(frontendPublic)) {
+          if (!fs.existsSync(frontendPublicUploads)) {
+            fs.mkdirSync(frontendPublicUploads, { recursive: true });
+          }
+          fs.writeFileSync(path.join(frontendPublicUploads, filename), file.buffer);
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
+
+  const storedMime = needsHeicConversion
+    ? 'image/jpeg'
+    : needsMovConversion || detectedMediaType === 'mp4'
+    ? 'video/mp4'
+    : detectedMediaType === 'gif'
+    ? 'image/gif'
+    : options.storedMime || file.mimetype || 'image/jpeg';
+
+  let mediaRecord = null;
+  try {
+    mediaRecord = await Media.create({
+      filename,
+      url: savedUrl,
+      fullUrl: savedFullUrl,
+      publicId,
+      size: file.size,
+      mimetype: storedMime,
+      resourceType: resolvedResourceType,
+      format: resolvedFormat,
+      storage: storageType,
+    });
+  } catch (dbErr) {
+    console.warn('[Upload Controller] MongoDB Media recording warning:', dbErr.message);
+  }
+
+  return {
+    id: mediaRecord?._id || null,
+    originalName,
+    filename,
+    url: savedUrl,
+    fullUrl: savedFullUrl,
+    publicId,
+    size: file.size,
+    mimetype: storedMime,
+    format: resolvedFormat,
+    resourceType: resolvedResourceType,
+    mediaCategory: detectedCategory,
+    mediaType:
+      detectedMediaType ||
+      (resolvedFormat === 'mp4' ? 'mp4' : resolvedFormat === 'gif' ? 'gif' : ''),
+    convertedFrom: needsHeicConversion ? options.sourceFormat || 'heic' : needsMovConversion ? 'mov' : undefined,
+    pages: resolvedPages,
+    storage: storageType,
+  };
+};
+
 /**
  * POST /api/upload
- * Handles single image file upload:
+ * Handles single image/media file upload:
+ * - Supports gifOnly, productMediaOnly, and unified=true modes
  * - Persistent Cloudinary cloud upload if configured (Production Vercel)
  * - Safe /tmp fallback on serverless or uploads folder in local dev if Cloudinary is not yet set
  * - Stores file record in MongoDB Media collection
@@ -82,18 +242,43 @@ export const handleSingleUpload = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({
         success: false,
-        message: 'No file was uploaded. Please attach an image file.',
+        message: 'No file was uploaded. Please attach a file.',
       });
     }
 
     const gifOnly = String(req.query?.gifOnly || '').toLowerCase() === 'true';
     const productMediaOnly = String(req.query?.productMediaOnly || '').toLowerCase() === 'true';
+    const unified = String(req.query?.unified || '').toLowerCase() === 'true';
     const originalName = req.file.originalname || 'image.jpg';
     const ext = path.extname(originalName).toLowerCase() || '.jpg';
     const mime = String(req.file.mimetype || '').toLowerCase();
 
     let detectedMediaType = '';
-    if (gifOnly) {
+    let mediaCategory = 'image';
+    let storedMimeOverride = '';
+    let resolvedExt = ext;
+    let resolvedFormatHint = ext.replace('.', '');
+    let sourceFormat = '';
+    let needsHeicConversion = false;
+    let needsMovConversion = false;
+
+    if (unified) {
+      const check = inspectUnifiedMediaBuffer(req.file);
+      if (!check.valid) {
+        return res.status(400).json({
+          success: false,
+          message: check.message,
+        });
+      }
+      mediaCategory = check.mediaCategory;
+      detectedMediaType = check.mediaType;
+      storedMimeOverride = check.storedMime;
+      resolvedExt = check.ext;
+      resolvedFormatHint = check.format;
+      sourceFormat = check.sourceFormat || '';
+      needsHeicConversion = Boolean(check.needsHeicConversion);
+      needsMovConversion = Boolean(check.needsMovConversion);
+    } else if (gifOnly) {
       if (ext !== '.gif' || (mime && mime !== 'image/gif') || !isValidGifSignature(req.file.buffer)) {
         return res.status(400).json({
           success: false,
@@ -108,6 +293,7 @@ export const handleSingleUpload = async (req, res) => {
         });
       }
       detectedMediaType = 'gif';
+      mediaCategory = 'gif';
     } else if (productMediaOnly) {
       const isGifFile = ext === '.gif' && (!mime || mime === 'image/gif') && isValidGifSignature(req.file.buffer);
       const isMp4File =
@@ -135,130 +321,36 @@ export const handleSingleUpload = async (req, res) => {
         });
       }
       detectedMediaType = isMp4File ? 'mp4' : 'gif';
+      mediaCategory = detectedMediaType;
     }
 
-    const cleanBase = path
-      .basename(originalName, ext)
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 32);
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e4)}`;
-    const filename = `${cleanBase}-${uniqueSuffix}${ext}`;
-
-    let savedUrl = '';
-    let savedFullUrl = '';
-    let publicId = null;
-    let storageType = 'cloudinary';
-    let resolvedFormat = detectedMediaType || ext.replace('.', '');
-    let resolvedResourceType = detectedMediaType === 'mp4' ? 'video' : 'image';
-    let resolvedPages = null;
-
-    if (isCloudinaryConfigured()) {
-      // 1. Production Persistent Storage: Cloudinary
-      try {
-        const cloudinaryResult = await uploadBufferToCloudinary(req.file.buffer, {
-          folder: 'veyncore_uploads',
-          publicId: `${cleanBase}-${uniqueSuffix}`,
-          resourceType: detectedMediaType === 'mp4' ? 'video' : detectedMediaType === 'gif' ? 'image' : 'auto',
-          format: detectedMediaType || undefined,
-        });
-
-        savedUrl = cloudinaryResult.secure_url;
-        savedFullUrl = cloudinaryResult.secure_url;
-        publicId = cloudinaryResult.public_id;
-        resolvedFormat = cloudinaryResult.format || resolvedFormat;
-        resolvedResourceType = cloudinaryResult.resource_type || resolvedResourceType;
-        resolvedPages = cloudinaryResult.pages ?? null;
-        storageType = 'cloudinary';
-      } catch (cloudErr) {
-        console.error('[Upload Controller] Cloudinary upload failed:', cloudErr.message);
-        return res.status(500).json({
-          success: false,
-          message: 'Failed to upload media to cloud storage.',
-          error: cloudErr.message,
-        });
-      }
-    } else {
-      // 2. Cloudinary is not configured: safe fallback (/tmp in serverless, uploads in local dev)
-      const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-      const targetDir = isServerless
-        ? path.join(os.tmpdir(), 'uploads')
-        : path.resolve(process.cwd(), 'uploads');
-
-      try {
-        if (!fs.existsSync(targetDir)) {
-          fs.mkdirSync(targetDir, { recursive: true });
-        }
-        fs.writeFileSync(path.join(targetDir, filename), req.file.buffer);
-      } catch (writeErr) {
-        console.warn('[Upload Controller] Local fallback write warning:', writeErr.message);
-      }
-
-      const baseUrl = process.env.API_URL || `${req.protocol}://${req.get('host')}`;
-      savedUrl = `/uploads/${filename}`;
-      savedFullUrl = `${baseUrl}/uploads/${filename}`;
-      storageType = isServerless ? 'tmp' : 'local';
-
-      // Mirror to frontend/public/uploads if accessible in local dev (non-fatal)
-      if (!isServerless) {
-        try {
-          const frontendPublicUploads = path.resolve(process.cwd(), '../frontend/public/uploads');
-          const frontendPublic = path.resolve(process.cwd(), '../frontend/public');
-          if (fs.existsSync(frontendPublic)) {
-            if (!fs.existsSync(frontendPublicUploads)) {
-              fs.mkdirSync(frontendPublicUploads, { recursive: true });
-            }
-            fs.writeFileSync(path.join(frontendPublicUploads, filename), req.file.buffer);
-          }
-        } catch (copyErr) {
-          // Non-fatal
-        }
-      }
-    }
-
-    const storedMime =
-      detectedMediaType === 'mp4'
-        ? 'video/mp4'
-        : detectedMediaType === 'gif'
-        ? 'image/gif'
-        : req.file.mimetype;
-
-    // 3. Persist media record in MongoDB
-    let mediaRecord = null;
+    let data;
     try {
-      mediaRecord = await Media.create({
-        filename,
-        url: savedUrl,
-        fullUrl: savedFullUrl,
-        publicId,
-        size: req.file.size,
-        mimetype: storedMime,
-        resourceType: resolvedResourceType,
-        format: resolvedFormat,
-        storage: storageType,
+      data = await persistMediaBuffer(req.file, req, {
+        ext: resolvedExt,
+        detectedMediaType,
+        mediaCategory,
+        storedMime: storedMimeOverride,
+        format: resolvedFormatHint,
+        sourceFormat,
+        needsHeicConversion,
+        needsMovConversion,
       });
-    } catch (dbErr) {
-      console.warn('[Upload Controller] MongoDB Media recording warning:', dbErr.message);
+    } catch (cloudErr) {
+      console.error('[Upload Controller] Media upload failed:', cloudErr.message);
+      return res.status(500).json({
+        success: false,
+        message: cloudErr.message || 'Failed to upload media to cloud storage.',
+        error: cloudErr.message,
+      });
     }
 
     return res.status(200).json({
       success: true,
       message: isCloudinaryConfigured()
-        ? `${detectedMediaType === 'mp4' ? 'MP4 video' : 'Media'} uploaded successfully to Cloudinary.`
-        : `${detectedMediaType === 'mp4' ? 'MP4 video' : 'Media'} uploaded successfully.`,
-      data: {
-        id: mediaRecord?._id || null,
-        filename,
-        url: savedUrl,
-        fullUrl: savedFullUrl,
-        publicId,
-        size: req.file.size,
-        mimetype: storedMime,
-        format: resolvedFormat,
-        resourceType: resolvedResourceType,
-        mediaType: detectedMediaType || (resolvedFormat === 'mp4' ? 'mp4' : resolvedFormat === 'gif' ? 'gif' : ''),
-        pages: resolvedPages,
-        storage: storageType,
-      },
+        ? `${detectedMediaType === 'mp4' ? 'MP4 video' : detectedMediaType === 'gif' ? 'GIF' : 'Media'} uploaded successfully to Cloudinary.`
+        : `${detectedMediaType === 'mp4' ? 'MP4 video' : detectedMediaType === 'gif' ? 'GIF' : 'Media'} uploaded successfully.`,
+      data,
     });
   } catch (error) {
     console.error('[Upload Controller] Upload error:', error);
@@ -266,6 +358,339 @@ export const handleSingleUpload = async (req, res) => {
       success: false,
       message: 'Failed to process file upload.',
       error: error.message,
+    });
+  }
+};
+
+/**
+ * POST /api/upload/unified
+ * Unified batch upload & automatic media classification for Product Media (JPG, JPEG, PNG, WEBP, GIF, MP4)
+ */
+export const handleUnifiedMultiUpload = async (req, res) => {
+  try {
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No files were attached for upload.',
+      });
+    }
+
+    const uploaded = [];
+    const failed = [];
+    const classifiedImages = [];
+    const classifiedGifAndMp4 = [];
+    let gifCount = 0;
+    let mp4Count = 0;
+
+    for (const file of files) {
+      const check = inspectUnifiedMediaBuffer(file);
+      if (!check.valid) {
+        failed.push({
+          filename: file.originalname || 'unknown',
+          message: check.message,
+        });
+        continue;
+      }
+
+      try {
+        const stored = await persistMediaBuffer(file, req, {
+          ext: check.ext,
+          detectedMediaType: check.mediaType,
+          mediaCategory: check.mediaCategory,
+          storedMime: check.storedMime,
+          format: check.format,
+          sourceFormat: check.sourceFormat,
+          needsHeicConversion: check.needsHeicConversion,
+          needsMovConversion: check.needsMovConversion,
+        });
+        uploaded.push(stored);
+
+        if (check.mediaCategory === 'image') {
+          classifiedImages.push(stored.url);
+        } else if (check.mediaCategory === 'gif') {
+          gifCount += 1;
+          classifiedGifAndMp4.push({ url: stored.url, mediaType: 'gif' });
+        } else if (check.mediaCategory === 'mp4') {
+          mp4Count += 1;
+          classifiedGifAndMp4.push({ url: stored.url, mediaType: 'mp4' });
+        }
+      } catch (err) {
+        failed.push({
+          filename: file.originalname || 'file',
+          message: err.message || 'Storage upload failed.',
+        });
+      }
+    }
+
+    if (uploaded.length === 0) {
+      return res.status(400).json({
+        success: false,
+        partialFailure: false,
+        message: failed[0]?.message || 'All selected files failed validation or upload.',
+        uploaded: [],
+        failed,
+        counts: { total: 0, images: 0, gif: 0, mp4: 0 },
+      });
+    }
+
+    const primaryMedia = classifiedGifAndMp4[0] || null;
+    const extraMedia = classifiedGifAndMp4.slice(1);
+    const partialFailure = failed.length > 0;
+
+    return res.status(200).json({
+      success: !partialFailure,
+      partialFailure,
+      message: partialFailure
+        ? `${uploaded.length} file(s) uploaded cleanly, ${failed.length} file(s) failed.`
+        : `${uploaded.length} file(s) uploaded and classified successfully.`,
+      uploaded,
+      failed,
+      counts: {
+        total: uploaded.length,
+        images: classifiedImages.length,
+        gif: gifCount,
+        mp4: mp4Count,
+      },
+      classified: {
+        images: classifiedImages,
+        thumbnail: classifiedImages[0] || '',
+        productGif: primaryMedia ? primaryMedia.url : '',
+        productMediaType: primaryMedia ? primaryMedia.mediaType : '',
+        productMedia: extraMedia,
+      },
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Unified batch upload error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to process unified media upload.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * POST /api/upload/cloudinary-signature
+ * Admin only: issues short-lived signed parameters for direct browser-to-Cloudinary upload
+ * (essential for large >4MB iPhone MOV/MP4 videos and HEIC/JPEG photos on serverless hosts).
+ */
+export const handleCloudinarySignature = async (req, res) => {
+  try {
+    if (!isCloudinaryConfigured()) {
+      return res.status(200).json({
+        success: true,
+        directUploadSupported: false,
+      });
+    }
+
+    const originalName = String(req.body?.originalName || 'media').trim();
+    const rawCategory = String(req.body?.mediaCategory || 'image').toLowerCase();
+    const sourceFormat = String(req.body?.sourceFormat || '').toLowerCase();
+    const size = Number(req.body?.size || 0);
+
+    if (!['image', 'gif', 'mp4'].includes(rawCategory)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid media category for signed upload.',
+      });
+    }
+
+    const maxBytes = rawCategory === 'mp4' ? MAX_MP4_BYTES : MAX_IMAGE_OR_GIF_BYTES;
+    if (size > maxBytes) {
+      return res.status(400).json({
+        success: false,
+        message: `${originalName}: Exceeds ${rawCategory === 'mp4' ? '50MB' : '15MB'} upload limit.`,
+      });
+    }
+
+    const rawExt = path.extname(originalName).toLowerCase();
+    const cleanBase = path
+      .basename(originalName, rawExt || undefined)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 32) || 'media';
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e4)}`;
+
+    const isHeic = sourceFormat === 'heic' || sourceFormat === 'heif';
+    const isGif = rawCategory === 'gif';
+    const isVideo = rawCategory === 'mp4';
+
+    const signed = createCloudinarySignedUploadParams({
+      folder: 'veyncore_uploads',
+      publicId: `${cleanBase}-${uniqueSuffix}`,
+      resourceType: isVideo ? 'video' : 'image',
+      ...(isHeic
+        ? { format: 'jpg', angle: 'exif', quality: 'auto:good' }
+        : isGif
+        ? { format: 'gif' }
+        : isVideo
+        ? { format: 'mp4' }
+        : {}),
+    });
+
+    if (!signed) {
+      return res.status(200).json({
+        success: true,
+        directUploadSupported: false,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      directUploadSupported: true,
+      mediaCategory: rawCategory,
+      convertedFrom: isHeic ? sourceFormat : sourceFormat === 'mov' ? 'mov' : undefined,
+      ...signed,
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Signature generation error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to prepare direct media upload.',
+    });
+  }
+};
+
+/**
+ * POST /api/upload/register-cloudinary
+ * Admin only: verifies Cloudinary's cryptographic response signature and records the asset in Media.
+ */
+export const handleRegisterCloudinaryUpload = async (req, res) => {
+  try {
+    const publicId = String(req.body?.public_id || '').trim();
+    const version = String(req.body?.version ?? '').trim();
+    const signature = String(req.body?.signature || '').trim();
+    const secureUrl = String(req.body?.secure_url || '').trim();
+    const originalName = String(req.body?.originalName || path.basename(secureUrl || 'media')).trim();
+    const mediaCategory = ['image', 'gif', 'mp4'].includes(req.body?.mediaCategory)
+      ? req.body.mediaCategory
+      : 'image';
+
+    if (!verifyCloudinaryResponseSignature({ publicId, version, signature })) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Cloudinary upload signature.',
+      });
+    }
+
+    if (
+      !secureUrl ||
+      !secureUrl.startsWith(`https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/`)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Cloudinary asset URL.',
+      });
+    }
+
+    const format = String(req.body?.format || (mediaCategory === 'mp4' ? 'mp4' : mediaCategory === 'gif' ? 'gif' : 'jpg')).toLowerCase();
+    const resourceType = req.body?.resource_type === 'video' ? 'video' : 'image';
+    const bytes = Number(req.body?.bytes || 0);
+    const pages = req.body?.pages ?? null;
+    const filename = path.basename(secureUrl.split('?')[0]) || `${path.basename(publicId)}.${format}`;
+    const storedMime =
+      resourceType === 'video' || format === 'mp4'
+        ? 'video/mp4'
+        : format === 'gif'
+        ? 'image/gif'
+        : `image/${format === 'jpg' ? 'jpeg' : format}`;
+
+    let mediaRecord = null;
+    try {
+      mediaRecord = await Media.create({
+        filename,
+        url: secureUrl,
+        fullUrl: secureUrl,
+        publicId,
+        size: bytes,
+        mimetype: storedMime,
+        resourceType,
+        format,
+        storage: 'cloudinary',
+      });
+    } catch (dbErr) {
+      console.warn('[Upload Controller] MongoDB Media recording warning:', dbErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        id: mediaRecord?._id || null,
+        originalName,
+        filename,
+        url: secureUrl,
+        fullUrl: secureUrl,
+        publicId,
+        size: bytes,
+        mimetype: storedMime,
+        format,
+        resourceType,
+        mediaCategory,
+        mediaType: format === 'mp4' ? 'mp4' : format === 'gif' ? 'gif' : '',
+        pages,
+        storage: 'cloudinary',
+      },
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Register Cloudinary asset error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to register uploaded Cloudinary asset.',
+    });
+  }
+};
+
+/**
+ * POST /api/upload/cleanup-orphans
+ * Safely deletes uploaded session assets only when not referenced by any saved product.
+ */
+export const handleCleanupOrphanedUploads = async (req, res) => {
+  try {
+    const rawUrls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+    const cleaned = [...new Set(rawUrls.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean))];
+    let removedCount = 0;
+
+    for (const targetUrl of cleaned) {
+      const refCount = await Product.countDocuments({
+        $or: [
+          { images: targetUrl },
+          { thumbnail: targetUrl },
+          { productGif: targetUrl },
+          { 'productMedia.url': targetUrl },
+        ],
+      });
+      if (refCount > 0) continue;
+
+      const media = await Media.findOne({ $or: [{ url: targetUrl }, { fullUrl: targetUrl }] });
+      if (media) {
+        if (media.publicId) {
+          await deleteFromCloudinary(media.publicId, media.resourceType || 'image').catch(() => {});
+        }
+        await Media.deleteOne({ _id: media._id }).catch(() => {});
+        const safeName = path.basename(media.filename || '');
+        if (safeName) {
+          for (const dir of [
+            path.resolve(process.cwd(), 'uploads'),
+            path.join(os.tmpdir(), 'uploads'),
+            path.resolve(process.cwd(), '../frontend/public/uploads'),
+          ]) {
+            const fp = path.join(dir, safeName);
+            if (fs.existsSync(fp)) fs.unlinkSync(fp);
+          }
+        }
+        removedCount += 1;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      removedCount,
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Orphan cleanup warning:', error.message);
+    return res.status(200).json({
+      success: true,
+      removedCount: 0,
     });
   }
 };

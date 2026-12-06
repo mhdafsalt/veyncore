@@ -43,6 +43,9 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
       overwrite: options.overwrite !== false,
       use_filename: true,
       ...(options.format ? { format: options.format } : {}),
+      ...(options.angle ? { angle: options.angle } : {}),
+      ...(options.quality ? { quality: options.quality } : {}),
+      ...(options.transformation ? { transformation: options.transformation } : {}),
     };
 
     const stream = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
@@ -54,6 +57,63 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
 
     stream.end(buffer);
   });
+};
+
+/**
+ * Generates signed upload parameters for direct browser-to-Cloudinary uploads
+ * (bypasses serverless body limits for large iPhone photos/videos).
+ */
+export const createCloudinarySignedUploadParams = (options = {}) => {
+  if (!isCloudinaryConfigured()) {
+    return null;
+  }
+
+  const timestamp = Math.round(Date.now() / 1000);
+  const resourceType = options.resourceType === 'video' ? 'video' : 'image';
+  const buildInput = {
+    folder: options.folder || 'veyncore_uploads',
+    public_id: options.publicId,
+    overwrite: true,
+    use_filename: true,
+    timestamp,
+    ...(options.format ? { format: options.format } : {}),
+    ...(options.angle ? { angle: options.angle } : {}),
+    ...(options.quality ? { quality: options.quality } : {}),
+    ...(options.transformation ? { transformation: options.transformation } : {}),
+  };
+
+  const uploadParams = cloudinary.utils.build_upload_params(buildInput);
+  const signedFields = cloudinary.utils.sign_request(uploadParams);
+
+  const rawFields = {};
+  for (const [k, v] of Object.entries(signedFields)) {
+    if (v !== undefined && v !== null && v !== '') {
+      rawFields[k] = String(v);
+    }
+  }
+
+  return {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
+    resourceType,
+    fields: rawFields,
+  };
+};
+
+/**
+ * Verifies Cloudinary upload response signature cleanly.
+ */
+export const verifyCloudinaryResponseSignature = ({ publicId, version, signature }) => {
+  if (!isCloudinaryConfigured() || !publicId || !version || !signature) return false;
+  try {
+    return cloudinary.utils.verify_api_response_signature(
+      String(publicId),
+      String(version),
+      String(signature)
+    );
+  } catch {
+    return false;
+  }
 };
 
 /**

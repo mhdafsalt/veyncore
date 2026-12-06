@@ -29,30 +29,382 @@ const MP4_COMPATIBLE_BRANDS = new Set([
   'dash',
 ]);
 
+const HEIC_COMPATIBLE_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'heim',
+  'heis',
+  'hevm',
+  'hevs',
+  'mif1',
+  'msf1',
+]);
+
+const QUICKTIME_CONTAINER_ATOMS = new Set(['ftyp', 'wide', 'free', 'skip', 'mdat', 'moov', 'pnot']);
+
+const GENERIC_BINARY_MIMES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+export const MAX_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
+export const MAX_MP4_BYTES = 50 * 1024 * 1024;
+
+export const isValidJpgSignature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 3) return false;
+  return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+};
+
+export const isValidPngSignature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return false;
+  return (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  );
+};
+
+export const isValidWebpSignature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  return (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  );
+};
+
 export const isValidGifSignature = (buf) => {
   if (!Buffer.isBuffer(buf) || buf.length < 6) return false;
   const header = buf.subarray(0, 6).toString('ascii');
   return header === 'GIF87a' || header === 'GIF89a';
 };
 
-export const isValidMp4Signature = (buf) => {
-  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+const readFtypBrands = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
   const boxSize = buf.readUInt32BE(0);
   const boxType = buf.subarray(4, 8).toString('ascii');
-  if (boxType !== 'ftyp') return false;
-  if (boxSize < 12) return false;
+  if (boxType !== 'ftyp' || boxSize < 12) return null;
 
   const inspectLimit = Math.min(buf.length, Math.max(16, boxSize));
   const majorBrand = buf.subarray(8, 12).toString('ascii').toLowerCase();
-  if (MP4_COMPATIBLE_BRANDS.has(majorBrand)) return true;
+  const brands = new Set([majorBrand]);
 
-  // Check compatible_brands array starting at byte 16 (4-byte entries)
   for (let offset = 16; offset + 4 <= inspectLimit; offset += 4) {
-    const brand = buf.subarray(offset, offset + 4).toString('ascii').toLowerCase();
+    brands.add(buf.subarray(offset, offset + 4).toString('ascii').toLowerCase());
+  }
+  return { majorBrand, brands };
+};
+
+export const isValidHeicSignature = (buf) => {
+  const ftyp = readFtypBrands(buf);
+  if (!ftyp) return false;
+  for (const brand of ftyp.brands) {
+    if (HEIC_COMPATIBLE_BRANDS.has(brand)) return true;
+  }
+  return false;
+};
+
+export const isValidMp4Signature = (buf) => {
+  const ftyp = readFtypBrands(buf);
+  if (!ftyp) return false;
+  for (const brand of ftyp.brands) {
     if (MP4_COMPATIBLE_BRANDS.has(brand)) return true;
   }
-
   return false;
+};
+
+export const isValidMovSignature = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return false;
+  const ftyp = readFtypBrands(buf);
+  if (ftyp) {
+    if (ftyp.brands.has('qt  ')) return true;
+    for (const brand of ftyp.brands) {
+      if (MP4_COMPATIBLE_BRANDS.has(brand)) return true;
+    }
+    return false;
+  }
+  const boxSize = buf.readUInt32BE(0);
+  const atomType = buf.subarray(4, 8).toString('ascii');
+  return boxSize >= 8 && QUICKTIME_CONTAINER_ATOMS.has(atomType);
+};
+
+export const detectUnifiedSignatureFromBuffer = (buf) => {
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return '';
+  if (isValidGifSignature(buf)) return 'gif';
+  if (isValidJpgSignature(buf)) return 'jpg';
+  if (isValidPngSignature(buf)) return 'png';
+  if (isValidWebpSignature(buf)) return 'webp';
+  if (isValidHeicSignature(buf)) return 'heic';
+  const ftyp = readFtypBrands(buf);
+  if (ftyp?.brands.has('qt  ')) return 'mov';
+  if (isValidMp4Signature(buf)) return 'mp4';
+  if (isValidMovSignature(buf)) return 'mov';
+  return '';
+};
+
+/**
+ * Validates and classifies an uploaded product media buffer using magic bytes, extension, MIME, and size.
+ * Supports JPG, JPEG, PNG, WEBP, HEIC, HEIF (15MB max), GIF (15MB max), and MP4, MOV (50MB max).
+ */
+export const inspectUnifiedMediaBuffer = (file) => {
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
+    return { valid: false, message: 'Empty or unreadable file.' };
+  }
+
+  const originalName = String(file.originalname || 'file');
+  const dotIdx = originalName.lastIndexOf('.');
+  const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx + 1).toLowerCase() : '';
+  const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+  const size = Number(file.size ?? file.buffer.length ?? 0);
+
+  const detectedSig = detectUnifiedSignatureFromBuffer(file.buffer);
+  if (!detectedSig) {
+    return {
+      valid: false,
+      message: `${originalName}: Unsupported or invalid media content. Allowed: JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF, MP4, MOV.`,
+    };
+  }
+
+  // Reject explicit non-generic MIME spoofing (e.g. text/html or application/pdf pretending to be media)
+  const isGenericMime = GENERIC_BINARY_MIMES.has(mime);
+  if (
+    !isGenericMime &&
+    !mime.startsWith('image/') &&
+    !mime.startsWith('video/')
+  ) {
+    return {
+      valid: false,
+      message: `${originalName}: Unsupported MIME type "${mime}".`,
+    };
+  }
+
+  // Enforce strict category boundary so PNG/JPG cannot masquerade as .gif and images cannot masquerade as .mp4/.mov
+  const expectsGif = rawExt === 'gif' || mime === 'image/gif';
+  const expectsVideo = rawExt === 'mp4' || rawExt === 'mov' || mime.startsWith('video/');
+  const expectsStaticImage =
+    ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(rawExt) ||
+    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif');
+
+  if (expectsGif && detectedSig !== 'gif') {
+    return {
+      valid: false,
+      message: `${originalName}: File content is not a valid GIF image (invalid signature).`,
+    };
+  }
+  if (expectsVideo && detectedSig !== 'mp4' && detectedSig !== 'mov') {
+    return {
+      valid: false,
+      message: `${originalName}: File content is not a valid MP4 or MOV video.`,
+    };
+  }
+  if (expectsStaticImage && (detectedSig === 'gif' || detectedSig === 'mp4' || detectedSig === 'mov')) {
+    return {
+      valid: false,
+      message: `${originalName}: File content does not match a static image format.`,
+    };
+  }
+
+  if (detectedSig === 'gif') {
+    if (!isGenericMime && mime !== 'image/gif') {
+      return {
+        valid: false,
+        message: `${originalName}: Invalid MIME type "${mime}" for GIF file.`,
+      };
+    }
+    if (size > MAX_IMAGE_OR_GIF_BYTES) {
+      return {
+        valid: false,
+        message: `${originalName}: GIF size exceeds the 15MB limit.`,
+      };
+    }
+    return {
+      valid: true,
+      mediaCategory: 'gif',
+      mediaType: 'gif',
+      sourceFormat: 'gif',
+      format: 'gif',
+      ext: '.gif',
+      storedMime: 'image/gif',
+      resourceType: 'image',
+      needsHeicConversion: false,
+      needsMovConversion: false,
+    };
+  }
+
+  const isVideoContainer = detectedSig === 'mp4' || detectedSig === 'mov';
+  if (isVideoContainer) {
+    const wantsMov =
+      detectedSig === 'mov' ||
+      rawExt === 'mov' ||
+      mime === 'video/quicktime' ||
+      mime === 'video/x-quicktime';
+
+    if (
+      !isGenericMime &&
+      !new Set(['video/mp4', 'application/mp4', 'video/quicktime', 'video/x-quicktime']).has(mime)
+    ) {
+      return {
+        valid: false,
+        message: `${originalName}: Unsupported video MIME type "${mime}". Allowed: MP4, MOV.`,
+      };
+    }
+    if (size > MAX_MP4_BYTES) {
+      return {
+        valid: false,
+        message: `${originalName}: Video size exceeds the 50MB limit.`,
+      };
+    }
+    return {
+      valid: true,
+      mediaCategory: 'mp4',
+      mediaType: 'mp4',
+      sourceFormat: wantsMov ? 'mov' : 'mp4',
+      format: 'mp4',
+      ext: wantsMov ? '.mov' : '.mp4',
+      storedMime: wantsMov ? 'video/quicktime' : 'video/mp4',
+      resourceType: 'video',
+      needsHeicConversion: false,
+      needsMovConversion: wantsMov,
+    };
+  }
+
+  // Static images (JPG, JPEG, PNG, WEBP, HEIC, HEIF)
+  if (!isGenericMime && mime.startsWith('video/')) {
+    return {
+      valid: false,
+      message: `${originalName}: Video MIME "${mime}" does not match image content.`,
+    };
+  }
+
+  if (size > MAX_IMAGE_OR_GIF_BYTES) {
+    return {
+      valid: false,
+      message: `${originalName}: Image size exceeds the 15MB limit.`,
+    };
+  }
+
+  if (detectedSig === 'heic') {
+    const isHeif = rawExt === 'heif' || mime.includes('heif');
+    return {
+      valid: true,
+      mediaCategory: 'image',
+      mediaType: '',
+      sourceFormat: isHeif ? 'heif' : 'heic',
+      format: 'jpg',
+      ext: isHeif ? '.heif' : '.heic',
+      storedMime: isHeif ? 'image/heif' : 'image/heic',
+      resourceType: 'image',
+      needsHeicConversion: true,
+      needsMovConversion: false,
+    };
+  }
+
+  const staticFormat = detectedSig === 'png' ? 'png' : detectedSig === 'webp' ? 'webp' : 'jpg';
+  const staticExt = staticFormat === 'jpg' && rawExt === 'jpeg' ? '.jpeg' : `.${staticFormat}`;
+  const staticMime =
+    staticFormat === 'png'
+      ? 'image/png'
+      : staticFormat === 'webp'
+      ? 'image/webp'
+      : 'image/jpeg';
+
+  return {
+    valid: true,
+    mediaCategory: 'image',
+    mediaType: '',
+    sourceFormat: staticFormat,
+    format: staticFormat,
+    ext: staticExt,
+    storedMime: staticMime,
+    resourceType: 'image',
+    needsHeicConversion: false,
+    needsMovConversion: false,
+  };
+};
+
+/**
+ * Splits any mixed product media URL arrays safely into existing product schema fields
+ * without duplicates, keeping static images in `images`/`thumbnail` and GIF/MP4 in `productGif`/`productMedia`.
+ */
+export const normalizeProductMediaClassification = ({
+  images = [],
+  thumbnail = '',
+  productGif = '',
+  productMediaType = '',
+  productMedia = [],
+} = {}) => {
+  const staticImages = [];
+  const seenStatic = new Set();
+  const extraMedia = [];
+  const seenMedia = new Set();
+
+  const pushStatic = (url) => {
+    const clean = typeof url === 'string' ? url.trim() : '';
+    if (!clean || seenStatic.has(clean)) return;
+    seenStatic.add(clean);
+    staticImages.push(clean);
+  };
+
+  const pushDynamic = (url, explicitType = '') => {
+    const clean = typeof url === 'string' ? url.trim() : '';
+    if (!clean || seenMedia.has(clean)) return;
+    const detectedType = isMp4UrlIndicator(clean)
+      ? 'mp4'
+      : hasGifUrlIndicator(clean)
+      ? 'gif'
+      : explicitType === 'mp4'
+      ? 'mp4'
+      : 'gif';
+    seenMedia.add(clean);
+    extraMedia.push({ url: clean, mediaType: detectedType });
+  };
+
+  const routeAnyUrl = (url, explicitType = '') => {
+    const clean = typeof url === 'string' ? url.trim() : '';
+    if (!clean) return;
+    if (isMp4UrlIndicator(clean)) {
+      pushDynamic(clean, 'mp4');
+    } else if (hasGifUrlIndicator(clean)) {
+      pushDynamic(clean, 'gif');
+    } else {
+      pushStatic(clean);
+    }
+  };
+
+  if (typeof thumbnail === 'string' && thumbnail.trim()) {
+    routeAnyUrl(thumbnail.trim());
+  }
+  if (Array.isArray(images)) {
+    for (const img of images) {
+      routeAnyUrl(img);
+    }
+  }
+  if (typeof productGif === 'string' && productGif.trim()) {
+    pushDynamic(productGif.trim(), productMediaType);
+  }
+  if (Array.isArray(productMedia)) {
+    for (const entry of productMedia) {
+      const u = typeof entry === 'string' ? entry : entry?.url;
+      const t = typeof entry === 'object' && entry ? entry.mediaType : '';
+      if (u && typeof u === 'string' && u.trim()) {
+        pushDynamic(u.trim(), t);
+      }
+    }
+  }
+
+  const primaryMedia = extraMedia[0] || null;
+  const remainingMedia = extraMedia.slice(1);
+
+  return {
+    images: staticImages,
+    thumbnail: staticImages[0] || '',
+    productGif: primaryMedia ? primaryMedia.url : '',
+    productMediaType: primaryMedia ? primaryMedia.mediaType : '',
+    productMedia: remainingMedia,
+  };
 };
 
 export const isValidGifDataUri = (value = '') => {

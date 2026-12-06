@@ -1,31 +1,31 @@
 # Dependencies
 node_modules/
+/frontend/node_modules/
+/backend/node_modules/
 .pnp
 .pnp.js
 
 # Testing & Coverage
 coverage/
 
-# Next.js build output
+# Next.js generated files & build outputs
+/frontend/.next/
+/frontend/.next-e2e/
+/frontend/out/
 .next/
+.next-e2e/
 out/
 build/
 dist/
-
-# Production builds
-frontend/.next/
-frontend/out/
 frontend/build/
 frontend/dist/
 
-# Environment files - NEVER commit secrets
+# Environment secrets - NEVER commit secrets
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-backend/.env
-frontend/.env.local
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
+/frontend/.env*
 
 # Logs
 npm-debug.log*

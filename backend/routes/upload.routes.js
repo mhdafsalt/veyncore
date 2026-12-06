@@ -4,6 +4,10 @@ import path from 'path';
 import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
 import {
   handleSingleUpload,
+  handleUnifiedMultiUpload,
+  handleCloudinarySignature,
+  handleRegisterCloudinaryUpload,
+  handleCleanupOrphanedUploads,
   getUploadedFiles,
   deleteUploadedFile,
   handleVerifyGifUrl,
@@ -16,10 +20,11 @@ const router = Router();
 // Completely avoids writing to read-only filesystems like Vercel (/var/task)
 const storage = multer.memoryStorage();
 
-// File filter restricting uploads to valid image formats (or GIF / GIF+MP4 when restricted)
+// File filter restricting uploads to valid image formats (or GIF / GIF+MP4 / Unified product media)
 const fileFilter = (req, file, cb) => {
   const gifOnly = String(req.query?.gifOnly || '').toLowerCase() === 'true';
   const productMediaOnly = String(req.query?.productMediaOnly || '').toLowerCase() === 'true';
+  const unified = String(req.query?.unified || '').toLowerCase() === 'true';
   const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
   const mime = (file.mimetype || '').toLowerCase();
 
@@ -51,6 +56,42 @@ const fileFilter = (req, file, cb) => {
     return;
   }
 
+  if (unified) {
+    const allowedUnifiedExts = /^(jpe?g|png|webp|heic|heif|gif|mp4|mov)$/;
+    const allowedUnifiedMime =
+      !mime ||
+      mime === 'application/octet-stream' ||
+      mime === 'binary/octet-stream' ||
+      mime.startsWith('image/jpeg') ||
+      mime.startsWith('image/jpg') ||
+      mime.startsWith('image/pjpeg') ||
+      mime.startsWith('image/png') ||
+      mime === 'image/x-png' ||
+      mime === 'image/webp' ||
+      mime === 'image/heic' ||
+      mime === 'image/heic-sequence' ||
+      mime === 'image/heif' ||
+      mime === 'image/heif-sequence' ||
+      mime === 'image/gif' ||
+      mime === 'video/mp4' ||
+      mime === 'application/mp4' ||
+      mime === 'video/quicktime' ||
+      mime === 'video/x-quicktime';
+
+    // Allow extensionless iOS files or generic binaries to pass through to buffer magic-byte validation
+    const isExtAllowed = !ext || allowedUnifiedExts.test(ext);
+    if (isExtAllowed && allowedUnifiedMime) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          `${file.originalname || 'File'}: Unsupported format. Allowed types: JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF, MP4, MOV.`
+        )
+      );
+    }
+    return;
+  }
+
   const allowedExts = /jpeg|jpg|png|webp|gif|svg|avif/;
   if (allowedExts.test(ext) && (mime.startsWith('image/') || mime === 'image/svg+xml')) {
     cb(null, true);
@@ -71,15 +112,26 @@ const productMediaUpload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 50 * 1024 * 1024, // 50MB max cap for MP4 videos (15MB still enforced for GIFs in controller)
+    fileSize: 50 * 1024 * 1024, // 50MB max cap for MP4 videos (15MB still enforced for images/GIFs in controller)
+  },
+});
+
+// Unified batch uploader lets per-file validation report mixed valid/invalid files safely
+const unifiedBatchUpload = multer({
+  storage,
+  limits: {
+    fileSize: 50 * 1024 * 1024,
+    files: 20,
   },
 });
 
 // Convert Multer size/type errors into clean JSON 400 responses
 const handleSingleImageUpload = (req, res, next) => {
   const productMediaOnly = String(req.query?.productMediaOnly || '').toLowerCase() === 'true';
-  const uploader = productMediaOnly ? productMediaUpload : imageUpload;
-  const limitLabel = productMediaOnly ? '50MB' : '15MB';
+  const unified = String(req.query?.unified || '').toLowerCase() === 'true';
+  const useLargeLimit = productMediaOnly || unified;
+  const uploader = useLargeLimit ? productMediaUpload : imageUpload;
+  const limitLabel = useLargeLimit ? '50MB' : '15MB';
 
   uploader.single('image')(req, res, (err) => {
     if (err) {
@@ -95,6 +147,23 @@ const handleSingleImageUpload = (req, res, next) => {
   });
 };
 
+const handleBatchMediaMiddleware = (req, res, next) => {
+  unifiedBatchUpload.array('files', 20)(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message:
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'One or more files exceed the 50MB upload limit.'
+            : err.code === 'LIMIT_FILE_COUNT'
+            ? 'Maximum 20 files can be uploaded per batch.'
+            : err.message || 'Invalid batch file upload.',
+      });
+    }
+    next();
+  });
+};
+
 /**
  * GET /api/upload
  * List all uploaded files in media library (Admin only)
@@ -103,9 +172,33 @@ router.get('/', authenticate, requireAdmin, getUploadedFiles);
 
 /**
  * POST /api/upload
- * Multipart single image upload (Admin only)
+ * Multipart single image/media upload (Admin only)
  */
 router.post('/', authenticate, requireAdmin, handleSingleImageUpload, handleSingleUpload);
+
+/**
+ * POST /api/upload/unified
+ * Unified multi-file product media upload & classification (Admin only)
+ */
+router.post('/unified', authenticate, requireAdmin, handleBatchMediaMiddleware, handleUnifiedMultiUpload);
+
+/**
+ * POST /api/upload/cloudinary-signature
+ * Issue signed parameters for direct browser-to-Cloudinary upload of large mobile photos/videos (Admin only)
+ */
+router.post('/cloudinary-signature', authenticate, requireAdmin, handleCloudinarySignature);
+
+/**
+ * POST /api/upload/register-cloudinary
+ * Verify and record directly uploaded Cloudinary asset in MongoDB Media collection (Admin only)
+ */
+router.post('/register-cloudinary', authenticate, requireAdmin, handleRegisterCloudinaryUpload);
+
+/**
+ * POST /api/upload/cleanup-orphans
+ * Safely remove unreferenced session uploads if modal cancelled (Admin only)
+ */
+router.post('/cleanup-orphans', authenticate, requireAdmin, handleCleanupOrphanedUploads);
 
 /**
  * POST /api/upload/verify-gif-url

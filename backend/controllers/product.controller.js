@@ -6,7 +6,10 @@ import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
 import Media from '../models/media.model.js';
 import { deleteFromCloudinary } from '../config/cloudinary.js';
-import { validateProductMediaForSave } from '../utils/gifValidation.js';
+import {
+  validateProductMediaForSave,
+  normalizeProductMediaClassification,
+} from '../utils/gifValidation.js';
 import Product, {
   DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
@@ -853,8 +856,43 @@ export const createProduct = async (req, res) => {
       data.regularPrice = `Rs. ${numCompare.toLocaleString('en-IN')}.00`;
     }
 
-    if (data.images && data.images.length > 0 && !data.thumbnail) {
-      data.thumbnail = data.images[0];
+    const hasExplicitMediaInput =
+      data.images !== undefined ||
+      data.thumbnail !== undefined ||
+      data.productGif !== undefined ||
+      data.productMediaUrl !== undefined ||
+      data.productMedia !== undefined;
+
+    const rawPrimaryGif =
+      data.productGif !== undefined
+        ? data.productGif
+        : data.productMediaUrl !== undefined
+        ? data.productMediaUrl
+        : undefined;
+    delete data.productMediaUrl;
+
+    if (hasExplicitMediaInput) {
+      const classified = normalizeProductMediaClassification({
+        images: data.images,
+        thumbnail: data.thumbnail,
+        productGif: rawPrimaryGif,
+        productMediaType: data.productMediaType,
+        productMedia: data.productMedia,
+      });
+
+      if (classified.images.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'At least one valid image (JPG, JPEG, PNG, or WEBP) is required for the main product thumbnail.',
+        });
+      }
+
+      data.images = classified.images;
+      data.thumbnail = classified.thumbnail;
+      data.productGif = classified.productGif;
+      data.productMediaType = classified.productMediaType;
+      data.productMedia = classified.productMedia;
     }
 
     if (data.category === 'VEYN-OBJECTS') {
@@ -874,14 +912,7 @@ export const createProduct = async (req, res) => {
       data.sizeChartImage = String(data.sizeChartImage).trim();
     }
 
-    const incomingMediaUrl =
-      data.productGif !== undefined
-        ? data.productGif
-        : data.productMediaUrl !== undefined
-        ? data.productMediaUrl
-        : undefined;
-    delete data.productMediaUrl;
-
+    const incomingMediaUrl = data.productGif || undefined;
     if (incomingMediaUrl !== undefined) {
       const mediaCheck = await validateProductMediaForSave(incomingMediaUrl, { allowMp4: true });
       if (!mediaCheck.valid) {
@@ -976,10 +1007,6 @@ export const updateProduct = async (req, res) => {
       updates.regularPrice = '';
     }
 
-    if (updates.images && updates.images.length > 0) {
-      updates.thumbnail = updates.images[0];
-    }
-
     if (updates.category === 'VEYN-OBJECTS') {
       updates.isObject = true;
     } else if (updates.category === 'VEYN-SELECTS') {
@@ -1004,6 +1031,47 @@ export const updateProduct = async (req, res) => {
         success: false,
         message: 'Product not found.',
       });
+    }
+
+    const previousStaticImages = Array.isArray(existingBeforeUpdate.images)
+      ? existingBeforeUpdate.images.filter((img) => typeof img === 'string' && img.trim())
+      : [];
+    const hasExplicitImageUpdates =
+      updates.images !== undefined || updates.thumbnail !== undefined;
+
+    if (hasExplicitImageUpdates) {
+      const classified = normalizeProductMediaClassification({
+        images: updates.images !== undefined ? updates.images : previousStaticImages,
+        thumbnail: updates.thumbnail !== undefined ? updates.thumbnail : '',
+        productGif:
+          updates.productGif !== undefined
+            ? updates.productGif
+            : updates.productMediaUrl !== undefined
+            ? updates.productMediaUrl
+            : existingBeforeUpdate.productGif || '',
+        productMediaType:
+          updates.productMediaType !== undefined
+            ? updates.productMediaType
+            : existingBeforeUpdate.productMediaType || '',
+        productMedia:
+          updates.productMedia !== undefined
+            ? updates.productMedia
+            : existingBeforeUpdate.productMedia || [],
+      });
+
+      if (classified.images.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'At least one valid image (JPG, JPEG, PNG, or WEBP) is required for the main product thumbnail.',
+        });
+      }
+
+      updates.images = classified.images;
+      updates.thumbnail = classified.thumbnail;
+      updates.productGif = classified.productGif;
+      updates.productMediaType = classified.productMediaType;
+      updates.productMedia = classified.productMedia;
     }
 
     delete updates.reservedStock;
@@ -1128,6 +1196,14 @@ export const updateProduct = async (req, res) => {
       });
     }
 
+    if (hasExplicitImageUpdates && previousStaticImages.length > 0) {
+      const retainedStaticSet = new Set(Array.isArray(product.images) ? product.images : []);
+      for (const prevImgUrl of previousStaticImages) {
+        if (prevImgUrl && !retainedStaticSet.has(prevImgUrl)) {
+          await cleanupOrphanedGifAsset(prevImgUrl, product._id, '');
+        }
+      }
+    }
     if (incomingUpdateMedia !== undefined && previousGifUrl && previousGifUrl !== product.productGif) {
       await cleanupOrphanedGifAsset(previousGifUrl, product._id, previousMediaType);
     }
