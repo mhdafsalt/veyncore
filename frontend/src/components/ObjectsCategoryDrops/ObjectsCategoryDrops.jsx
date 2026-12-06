@@ -81,11 +81,17 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
  * Individual Object Product Card with image, quick size selector,
  * circular mobile trigger, and cart drawer integration.
  */
-function ObjectProductCard({ product = {} }) {
+function ObjectProductCard({
+  product = {},
+  cardKey,
+  isSizeSelectorOpen = false,
+  onToggleSizeSelector,
+  onCloseSizeSelector,
+}) {
   const { addItem, openCart } = useCart();
-  const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
+  const showSizes = Boolean(isSizeSelectorOpen);
 
   const images = product?.images && product.images.length > 0
     ? product.images
@@ -96,8 +102,8 @@ function ObjectProductCard({ product = {} }) {
     e.stopPropagation();
     if (typeof window !== 'undefined' && window.innerWidth <= 768) {
       setIsMobileQuickBuyOpen(true);
-    } else {
-      setShowSizes((prev) => !prev);
+    } else if (onToggleSizeSelector) {
+      onToggleSizeSelector(cardKey);
     }
   };
 
@@ -131,7 +137,7 @@ function ObjectProductCard({ product = {} }) {
     if (addResult && addResult.ok === false) return;
 
     setAddedStatus(true);
-    setShowSizes(false);
+    if (onCloseSizeSelector) onCloseSizeSelector(cardKey);
     openCart();
     setTimeout(() => setAddedStatus(false), 2000);
   };
@@ -187,7 +193,7 @@ function ObjectProductCard({ product = {} }) {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    setShowSizes(false);
+                    if (onCloseSizeSelector) onCloseSizeSelector(cardKey);
                   }}
                   aria-label="Close option chooser"
                 >
@@ -347,7 +353,18 @@ function ViewAllEndCard({ categoryLabel, collectionPath, image }) {
  * 2. Swipeable track with 6 cards + 1 "View" end card
  * 3. Left/Right floating navigation buttons
  */
-function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products = [], collectionPath, viewAllImage, isLoading = false }) {
+function CategorySwipeRow({
+  categoryId,
+  categoryLabel,
+  anchorId,
+  products = [],
+  collectionPath,
+  viewAllImage,
+  isLoading = false,
+  activeSizeCardKey,
+  onToggleSizeSelector,
+  onCloseSizeSelector,
+}) {
   const isRowLoading = isLoading || !products || products.length === 0;
   const safeProducts = Array.isArray(products) ? products : [];
 
@@ -503,11 +520,20 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products = [], 
             ))
           ) : (
             <>
-              {safeProducts.slice(0, 8).map((product) => (
-                <div key={product.id} className="objects-cat-drops__slider-item">
-                  <ObjectProductCard product={product} />
-                </div>
-              ))}
+              {safeProducts.slice(0, 8).map((product) => {
+                const cardKey = `objects-drop-${categoryId}:${product._id || product.id || product.handle}`;
+                return (
+                  <div key={product.id} className="objects-cat-drops__slider-item">
+                    <ObjectProductCard
+                      product={product}
+                      cardKey={cardKey}
+                      isSizeSelectorOpen={activeSizeCardKey === cardKey}
+                      onToggleSizeSelector={onToggleSizeSelector}
+                      onCloseSizeSelector={onCloseSizeSelector}
+                    />
+                  </div>
+                );
+              })}
 
               {/* "View" End Card at the end of the swipe track */}
               {safeProducts.length > 0 && (
@@ -551,7 +577,19 @@ function CategorySwipeRow({ categoryId, categoryLabel, anchorId, products = [], 
  * Reads active VEYN-OBJECTS categories in ascending Admin sortOrder
  * and displays each eligible category's horizontal swipe row (up to 8 items + View all).
  */
-export default function ObjectsCategoryDrops() {
+export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChange } = {}) {
+  const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
+  const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
+  const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
+  const setResolvedActiveKey = isControlled ? onSizeCardChange : setLocalActiveSizeCardKey;
+
+  const handleToggleSizeSelector = (targetKey) => {
+    setResolvedActiveKey((prev) => (prev === targetKey ? null : targetKey));
+  };
+
+  const handleCloseSizeSelector = (targetKey) => {
+    setResolvedActiveKey((prev) => (prev === targetKey ? null : prev));
+  };
   const initialVersion = getStoredObjectsVersion();
   const hasFreshCache =
     Boolean(cachedObjectsCategories && cachedObjectsCategories.length > 0) &&
@@ -809,6 +847,9 @@ export default function ObjectsCategoryDrops() {
                 collectionPath={cat.collectionPath}
                 viewAllImage={null}
                 isLoading={isLoading}
+                activeSizeCardKey={resolvedActiveKey}
+                onToggleSizeSelector={handleToggleSizeSelector}
+                onCloseSizeSelector={handleCloseSizeSelector}
               />
             );
           })

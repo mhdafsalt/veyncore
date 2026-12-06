@@ -24,12 +24,18 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 /**
  * Individual Object Product Card with exact VEYN SELECTS styling & typography
  */
-function ObjectCard({ product }) {
+function ObjectCard({
+  product,
+  cardKey,
+  isSizeSelectorOpen = false,
+  onToggleSizeSelector,
+  onCloseSizeSelector,
+}) {
   const { addItem, openCart } = useCart();
-  const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const showSizes = Boolean(isSizeSelectorOpen);
 
   const images = product.images && product.images.length > 0
     ? product.images
@@ -41,8 +47,8 @@ function ObjectCard({ product }) {
     e.stopPropagation();
     if (typeof window !== 'undefined' && window.innerWidth <= 768) {
       setIsMobileQuickBuyOpen(true);
-    } else {
-      setShowSizes((prev) => !prev);
+    } else if (onToggleSizeSelector) {
+      onToggleSizeSelector(cardKey);
     }
   };
 
@@ -76,7 +82,7 @@ function ObjectCard({ product }) {
     if (addResult && addResult.ok === false) return;
 
     setAddedStatus(true);
-    setShowSizes(false);
+    if (onCloseSizeSelector) onCloseSizeSelector(cardKey);
     openCart();
     setTimeout(() => setAddedStatus(false), 2200);
   };
@@ -140,7 +146,7 @@ function ObjectCard({ product }) {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    setShowSizes(false);
+                    if (onCloseSizeSelector) onCloseSizeSelector(cardKey);
                   }}
                   aria-label="Close option chooser"
                 >
@@ -266,7 +272,20 @@ function ObjectCard({ product }) {
   );
 }
 
-export default function ObjectsNewArrivals() {
+export default function ObjectsNewArrivals({ activeSizeCardKey, onSizeCardChange } = {}) {
+  const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
+  const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
+  const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
+  const setResolvedActiveKey = isControlled ? onSizeCardChange : setLocalActiveSizeCardKey;
+
+  const handleToggleSizeSelector = (targetKey) => {
+    setResolvedActiveKey((prev) => (prev === targetKey ? null : targetKey));
+  };
+
+  const handleCloseSizeSelector = (targetKey) => {
+    setResolvedActiveKey((prev) => (prev === targetKey ? null : prev));
+  };
+
   const [products, setProducts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -352,11 +371,20 @@ export default function ObjectsNewArrivals() {
         {/* 4-col desktop / 2-col mobile Grid */}
         <div className="new-arrivals__grid">
           {products.length > 0
-            ? products.map((product) => (
-              <div key={product.id || product.handle} className="new-arrivals__grid-item">
-                <ObjectCard product={product} />
-              </div>
-            ))
+            ? products.map((product) => {
+              const cardKey = `objects-arrivals:${product._id || product.id || product.handle}`;
+              return (
+                <div key={product.id || product.handle} className="new-arrivals__grid-item">
+                  <ObjectCard
+                    product={product}
+                    cardKey={cardKey}
+                    isSizeSelectorOpen={resolvedActiveKey === cardKey}
+                    onToggleSizeSelector={handleToggleSizeSelector}
+                    onCloseSizeSelector={handleCloseSizeSelector}
+                  />
+                </div>
+              );
+            })
             : [...Array(8)].map((_, i) => (
               <div key={i} className="new-arrivals__grid-item new-arrivals__grid-item--skeleton">
                 <div className="new-arrivals__skeleton-image" />

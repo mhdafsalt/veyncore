@@ -24,6 +24,7 @@ let hasIntroPlayed = false;
 export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [isLoading, setIsLoading] = useState(() => !hasIntroPlayed);
+  const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
 
   const handleLoaderComplete = useCallback(() => {
     hasIntroPlayed = true;
@@ -33,7 +34,20 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
   // Synchronize category state when initialCategory prop changes
   useEffect(() => {
     setActiveCategory(initialCategory);
+    setActiveDesktopSizeCardKey(null);
   }, [initialCategory]);
+
+  // Clear desktop active size popup if viewport resizes into mobile breakpoint (<= 768px)
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleResize = () => {
+      if (window.innerWidth <= 768) {
+        setActiveDesktopSizeCardKey(null);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Synchronize category state on browser back/forward navigation
   useEffect(() => {
@@ -45,6 +59,7 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
         } else if (path === '/') {
           setActiveCategory('VEYN-SELECTS');
         }
+        setActiveDesktopSizeCardKey(null);
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -54,6 +69,7 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
   // Seamless zero-refresh in-place tab switch
   const handleSelectCategory = useCallback((catId) => {
     setActiveCategory(catId);
+    setActiveDesktopSizeCardKey(null);
     if (typeof window !== 'undefined') {
       const targetUrl = catId === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
       if (window.location.pathname !== targetUrl) {
@@ -94,20 +110,29 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
         {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Instant In-Place Zero-Refresh Switch with Silky Fade) */}
         <div key={activeCategory} className="storefront-content-fade">
           {activeCategory === 'VEYN-OBJECTS' ? (
-            <VeynObjects />
+            <VeynObjects
+              activeSizeCardKey={activeDesktopSizeCardKey}
+              onSizeCardChange={setActiveDesktopSizeCardKey}
+            />
           ) : (
             <>
               {/* Hero Section (3-box seamless auto/manual carousel) */}
               <HeroSection />
 
               {/* Shop New Arrivals (Responsive 4-col/2-col grid with veyncult styling) */}
-              <NewArrivals />
+              <NewArrivals
+                activeSizeCardKey={activeDesktopSizeCardKey}
+                onSizeCardChange={setActiveDesktopSizeCardKey}
+              />
 
               {/* Editorial Campaign Image Banner positioned right below SHOP NEW ARRIVALS View all button */}
               <ImageBanner targetSection="VEYN-SELECTS" />
 
               {/* Fit Categories Showcase (BAGGY, BOOTCUT, WIDE, STRAIGHT swipeable rows with 6 cards & View all) */}
-              <CategoryFits />
+              <CategoryFits
+                activeSizeCardKey={activeDesktopSizeCardKey}
+                onSizeCardChange={setActiveDesktopSizeCardKey}
+              />
             </>
           )}
         </div>
