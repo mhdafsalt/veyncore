@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { FaWhatsapp, FaInstagram } from 'react-icons/fa';
@@ -13,6 +13,7 @@ import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
 import {
   computeInventorySummary,
   getFirstAvailableSize,
@@ -167,6 +168,58 @@ const EMPTY_ARRAY = [];
 
 const YMAL_NAV_STACK_KEY = 'veyncore_ymal_nav_stack';
 const YMAL_SCROLL_TOP_TARGET_KEY = 'veyncore_ymal_scroll_top_target';
+let ymalSavedScrollRestoration = null;
+
+const temporarilyManualScrollRestoration = () => {
+  if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
+  if (ymalSavedScrollRestoration === null) {
+    ymalSavedScrollRestoration = window.history.scrollRestoration || 'auto';
+  }
+  if (window.history.scrollRestoration !== 'manual') {
+    try {
+      window.history.scrollRestoration = 'manual';
+    } catch (_) {}
+  }
+};
+
+const restoreDefaultScrollRestoration = () => {
+  if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
+  if (ymalSavedScrollRestoration !== null) {
+    const modeToRestore = ymalSavedScrollRestoration;
+    ymalSavedScrollRestoration = null;
+    try {
+      window.history.scrollRestoration = modeToRestore;
+    } catch (_) {}
+  }
+};
+
+const forceInstantScrollTop = () => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const htmlEl = document.documentElement;
+  const prevScrollBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
+  if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  } catch (_) {
+    window.scrollTo(0, 0);
+  }
+  if (htmlEl) htmlEl.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+  if (htmlEl) htmlEl.style.scrollBehavior = prevScrollBehavior;
+};
+
+const pickRelatedFromList = (list, currentHandle) => {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  return list.filter((p) => p && p.handle && p.handle !== currentHandle).slice(0, 4);
+};
+
+const getCachedRelatedProducts = (category, currentHandle) => {
+  const cat = category || 'VEYN-SELECTS';
+  const primaryUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=8`;
+  const catalogUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=100`;
+  const cached = getCachedProducts(primaryUrl) || getCachedProducts(catalogUrl);
+  return pickRelatedFromList(cached, currentHandle);
+};
 
 const normalizeRoutePathname = (rawPath) => {
   if (!rawPath || typeof rawPath !== 'string') return '';
@@ -207,6 +260,7 @@ const recordYmalForwardNavigation = (targetHandle) => {
   stack.push({ from: fromPath, to: toPath });
   writeYmalNavStack(stack);
 
+  restoreDefaultScrollRestoration();
   try {
     window.sessionStorage?.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
   } catch (_) {}
@@ -687,6 +741,14 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
           <div
             ref={galleryViewerRef}
             className="product-gallery__viewer"
+            style={{
+              position: 'relative',
+              width: '100%',
+              aspectRatio: '3 / 4',
+              backgroundColor: '#f6f6f6',
+              borderRadius: '4px',
+              overflow: 'hidden',
+            }}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
             onTouchCancel={handleTouchCancel}
@@ -731,6 +793,14 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
               className={`product-gallery__image-wrap ${
                 isActiveVideo ? 'product-gallery__image-wrap--video' : ''
               }`}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                overflow: 'hidden',
+                display: 'block',
+              }}
               onMouseEnter={prefetchZoomTargets}
               onClick={() => setIsLightboxOpen(true)}
               title={isActiveVideo ? `${productTitle} video showcase — click to zoom` : 'Click to zoom in'}
@@ -750,6 +820,15 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                     disablePictureInPicture
                     aria-label={`${productTitle} - MP4 Product Video`}
                     className="product-gallery__main-video"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'block',
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      objectPosition: 'center',
+                    }}
                     onPlay={() => {
                       setAutoplayBlocked(false);
                       clearVideoLoading();
@@ -808,6 +887,16 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                   src={mainImageSrc}
                   alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
                   className="product-gallery__main-image"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'block',
+                    width: '100%',
+                    height: '100%',
+                    maxWidth: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center top',
+                  }}
                   loading="eager"
                   fetchPriority="high"
                   decoding="async"
@@ -928,6 +1017,13 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                           : `Thumbnail ${idx + 1}`
                       }
                       className="product-gallery__thumb-image"
+                      style={{
+                        display: 'block',
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        objectPosition: 'center top',
+                      }}
                       loading={idx < 5 ? 'eager' : 'lazy'}
                       decoding="async"
                       onError={(e) => {
@@ -1105,14 +1201,19 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       if (!previousPath || !destinationPath || previousPath === destinationPath) return;
 
       const stack = readYmalNavStack();
-      if (stack.length === 0) return;
-
-      const top = stack[stack.length - 1];
+      const top = stack.length > 0 ? stack[stack.length - 1] : null;
       if (top && top.from === destinationPath && top.to === previousPath) {
         stack.pop();
         writeYmalNavStack(stack);
+        temporarilyManualScrollRestoration();
+        forceInstantScrollTop();
         try {
           window.sessionStorage?.setItem(YMAL_SCROLL_TOP_TARGET_KEY, destinationPath);
+        } catch (_) {}
+      } else {
+        restoreDefaultScrollRestoration();
+        try {
+          window.sessionStorage?.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
         } catch (_) {}
       }
     };
@@ -1121,7 +1222,30 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Apply scroll-to-top after the returned Product Details Page finishes committing its route/data
+  // Synchronously force scroll=0 before paint if returning from a "You May Also Like" child route
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    let pendingTarget = '';
+    try {
+      pendingTarget = window.sessionStorage.getItem(YMAL_SCROLL_TOP_TARGET_KEY) || '';
+    } catch (_) {
+      return;
+    }
+    if (!pendingTarget) return;
+
+    const currentPath = normalizeRoutePathname(window.location.pathname);
+    const isSynced =
+      (!initialProduct?._id || product?._id === initialProduct._id) &&
+      (!initialProduct?.handle || product?.handle === initialProduct.handle);
+
+    if (currentPath === pendingTarget && isSynced) {
+      temporarilyManualScrollRestoration();
+      forceInstantScrollTop();
+    }
+  }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
+
+  // Stabilize scroll-to-top across React 18 StrictMode double-effects, Next.js ScrollAndFocusHandler,
+  // and async content rendering, then cleanly restore browser scrollRestoration
   useEffect(() => {
     if (typeof window === 'undefined' || !window.sessionStorage) return undefined;
 
@@ -1141,51 +1265,68 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
     if (currentPath !== pendingTarget || !isSynced) return undefined;
 
-    try {
-      window.sessionStorage.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
-    } catch (_) {}
-
-    const scrollToTopNow = () => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-      if (document.documentElement) document.documentElement.scrollTop = 0;
-      if (document.body) document.body.scrollTop = 0;
-    };
-
     let cancelled = false;
+    let finished = false;
     let raf1 = 0;
     let raf2 = 0;
-    let backupTimer = null;
+    let timer1 = null;
+    let timer2 = null;
 
-    const cancelPendingScroll = () => {
+    const clearTargetAndRestore = () => {
+      if (finished) return;
+      finished = true;
+      try {
+        window.sessionStorage.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
+      } catch (_) {}
+      restoreDefaultScrollRestoration();
+    };
+
+    const handleUserScrollIntent = () => {
       cancelled = true;
       if (raf1) window.cancelAnimationFrame(raf1);
       if (raf2) window.cancelAnimationFrame(raf2);
-      if (backupTimer) window.clearTimeout(backupTimer);
+      if (timer1) window.clearTimeout(timer1);
+      if (timer2) window.clearTimeout(timer2);
+      clearTargetAndRestore();
     };
 
-    window.addEventListener('wheel', cancelPendingScroll, { passive: true, once: true });
-    window.addEventListener('touchstart', cancelPendingScroll, { passive: true, once: true });
+    window.addEventListener('wheel', handleUserScrollIntent, { passive: true, once: true });
+    window.addEventListener('touchstart', handleUserScrollIntent, { passive: true, once: true });
 
-    scrollToTopNow();
+    forceInstantScrollTop();
     raf1 = window.requestAnimationFrame(() => {
       if (cancelled) return;
-      scrollToTopNow();
+      if (window.scrollY > 0) forceInstantScrollTop();
       raf2 = window.requestAnimationFrame(() => {
         if (cancelled) return;
-        scrollToTopNow();
+        if (window.scrollY > 0) forceInstantScrollTop();
       });
     });
 
-    backupTimer = window.setTimeout(() => {
+    timer1 = window.setTimeout(() => {
       if (!cancelled && window.scrollY > 0) {
-        scrollToTopNow();
+        forceInstantScrollTop();
       }
-    }, 80);
+    }, 100);
+
+    timer2 = window.setTimeout(() => {
+      if (!cancelled && window.scrollY > 0) {
+        forceInstantScrollTop();
+      }
+      clearTargetAndRestore();
+    }, 320);
 
     return () => {
-      cancelPendingScroll();
-      window.removeEventListener('wheel', cancelPendingScroll);
-      window.removeEventListener('touchstart', cancelPendingScroll);
+      cancelled = true;
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (timer1) window.clearTimeout(timer1);
+      if (timer2) window.clearTimeout(timer2);
+      window.removeEventListener('wheel', handleUserScrollIntent);
+      window.removeEventListener('touchstart', handleUserScrollIntent);
+      if (normalizeRoutePathname(window.location.pathname) !== pendingTarget) {
+        clearTargetAndRestore();
+      }
     };
   }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
 
@@ -1422,35 +1563,46 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     setMobileOpenSection((prev) => (prev === key ? null : key));
   };
 
-  // Get Related Products dynamically from MongoDB (deferred to prioritize above-the-fold main content)
-  const [relatedProducts, setRelatedProducts] = useState([]);
+  // Get Related Products dynamically from MongoDB using shared memory-cached productsApi
+  // to avoid delayed rendering, redundant API requests, or layout pop-in on Back navigation
+  const [relatedProducts, setRelatedProducts] = useState(() =>
+    getCachedRelatedProducts(initialProduct?.category, initialProduct?.handle)
+  );
 
   useEffect(() => {
+    if (!product) return undefined;
     let isMounted = true;
-    const timer = setTimeout(async () => {
-      if (!product) return;
-      try {
-        const cat = product.category || 'VEYN-SELECTS';
-        const res = await fetch(
-          `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=8`
-        );
-        if (res.ok) {
-          const json = await res.json();
-          if (json.success && Array.isArray(json.data)) {
-            const filtered = json.data
-              .filter((p) => p.handle !== product.handle)
-              .slice(0, 4);
-            if (isMounted) setRelatedProducts(filtered);
-          }
-        }
-      } catch (e) {
-        // silently ignore network errors
-      }
-    }, 120);
+    const cat = product.category || 'VEYN-SELECTS';
+    const currentHandle = product.handle;
+
+    const cachedMatch = getCachedRelatedProducts(cat, currentHandle);
+    if (cachedMatch.length > 0) {
+      setRelatedProducts(cachedMatch);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const relatedUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=8`;
+    const fallbackUrl = `https://api.veyncore.in/api/products?category=${encodeURIComponent(cat)}&limit=8`;
+
+    fetchProducts(relatedUrl, {
+      maxAttempts: 3,
+      backoffDelays: [800, 1600],
+      signal: controller.signal,
+      fallbackUrl,
+    })
+      .then((list) => {
+        if (!isMounted) return;
+        const filtered = pickRelatedFromList(list, currentHandle);
+        setRelatedProducts(filtered);
+      })
+      .catch(() => {
+        // Silently ignore abort/network errors
+      });
 
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      controller.abort();
     };
   }, [product?.handle, product?.category]);
 
@@ -2271,8 +2423,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     }}
                   >
                     <img
-                      src={optimizeImageUrl(rel.images[0], 700)}
+                      src={optimizeImageUrl(
+                        rel.images?.[0] || rel.thumbnail || '/images/products/artic-blue-wide.jpg',
+                        700
+                      )}
                       alt={rel.title}
+                      width={300}
+                      height={400}
                       className="product-related-card__image"
                       loading="lazy"
                     />
