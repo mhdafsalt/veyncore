@@ -839,28 +839,45 @@ export default function AdminSubcategories({
           </p>
         </div>
         <div className="admin-view__actions">
+          <button
+            type="button"
+            className="admin-btn admin-btn--black admin-subcategories__add-btn"
+            onClick={() => onAddItem && onAddItem(activeSectionConfig.mainCategory)}
+            disabled={savingSection === activeSectionConfig.mainCategory || (isSaving && !savingSection)}
+          >
+            {activeSectionConfig.addButtonLabel}
+          </button>
           {onRefresh && (
             <button
               type="button"
-              className="admin-btn admin-btn--outline"
+              className="admin-btn admin-btn--outline admin-subcategories__refresh-btn"
               onClick={() => {
                 setDraftOrderKeys({ 'VEYN-SELECTS': null, 'VEYN-OBJECTS': null });
                 onRefresh();
               }}
               disabled={loading}
               title="Refresh subcategories from database"
+              aria-label="Refresh subcategories"
             >
-              ↻ Refresh
+              <svg
+                className={`admin-subcategories__refresh-icon ${
+                  loading ? 'admin-subcategories__refresh-icon--spinning' : ''
+                }`}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
             </button>
           )}
-          <button
-            type="button"
-            className="admin-btn admin-btn--black"
-            onClick={() => onAddItem && onAddItem(activeSectionConfig.mainCategory)}
-            disabled={savingSection === activeSectionConfig.mainCategory || (isSaving && !savingSection)}
-          >
-            {activeSectionConfig.addButtonLabel}
-          </button>
         </div>
       </div>
 

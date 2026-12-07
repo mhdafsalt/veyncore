@@ -17,6 +17,25 @@ import {
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
 
+const EMPTY_CART_COLLECTIONS = [
+  {
+    id: 'veyn-selects-all-drops',
+    eyebrow: 'ALL DROPS',
+    title: 'VEYN-SELECTS',
+    image: '/images/hero/heroimg01.jpg',
+    href: '/collections/all-drops',
+    objectPosition: 'center 42%',
+  },
+  {
+    id: 'veyn-objects-all-drops',
+    eyebrow: 'ALL DROPS',
+    title: 'VEYN-OBJECTS',
+    image: '/images/hero/ObjectHero01.png',
+    href: '/collections/objects-drops',
+    objectPosition: 'center 46%',
+  },
+];
+
 export default function CartDrawer() {
   const {
     cartItems,
@@ -35,13 +54,12 @@ export default function CartDrawer() {
     openCheckout,
   } = useCart();
 
-  // Dynamic recommendations and collections state (purely loaded from database)
+  // Dynamic recommendations state (loaded from database)
   const [recommendations, setRecommendations] = useState([]);
-  const [trendingCollections, setTrendingCollections] = useState([]);
   const [featuredDrops, setFeaturedDrops] = useState([]);
   const [upsellIndex, setUpsellIndex] = useState(0);
 
-  // Fetch real catalog products from MongoDB backend for dynamic upsells and empty cart state
+  // Fetch real catalog products from MongoDB backend for dynamic upsells and empty cart featured drops
   useEffect(() => {
     let isMounted = true;
 
@@ -79,24 +97,6 @@ export default function CartDrawer() {
 
           setRecommendations(prods);
           setFeaturedDrops(prods.slice(0, 3));
-
-          // Derive dynamic collections from actual backend products
-          const catMap = new Map();
-          prods.forEach((p) => {
-            const catKey = String(p.subCategory || 'DENIMS').toUpperCase().trim();
-            if (catKey && !catMap.has(catKey)) {
-              catMap.set(catKey, {
-                id: catKey.toLowerCase(),
-                title: catKey,
-                image: p.image,
-                href: `/collections/all-drops?category=${encodeURIComponent(catKey.toLowerCase())}`,
-              });
-            }
-          });
-
-          if (catMap.size > 0) {
-            setTrendingCollections(Array.from(catMap.values()).slice(0, 3));
-          }
         }
       } catch (err) {
         // Fallback to static initial products
@@ -470,9 +470,9 @@ export default function CartDrawer() {
                   Find trending collections and products right below
                 </p>
 
-                {/* Dynamic Trending Collections */}
+                {/* Curated Default Collection Cards (VEYN-SELECTS & VEYN-OBJECTS All Drops) */}
                 <div className="cart-drawer__empty-collections">
-                  {trendingCollections.map((col) => (
+                  {EMPTY_CART_COLLECTIONS.map((col) => (
                     <Link
                       key={col.id}
                       href={col.href}
@@ -481,19 +481,20 @@ export default function CartDrawer() {
                     >
                       <div className="cart-drawer__empty-collection-media">
                         <img
-                          src={optimizeImageUrl(col.image, 300) || '/images/hero/hero-card-1.jpg'}
-                          alt={col.title}
+                          src={col.image}
+                          alt={`${col.title} ${col.eyebrow}`}
                           className="cart-drawer__empty-collection-image"
-                          loading="lazy"
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = '/images/hero/hero-card-1.jpg';
-                          }}
+                          style={{ objectPosition: col.objectPosition }}
                         />
                         <div className="cart-drawer__empty-collection-overlay">
-                          <span className="cart-drawer__empty-collection-title">
-                            {col.title}
-                          </span>
+                          <div className="cart-drawer__empty-collection-copy">
+                            <span className="cart-drawer__empty-collection-eyebrow">
+                              {col.eyebrow}
+                            </span>
+                            <span className="cart-drawer__empty-collection-title">
+                              {col.title}
+                            </span>
+                          </div>
                           <span className="cart-drawer__empty-collection-arrow" aria-hidden="true">
                             <svg width="8" height="12" viewBox="0 0 8 12" fill="none">
                               <path

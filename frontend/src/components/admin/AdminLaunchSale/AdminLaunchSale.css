@@ -1,4 +1,36 @@
 /* AdminLaunchSale Styles */
+.admin-launch-sale .admin-view__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-launch-sale .admin-view__actions .admin-launch-sale__refresh-btn {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-launch-sale__refresh-icon {
+  display: block;
+}
+
+.admin-launch-sale__refresh-icon--spinning {
+  animation: adminLaunchSaleSpin 0.8s linear infinite;
+}
+
+@keyframes adminLaunchSaleSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .admin-launch-sale-toolbar {
   display: flex;
   align-items: center;
@@ -151,4 +183,40 @@
   font-weight: 700;
   color: #94a3b8;
   margin-right: 4px;
+}
+
+@media (max-width: 768px) {
+  .admin-launch-sale .admin-view__header {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .admin-launch-sale .admin-view__actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .admin-launch-sale .admin-view__actions .admin-launch-sale__add-btn {
+    width: 100%;
+    height: 40px;
+    font-size: 11px;
+    padding: 0 12px;
+  }
+
+  .admin-launch-sale .admin-view__actions .admin-launch-sale__refresh-btn {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 9px;
+  }
+
+  .admin-launch-sale-search {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
 }

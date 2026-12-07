@@ -714,19 +714,21 @@
 .cart-drawer__empty-collection-card {
   display: block;
   width: 100%;
-  height: 96px;
-  border-radius: 4px;
+  height: 112px;
+  border-radius: 6px;
   overflow: hidden;
   position: relative;
   text-decoration: none;
   box-sizing: border-box;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background-color: #111827;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .cart-drawer__empty-collection-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.14);
 }
 
 .cart-drawer__empty-collection-media {
@@ -736,34 +738,58 @@
 }
 
 .cart-drawer__empty-collection-image {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 30%;
-  filter: brightness(0.85);
-  transition: transform 0.4s ease, filter 0.4s ease;
+  object-position: center 42%;
+  filter: brightness(0.9);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), filter 0.35s ease;
 }
 
 .cart-drawer__empty-collection-card:hover .cart-drawer__empty-collection-image {
   transform: scale(1.04);
-  filter: brightness(0.9);
+  filter: brightness(0.98);
 }
 
 .cart-drawer__empty-collection-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.2) 65%, rgba(0, 0, 0, 0.35) 100%);
+  background: linear-gradient(
+    95deg,
+    rgba(10, 10, 12, 0.82) 0%,
+    rgba(10, 10, 12, 0.42) 56%,
+    rgba(10, 10, 12, 0.28) 100%
+  );
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
 }
 
+.cart-drawer__empty-collection-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cart-drawer__empty-collection-eyebrow {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: 0.18em;
+  line-height: 1;
+  text-transform: uppercase;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
 .cart-drawer__empty-collection-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.1em;
+  line-height: 1.15;
   text-transform: uppercase;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
 }

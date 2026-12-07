@@ -559,7 +559,11 @@ export default function FloatingOfferWidget() {
                 </div>
 
                 {/* Headline above Hero Discount */}
-                <p className="vc-offer-modal__eyebrow">YOUR EXCLUSIVE OFFER</p>
+                <p className="vc-offer-modal__eyebrow">
+                  {coupon.couponType === 'custom' && coupon.customOfferTitle
+                    ? coupon.customOfferTitle
+                    : 'YOUR EXCLUSIVE OFFER'}
+                </p>
 
                 {/* Hero Discount Typography matching ticket layout */}
                 <h2 id="vc-offer-modal-heading" className="vc-offer-modal__heading">

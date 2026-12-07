@@ -2,3 +2,72 @@
 .admin-users__badge-wrap {
   display: inline-flex;
 }
+
+.admin-users .admin-view__header {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-users__heading-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.admin-users .admin-view__actions {
+  width: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.admin-users .admin-view__actions .admin-users__refresh-btn {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-users__refresh-icon {
+  display: block;
+}
+
+.admin-users__refresh-icon--spinning {
+  animation: adminUsersSpin 0.8s linear infinite;
+}
+
+@keyframes adminUsersSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-users .admin-view__header {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .admin-users .admin-view__actions {
+    width: auto;
+    padding-top: 2px;
+  }
+
+  .admin-users .admin-view__actions .admin-users__refresh-btn {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 9px;
+  }
+}

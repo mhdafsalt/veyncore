@@ -38,24 +38,41 @@ export default function AdminHeroSlides({
           </p>
         </div>
         <div className="admin-view__actions">
-          {onRefresh && (
-            <button
-              type="button"
-              className="admin-btn admin-btn--outline"
-              onClick={onRefresh}
-              disabled={loading}
-              title="Refresh hero slides from database"
-            >
-              ↻ Refresh
-            </button>
-          )}
           <button
             type="button"
-            className="admin-btn admin-btn--black"
+            className="admin-btn admin-btn--black admin-hero-slides__add-btn"
             onClick={onAddSlide}
           >
             + ADD HERO SLIDE
           </button>
+          {onRefresh && (
+            <button
+              type="button"
+              className="admin-btn admin-btn--outline admin-hero-slides__refresh-btn"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Refresh hero slides from database"
+              aria-label="Refresh hero slides"
+            >
+              <svg
+                className={`admin-hero-slides__refresh-icon ${
+                  loading ? 'admin-hero-slides__refresh-icon--spinning' : ''
+                }`}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 

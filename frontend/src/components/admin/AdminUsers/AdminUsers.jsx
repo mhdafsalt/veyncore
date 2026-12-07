@@ -9,9 +9,9 @@ export default function AdminUsers({
   onRefresh,
 }) {
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-users">
       <div className="admin-view__header">
-        <div>
+        <div className="admin-users__heading-wrap">
           <h1 className="admin-view__title">REGISTERED USERS &amp; VIP MEMBERS</h1>
           <p className="admin-view__subtitle">
             Authenticated customer accounts with phone numbers and VIP drop alert opt-in status.
@@ -20,10 +20,29 @@ export default function AdminUsers({
         <div className="admin-view__actions">
           <button
             type="button"
-            className="admin-btn admin-btn--outline"
+            className="admin-btn admin-btn--outline admin-users__refresh-btn"
             onClick={onRefresh}
+            disabled={loading}
+            title="Refresh users from database"
+            aria-label="Refresh users"
           >
-            ↻ Refresh Users
+            <svg
+              className={`admin-users__refresh-icon ${
+                loading ? 'admin-users__refresh-icon--spinning' : ''
+              }`}
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
           </button>
         </div>
       </div>

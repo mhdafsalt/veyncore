@@ -22,6 +22,7 @@ const COUPON_TYPE_LABELS = {
   category: 'Category-Based',
   product: 'Product-Based',
   cart_value: 'Cart Value-Based',
+  custom: 'Custom / Occasion-Based',
 };
 
 export default function AdminCoupons({
@@ -59,7 +60,7 @@ export default function AdminCoupons({
           liveStatus = 'expired';
         }
       }
-      const cType = ['category', 'product', 'cart_value'].includes(c.couponType)
+      const cType = ['category', 'product', 'cart_value', 'custom'].includes(c.couponType)
         ? c.couponType
         : 'cart_value';
 
@@ -76,6 +77,8 @@ export default function AdminCoupons({
         targetDisplay = c.targetMainCategory ? `${c.targetMainCategory}: ${catLabel}` : catLabel || '—';
       } else if (cType === 'product') {
         targetDisplay = c.targetProduct?.title || c.targetProductTitle || 'Selected Product';
+      } else if (cType === 'custom') {
+        targetDisplay = String(c.customOfferTitle || '').trim() || '—';
       } else {
         targetDisplay = `Subtotal ≥ ₹${Number(c.minOrderValue || 0).toLocaleString('en-IN')}`;
       }
@@ -138,7 +141,7 @@ export default function AdminCoupons({
   };
 
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-coupons">
       <div className="admin-view__header">
         <div>
           <h1 className="admin-view__title">COUPON MANAGEMENT</h1>
@@ -147,24 +150,41 @@ export default function AdminCoupons({
           </p>
         </div>
         <div className="admin-view__actions">
-          {onRefresh && (
-            <button
-              type="button"
-              className="admin-btn admin-btn--outline"
-              onClick={onRefresh}
-              disabled={loading}
-              title="Refresh coupons from database"
-            >
-              ↻ Refresh
-            </button>
-          )}
           <button
             type="button"
-            className="admin-btn admin-btn--black"
+            className="admin-btn admin-btn--black admin-coupons__add-btn"
             onClick={handleOpenAdd}
           >
             + ADD COUPON
           </button>
+          {onRefresh && (
+            <button
+              type="button"
+              className="admin-btn admin-btn--outline admin-coupons__refresh-btn"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Refresh coupons from database"
+              aria-label="Refresh coupons"
+            >
+              <svg
+                className={`admin-coupons__refresh-icon ${
+                  loading ? 'admin-coupons__refresh-icon--spinning' : ''
+                }`}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 
@@ -194,6 +214,7 @@ export default function AdminCoupons({
             <option value="category">Category-Based</option>
             <option value="product">Product-Based</option>
             <option value="cart_value">Cart Value-Based</option>
+            <option value="custom">Custom / Occasion-Based</option>
           </select>
 
           <div className="admin-coupons-search">

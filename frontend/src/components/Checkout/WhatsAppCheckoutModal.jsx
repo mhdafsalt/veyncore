@@ -366,6 +366,7 @@ export default function WhatsAppCheckoutModal() {
       category: 'Category-Based',
       product: 'Product-Based',
       cart_value: 'Cart Value-Based',
+      custom: 'Custom / Occasion-Based',
     };
 
     const lines = [
@@ -421,6 +422,11 @@ export default function WhatsAppCheckoutModal() {
           lines.push(`*Minimum Cart Subtotal:* ₹${Number(msgMinOrderValue).toLocaleString('en-IN')}`);
         }
         lines.push(`*Cart Subtotal:* ₹${msgSubtotal.toLocaleString('en-IN')}`);
+      } else if (msgCouponType === 'custom') {
+        const customTitle = verifiedSummary?.customOfferTitle || appliedDiscount?.customOfferTitle || '';
+        if (customTitle) {
+          lines.push(`*Offer:* ${customTitle}`);
+        }
       }
       lines.push(`*Discount:* -₹${msgDiscountVal.toLocaleString('en-IN')}`);
     }

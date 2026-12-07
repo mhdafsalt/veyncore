@@ -257,8 +257,8 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   }
 
   const couponType = String(body.couponType || '').trim().toLowerCase();
-  if (!['category', 'product', 'cart_value'].includes(couponType)) {
-    return { error: 'Coupon type must be category, product, or cart_value.' };
+  if (!['category', 'product', 'cart_value', 'custom'].includes(couponType)) {
+    return { error: 'Coupon type must be category, product, cart_value, or custom.' };
   }
 
   const discountType = String(body.discountType || '').trim().toLowerCase();
@@ -346,6 +346,7 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     targetProductId: null,
     targetProductHandle: '',
     targetProductTitle: '',
+    customOfferTitle: '',
   };
 
   if (couponType === 'category') {
@@ -400,6 +401,21 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
       targetProductId: prod._id,
       targetProductHandle: prod.handle || '',
       targetProductTitle: prod.title || '',
+    };
+  } else if (couponType === 'custom') {
+    const customOfferTitle = String(body.customOfferTitle || '').trim();
+    if (!customOfferTitle) {
+      return { error: 'Custom Offer Title is required for Custom / Occasion-Based coupons.' };
+    }
+    if (customOfferTitle.length < 2) {
+      return { error: 'Custom Offer Title must be at least 2 characters.' };
+    }
+    if (customOfferTitle.length > 80) {
+      return { error: 'Custom Offer Title cannot exceed 80 characters.' };
+    }
+    targetFields = {
+      ...targetFields,
+      customOfferTitle,
     };
   }
 
@@ -513,6 +529,7 @@ export const validateCoupon = async (req, res) => {
       data: {
         code: result.code,
         couponType: result.couponType,
+        customOfferTitle: result.customOfferTitle || '',
         discountType: result.discountType,
         discountValue: result.discountValue,
         minOrderValue: result.minOrderValue,
@@ -586,7 +603,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
       return res.status(200).json({ success: true, active: false, reason: 'invalid_value', data: null });
     }
 
-    const couponType = ['category', 'product', 'cart_value'].includes(coupon.couponType)
+    const couponType = ['category', 'product', 'cart_value', 'custom'].includes(coupon.couponType)
       ? coupon.couponType
       : 'cart_value';
 
@@ -671,6 +688,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
           _id: String(coupon._id),
           code: coupon.code,
           couponType,
+          customOfferTitle: couponType === 'custom' ? String(coupon.customOfferTitle || '').trim() : '',
           discountType: coupon.discountType,
           discountValue: discVal,
           minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),

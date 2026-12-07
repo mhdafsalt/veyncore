@@ -70,6 +70,9 @@ export default function CouponModal({
   const [productSearch, setProductSearch] = useState('');
   const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
 
+  // Custom / Occasion-Based state
+  const [customOfferTitle, setCustomOfferTitle] = useState('');
+
   // Common & Cart Value fields
   const [minOrderValue, setMinOrderValue] = useState('');
   const [maxDiscountAmount, setMaxDiscountAmount] = useState('');
@@ -164,7 +167,7 @@ export default function CouponModal({
     setIsProductDropdownOpen(false);
 
     if (isEdit && couponData) {
-      const cType = ['category', 'product', 'cart_value'].includes(couponData.couponType)
+      const cType = ['category', 'product', 'cart_value', 'custom'].includes(couponData.couponType)
         ? couponData.couponType
         : 'cart_value';
 
@@ -190,6 +193,7 @@ export default function CouponModal({
         setSelectedCategoryKey(matchedCat ? matchedCat.key : '');
         setSelectedProduct(null);
         setProductSearch('');
+        setCustomOfferTitle('');
       } else if (cType === 'product') {
         const targetId = String(couponData.targetProductId?._id || couponData.targetProductId || '');
         const matchedProd =
@@ -200,11 +204,19 @@ export default function CouponModal({
         setProductSearch(matchedProd ? matchedProd.title : couponData.targetProductTitle || '');
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
+        setCustomOfferTitle('');
+      } else if (cType === 'custom') {
+        setCustomOfferTitle(String(couponData.customOfferTitle || ''));
+        setTargetMainCategory('VEYN-SELECTS');
+        setSelectedCategoryKey('');
+        setSelectedProduct(null);
+        setProductSearch('');
       } else {
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
         setSelectedProduct(null);
         setProductSearch('');
+        setCustomOfferTitle('');
       }
 
       setMinOrderValue(
@@ -230,6 +242,7 @@ export default function CouponModal({
       setSelectedCategoryKey('');
       setSelectedProduct(null);
       setProductSearch('');
+      setCustomOfferTitle('');
       setMinOrderValue('');
       setMaxDiscountAmount('');
       setStartDate('');
@@ -250,6 +263,9 @@ export default function CouponModal({
     if (nextType !== 'product') {
       setSelectedProduct(null);
       setProductSearch('');
+    }
+    if (nextType !== 'custom') {
+      setCustomOfferTitle('');
     }
   };
 
@@ -295,6 +311,7 @@ export default function CouponModal({
       targetProductId: null,
       targetProductHandle: '',
       targetProductTitle: '',
+      customOfferTitle: '',
       minOrderValue: 0,
       maxDiscountAmount: null,
       startDate: startDate ? new Date(startDate).toISOString() : null,
@@ -321,6 +338,21 @@ export default function CouponModal({
       payload.targetProductId = String(selectedProduct._id || selectedProduct.id);
       payload.targetProductHandle = selectedProduct.handle || '';
       payload.targetProductTitle = selectedProduct.title || '';
+    } else if (couponType === 'custom') {
+      const cleanCustomTitle = String(customOfferTitle || '').trim();
+      if (!cleanCustomTitle) {
+        setValidationError('Custom Offer Title is required for Custom / Occasion-Based coupons.');
+        return;
+      }
+      if (cleanCustomTitle.length < 2) {
+        setValidationError('Custom Offer Title must be at least 2 characters.');
+        return;
+      }
+      if (cleanCustomTitle.length > 80) {
+        setValidationError('Custom Offer Title cannot exceed 80 characters.');
+        return;
+      }
+      payload.customOfferTitle = cleanCustomTitle;
     }
 
     // Min Order Value: required > 0 for cart_value, optional >= 0 for category/product
@@ -375,7 +407,7 @@ export default function CouponModal({
               {isEdit ? 'EDIT COUPON' : 'ADD COUPON'}
             </h3>
             <p className="admin-modal__subtitle">
-              Configure a Category-Based, Product-Based, or Cart Value-Based discount code.
+              Configure a Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based discount code.
             </p>
           </div>
           <button
@@ -443,6 +475,7 @@ export default function CouponModal({
                 <option value="category">Category-Based (Applies to one Admin-selected category)</option>
                 <option value="product">Product-Based (Applies to one specific product)</option>
                 <option value="cart_value">Cart Value-Based (Applies when cart subtotal reaches minimum)</option>
+                <option value="custom">Custom / Occasion-Based (Admin-defined offer title)</option>
               </select>
             </div>
 
@@ -598,6 +631,31 @@ export default function CouponModal({
               </div>
             )}
 
+            {/* DYNAMIC TYPE 4: CUSTOM / OCCASION-BASED */}
+            {couponType === 'custom' && (
+              <div className="admin-coupon-target-box">
+                <div className="admin-form-group">
+                  <label className="admin-form-label" htmlFor="coupon-custom-title-input">
+                    Custom Offer Title *
+                  </label>
+                  <input
+                    id="coupon-custom-title-input"
+                    type="text"
+                    maxLength={80}
+                    className="admin-form-input"
+                    placeholder="Enter offer title (e.g. ONAM OFFER)"
+                    value={customOfferTitle}
+                    onChange={(e) => setCustomOfferTitle(e.target.value)}
+                    required
+                    autoComplete="off"
+                  />
+                  <small style={{ color: '#64748b', fontSize: '11.5px', marginTop: '4px', display: 'block' }}>
+                    Displayed as the promotional offer name (2–80 characters).
+                  </small>
+                </div>
+              </div>
+            )}
+
             {/* Discount Configuration */}
             <div className="admin-form-grid">
               <div className="admin-form-group">
@@ -637,6 +695,8 @@ export default function CouponModal({
                 <label className="admin-form-label" htmlFor="coupon-min-order-input">
                   {couponType === 'cart_value'
                     ? 'Minimum Cart Subtotal (₹) *'
+                    : couponType === 'custom'
+                    ? 'Minimum Order Amount (₹)'
                     : 'Minimum Eligible Amount (₹)'}
                 </label>
                 <input
@@ -645,7 +705,11 @@ export default function CouponModal({
                   min={couponType === 'cart_value' ? '1' : '0'}
                   step="1"
                   className="admin-form-input"
-                  placeholder={couponType === 'cart_value' ? 'Required (e.g. 9999)' : 'Optional (e.g. 999)'}
+                  placeholder={
+                    couponType === 'cart_value'
+                      ? 'Required (e.g. 9999)'
+                      : 'Optional (e.g. 999)'
+                  }
                   value={minOrderValue}
                   onChange={(e) => setMinOrderValue(e.target.value)}
                   required={couponType === 'cart_value'}

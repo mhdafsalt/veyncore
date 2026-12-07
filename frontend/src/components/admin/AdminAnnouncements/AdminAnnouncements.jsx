@@ -13,7 +13,7 @@ export default function AdminAnnouncements({
   onToggleAnnouncement,
 }) {
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-announcements">
       <div className="admin-view__header">
         <div>
           <h1 className="admin-view__title">ANNOUNCEMENT TOP BAR TICKER</h1>
@@ -22,24 +22,41 @@ export default function AdminAnnouncements({
           </p>
         </div>
         <div className="admin-view__actions">
-          {onRefresh && (
-            <button
-              type="button"
-              className="admin-btn admin-btn--outline"
-              onClick={onRefresh}
-              disabled={loading}
-              title="Refresh announcements from database"
-            >
-              ↻ Refresh
-            </button>
-          )}
           <button
             type="button"
-            className="admin-btn admin-btn--black"
+            className="admin-btn admin-btn--black admin-announcements__add-btn"
             onClick={onAddAnnouncement}
           >
             + ADD TICKER MESSAGE
           </button>
+          {onRefresh && (
+            <button
+              type="button"
+              className="admin-btn admin-btn--outline admin-announcements__refresh-btn"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Refresh announcements from database"
+              aria-label="Refresh announcements"
+            >
+              <svg
+                className={`admin-announcements__refresh-icon ${
+                  loading ? 'admin-announcements__refresh-icon--spinning' : ''
+                }`}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 

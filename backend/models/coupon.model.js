@@ -13,8 +13,8 @@ const couponSchema = new mongoose.Schema(
     couponType: {
       type: String,
       enum: {
-        values: ['category', 'product', 'cart_value'],
-        message: 'Coupon type must be category, product, or cart_value',
+        values: ['category', 'product', 'cart_value', 'custom'],
+        message: 'Coupon type must be category, product, cart_value, or custom',
       },
       required: [true, 'Coupon type is required'],
       default: 'cart_value',
@@ -71,7 +71,14 @@ const couponSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Cart Value threshold (required > 0 for cart_value; optional minimum eligible amount for category/product)
+    // Custom / Occasion-Based offer title
+    customOfferTitle: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [80, 'Custom offer title cannot exceed 80 characters'],
+    },
+    // Cart Value threshold (required > 0 for cart_value; optional minimum eligible amount for category/product/custom)
     minOrderValue: {
       type: Number,
       default: 0,
@@ -293,9 +300,10 @@ export function evaluateCouponAgainstVerifiedItems(
   }
 
   const code = String(couponDoc.code || '').trim().toUpperCase();
-  const couponType = ['category', 'product', 'cart_value'].includes(couponDoc.couponType)
+  const couponType = ['category', 'product', 'cart_value', 'custom'].includes(couponDoc.couponType)
     ? couponDoc.couponType
     : 'cart_value';
+  const customOfferTitle = String(couponDoc.customOfferTitle || '').trim();
 
   if (couponDoc.status !== 'active') {
     return {
@@ -548,6 +556,24 @@ export function evaluateCouponAgainstVerifiedItems(
         message: `Minimum ₹${minOrderValue.toLocaleString('en-IN')} of "${targetProductTitle}" required for "${code}".`,
       };
     }
+  } else if (couponType === 'custom') {
+    // Custom / Occasion-Based Coupon (general promotional coupon; minOrderValue optional)
+    eligibleSubtotal = cartSubtotal;
+    if (minOrderValue > 0 && eligibleSubtotal < minOrderValue) {
+      return {
+        valid: false,
+        reason: 'min_order',
+        code,
+        couponType,
+        customOfferTitle,
+        minOrderValue,
+        discountAmount: 0,
+        eligibleSubtotal,
+        cartSubtotal,
+        finalSubtotal: cartSubtotal,
+        message: `Minimum cart subtotal of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${code}".`,
+      };
+    }
   } else {
     // Cart Value-Based Coupon
     eligibleSubtotal = cartSubtotal;
@@ -600,6 +626,10 @@ export function evaluateCouponAgainstVerifiedItems(
     label = `Category Discount – ${targetCategoryName} – ${discountRateText}`;
   } else if (couponType === 'product') {
     label = `Product Discount – ${targetProductTitle} – ${discountRateText}`;
+  } else if (couponType === 'custom') {
+    label = customOfferTitle
+      ? `${customOfferTitle} – ${discountRateText}`
+      : `Custom Offer – ${discountRateText}`;
   } else {
     label = `Cart Value Discount – Minimum ₹${minOrderValue.toLocaleString('en-IN')} – ${discountRateText}`;
   }
@@ -608,6 +638,7 @@ export function evaluateCouponAgainstVerifiedItems(
     valid: true,
     code,
     couponType,
+    customOfferTitle: couponType === 'custom' ? customOfferTitle : '',
     discountType: couponDoc.discountType,
     discountValue,
     minOrderValue,
