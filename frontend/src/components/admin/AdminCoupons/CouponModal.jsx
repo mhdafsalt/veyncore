@@ -395,18 +395,18 @@ export default function CouponModal({
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
       <div
-        className="admin-modal admin-modal--lg"
+        className="admin-modal admin-modal--lg admin-coupon-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="coupon-modal-title"
       >
         <div className="admin-modal__header">
-          <div>
+          <div className="admin-coupon-modal__header-copy">
             <h3 id="coupon-modal-title" className="admin-modal__title">
               {isEdit ? 'EDIT COUPON' : 'ADD COUPON'}
             </h3>
-            <p className="admin-modal__subtitle">
+            <p className="admin-modal__subtitle admin-coupon-modal__subtitle">
               Configure a Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based discount code.
             </p>
           </div>

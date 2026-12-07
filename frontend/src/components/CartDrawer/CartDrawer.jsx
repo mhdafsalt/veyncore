@@ -20,7 +20,6 @@ import './CartDrawer.css';
 const EMPTY_CART_COLLECTIONS = [
   {
     id: 'veyn-selects-all-drops',
-    eyebrow: 'ALL DROPS',
     title: 'VEYN-SELECTS',
     image: '/images/cartbg01.png',
     href: '/collections/all-drops',
@@ -28,7 +27,6 @@ const EMPTY_CART_COLLECTIONS = [
   },
   {
     id: 'veyn-objects-all-drops',
-    eyebrow: 'ALL DROPS',
     title: 'VEYN-OBJECTS',
     image: '/images/cartbg02.png',
     href: '/collections/objects-drops',
@@ -482,19 +480,14 @@ export default function CartDrawer() {
                       <div className="cart-drawer__empty-collection-media">
                         <img
                           src={col.image}
-                          alt={`${col.title} ${col.eyebrow}`}
+                          alt={col.title}
                           className="cart-drawer__empty-collection-image"
                           style={{ objectPosition: col.objectPosition }}
                         />
                         <div className="cart-drawer__empty-collection-overlay">
-                          <div className="cart-drawer__empty-collection-copy">
-                            <span className="cart-drawer__empty-collection-eyebrow">
-                              {col.eyebrow}
-                            </span>
-                            <span className="cart-drawer__empty-collection-title">
-                              {col.title}
-                            </span>
-                          </div>
+                          <span className="cart-drawer__empty-collection-title">
+                            {col.title}
+                          </span>
                           <span className="cart-drawer__empty-collection-arrow" aria-hidden="true">
                             <svg width="8" height="12" viewBox="0 0 8 12" fill="none">
                               <path

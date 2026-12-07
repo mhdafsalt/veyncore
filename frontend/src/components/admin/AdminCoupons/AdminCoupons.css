@@ -410,7 +410,45 @@
     width: 100%;
   }
 
+  .admin-coupon-modal .admin-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  .admin-coupon-modal__header-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .admin-coupon-modal .admin-coupon-modal__subtitle {
+    display: none;
+  }
+
+  .admin-coupon-modal .admin-modal__close {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 8px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   .admin-coupon-modal-body {
     padding: 16px;
+  }
+
+  .admin-coupon-modal .admin-form-group,
+  .admin-coupon-modal .admin-form-select,
+  .admin-coupon-modal .admin-form-input,
+  .admin-coupon-modal .admin-coupon-target-box {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
   }
 }
