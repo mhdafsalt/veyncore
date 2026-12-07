@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useEffect } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import AnnouncementBar from '@/components/AnnouncementBar/AnnouncementBar';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
@@ -22,6 +23,8 @@ let hasIntroPlayed = false;
  * Drives both VEYN-SELECTS and VEYN-OBJECTS with instant in-place tab switching (zero refresh)
  */
 export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [isLoading, setIsLoading] = useState(() => !hasIntroPlayed);
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
@@ -31,11 +34,26 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
     setIsLoading(false);
   }, []);
 
-  // Synchronize category state when initialCategory prop changes
+  // Prefetch both storefront routes so client-side category switching is instantaneous
   useEffect(() => {
-    setActiveCategory(initialCategory);
+    if (router && typeof router.prefetch === 'function') {
+      router.prefetch('/');
+      router.prefetch('/veyn-objects');
+    }
+  }, [router]);
+
+  // Synchronize category state when initialCategory or Next.js pathname changes
+  useEffect(() => {
+    const browserPath = typeof window !== 'undefined' ? window.location.pathname : pathname;
+    if (browserPath === '/veyn-objects' || pathname === '/veyn-objects') {
+      setActiveCategory('VEYN-OBJECTS');
+    } else if (browserPath === '/' || pathname === '/') {
+      setActiveCategory('VEYN-SELECTS');
+    } else {
+      setActiveCategory(initialCategory);
+    }
     setActiveDesktopSizeCardKey(null);
-  }, [initialCategory]);
+  }, [initialCategory, pathname]);
 
   // Clear desktop active size popup if viewport resizes into mobile breakpoint (<= 768px)
   useEffect(() => {
@@ -66,17 +84,18 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Seamless zero-refresh in-place tab switch
-  const handleSelectCategory = useCallback((catId) => {
-    setActiveCategory(catId);
-    setActiveDesktopSizeCardKey(null);
-    if (typeof window !== 'undefined') {
+  // Route-aware category switch preserving valid Next.js App Router history state
+  const handleSelectCategory = useCallback(
+    (catId) => {
+      setActiveCategory(catId);
+      setActiveDesktopSizeCardKey(null);
       const targetUrl = catId === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
-      if (window.location.pathname !== targetUrl) {
-        window.history.pushState(null, '', targetUrl);
+      if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+        router.push(targetUrl);
       }
-    }
-  }, []);
+    },
+    [router]
+  );
 
   return (
     <>

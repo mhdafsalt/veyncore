@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { FaWhatsapp, FaInstagram } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
@@ -162,6 +163,915 @@ const StructuredDescription = ({ text }) => {
   );
 };
 
+const EMPTY_ARRAY = [];
+
+const YMAL_NAV_STACK_KEY = 'veyncore_ymal_nav_stack';
+const YMAL_SCROLL_TOP_TARGET_KEY = 'veyncore_ymal_scroll_top_target';
+
+const normalizeRoutePathname = (rawPath) => {
+  if (!rawPath || typeof rawPath !== 'string') return '';
+  const pathOnly = rawPath.split('?')[0].split('#')[0];
+  let decoded = pathOnly;
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch (_) {}
+  const trimmed = decoded.replace(/\/+$/, '');
+  return trimmed || '/';
+};
+
+const readYmalNavStack = () => {
+  if (typeof window === 'undefined' || !window.sessionStorage) return [];
+  try {
+    const raw = window.sessionStorage.getItem(YMAL_NAV_STACK_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+};
+
+const writeYmalNavStack = (stack) => {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.setItem(YMAL_NAV_STACK_KEY, JSON.stringify(stack.slice(-25)));
+  } catch (_) {}
+};
+
+const recordYmalForwardNavigation = (targetHandle) => {
+  if (typeof window === 'undefined' || !targetHandle) return;
+  const fromPath = normalizeRoutePathname(window.location.pathname);
+  const toPath = normalizeRoutePathname(`/products/${targetHandle}`);
+  if (!fromPath || !toPath || fromPath === toPath) return;
+
+  const stack = readYmalNavStack();
+  stack.push({ from: fromPath, to: toPath });
+  writeYmalNavStack(stack);
+
+  try {
+    window.sessionStorage?.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
+  } catch (_) {}
+};
+
+const lockPageScroll = () => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => {};
+  }
+  const scrollY = window.scrollY;
+  const htmlEl = document.documentElement;
+  const bodyEl = document.body;
+
+  const prevHtmlOverflow = htmlEl.style.overflow;
+  const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
+  const prevBodyOverflow = bodyEl.style.overflow;
+  const prevBodyPosition = bodyEl.style.position;
+  const prevBodyTop = bodyEl.style.top;
+  const prevBodyLeft = bodyEl.style.left;
+  const prevBodyRight = bodyEl.style.right;
+  const prevBodyWidth = bodyEl.style.width;
+  const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
+
+  htmlEl.style.overflow = 'hidden';
+  htmlEl.style.overscrollBehavior = 'none';
+  bodyEl.style.overflow = 'hidden';
+  bodyEl.style.position = 'fixed';
+  bodyEl.style.top = `-${scrollY}px`;
+  bodyEl.style.left = '0';
+  bodyEl.style.right = '0';
+  bodyEl.style.width = '100%';
+  bodyEl.style.overscrollBehavior = 'none';
+
+  return () => {
+    htmlEl.style.overflow = prevHtmlOverflow;
+    htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
+    bodyEl.style.overflow = prevBodyOverflow;
+    bodyEl.style.position = prevBodyPosition;
+    bodyEl.style.top = prevBodyTop;
+    bodyEl.style.left = prevBodyLeft;
+    bodyEl.style.right = prevBodyRight;
+    bodyEl.style.width = prevBodyWidth;
+    bodyEl.style.overscrollBehavior = prevBodyOverscroll;
+    window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
+  };
+};
+
+/**
+ * Isolated, memoized Product Gallery & Lightbox section.
+ * Keeps slide navigation & zoom transitions scoped so unrelated product details never re-render,
+ * preloads adjacent + lookahead images, and asynchronously pre-decodes images off the main thread.
+ */
+const ProductGallerySection = React.memo(function ProductGallerySection({
+  productKey,
+  productTitle,
+  productBadge,
+  productGif,
+  productMediaType,
+  productMedia,
+  productImages,
+  productThumbnail,
+  onShare,
+}) {
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+
+  const touchStartXRef = useRef(null);
+  const touchStartYRef = useRef(null);
+  const galleryViewerRef = useRef(null);
+  const galleryVideoRef = useRef(null);
+  const lightboxVideoRef = useRef(null);
+  const videoLoadingTimerRef = useRef(null);
+  const decodedImagesRef = useRef(new Map());
+
+  const [failedMediaUrls, setFailedMediaUrls] = useState([]);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [isGalleryVideoLoading, setIsGalleryVideoLoading] = useState(false);
+
+  const clearVideoLoading = useCallback(() => {
+    if (videoLoadingTimerRef.current) {
+      clearTimeout(videoLoadingTimerRef.current);
+      videoLoadingTimerRef.current = null;
+    }
+    setIsGalleryVideoLoading(false);
+  }, []);
+
+  const scheduleVideoLoading = useCallback(() => {
+    if (videoLoadingTimerRef.current) return;
+    videoLoadingTimerRef.current = setTimeout(() => {
+      videoLoadingTimerRef.current = null;
+      setIsGalleryVideoLoading(true);
+    }, 180);
+  }, []);
+
+  const configuredGifUrl =
+    typeof productGif === 'string' ? productGif.trim() : '';
+  const configuredMediaType = configuredGifUrl
+    ? getProductMediaType(configuredGifUrl, productMediaType)
+    : '';
+
+  const configuredMediaItems = useMemo(() => {
+    const items = [];
+    const seen = new Set();
+    if (configuredGifUrl) {
+      seen.add(configuredGifUrl);
+      items.push({ url: configuredGifUrl, mediaType: configuredMediaType });
+    }
+    if (Array.isArray(productMedia)) {
+      for (const entry of productMedia) {
+        const url = typeof entry === 'string' ? entry.trim() : String(entry?.url || '').trim();
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        const explicitType = typeof entry === 'object' && entry ? entry.mediaType : '';
+        items.push({ url, mediaType: getProductMediaType(url, explicitType) });
+      }
+    }
+    return items;
+  }, [configuredGifUrl, configuredMediaType, productMedia]);
+
+  const configuredMediaTypeByUrl = useMemo(() => {
+    const map = new Map();
+    for (const item of configuredMediaItems) {
+      map.set(item.url, item.mediaType);
+    }
+    return map;
+  }, [configuredMediaItems]);
+
+  const configuredMediaSignature = useMemo(
+    () => configuredMediaItems.map((m) => `${m.url}:${m.mediaType}`).join('|'),
+    [configuredMediaItems]
+  );
+
+  const baseStaticImages = useMemo(() => {
+    const cleaned = Array.isArray(productImages)
+      ? productImages.filter((src) => typeof src === 'string' && src.trim().length > 0)
+      : [];
+    return cleaned.length > 0
+      ? cleaned
+      : typeof productThumbnail === 'string' && productThumbnail.trim().length > 0
+      ? [productThumbnail.trim()]
+      : ['/images/products/artic-blue-wide.jpg'];
+  }, [productImages, productThumbnail]);
+
+  const images = useMemo(() => {
+    const extraMediaUrls = configuredMediaItems
+      .map((item) => item.url)
+      .filter((url) => !baseStaticImages.includes(url) && !failedMediaUrls.includes(url));
+    return [...baseStaticImages, ...extraMediaUrls];
+  }, [baseStaticImages, configuredMediaItems, failedMediaUrls]);
+
+  const videoPosterUrl = baseStaticImages[0] || '/images/products/artic-blue-wide.jpg';
+  const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
+  const activeMediaUrl = images[safeImageIndex];
+  const isActiveVideo = Boolean(
+    activeMediaUrl &&
+      (isMp4Url(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'mp4')
+  );
+  const isActiveGif = Boolean(
+    !isActiveVideo &&
+      activeMediaUrl &&
+      (isGifUrl(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'gif')
+  );
+
+  const getStaticGalleryUrl = useCallback(
+    (url, width) => {
+      if (!url) return null;
+      if (isMp4Url(url) || configuredMediaTypeByUrl.get(url) === 'mp4') return null;
+      if (isGifUrl(url) || configuredMediaTypeByUrl.get(url) === 'gif' || url === configuredGifUrl) {
+        return null;
+      }
+      return optimizeImageUrl(url, width);
+    },
+    [configuredGifUrl, configuredMediaTypeByUrl]
+  );
+
+  const preloadAndDecodeImage = useCallback((src, { highPriority = false } = {}) => {
+    if (typeof window === 'undefined' || !src) return Promise.resolve(false);
+    const cache = decodedImagesRef.current;
+    const existing = cache.get(src);
+    if (existing) {
+      return existing.promise;
+    }
+
+    if (cache.size >= 40) {
+      const oldestKey = cache.keys().next().value;
+      cache.delete(oldestKey);
+    }
+
+    const img = new window.Image();
+    img.decoding = 'async';
+    if (highPriority && 'fetchPriority' in img) {
+      try {
+        img.fetchPriority = 'high';
+      } catch (_) {}
+    }
+
+    const entry = { img, status: 'loading', promise: null };
+    entry.promise = new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        entry.status = ok ? 'ready' : 'error';
+        resolve(ok);
+      };
+
+      const runDecode = () => {
+        if (typeof img.decode === 'function') {
+          img
+            .decode()
+            .then(() => finish(true))
+            .catch(() => finish(true));
+        } else {
+          finish(true);
+        }
+      };
+
+      img.onload = runDecode;
+      img.onerror = () => finish(false);
+      img.src = src;
+
+      if (img.complete && img.naturalWidth > 0) {
+        runDecode();
+      }
+    });
+
+    cache.set(src, entry);
+    return entry.promise;
+  }, []);
+
+  const preloadGalleryIndex = useCallback(
+    (idx, width = 1200, highPriority = true) => {
+      const targetUrl = images[idx];
+      const optimizedUrl = getStaticGalleryUrl(targetUrl, width);
+      if (optimizedUrl) {
+        preloadAndDecodeImage(optimizedUrl, { highPriority });
+      }
+    },
+    [images, getStaticGalleryUrl, preloadAndDecodeImage]
+  );
+
+  // Reset gallery index & failed media state when product or active Product Media changes
+  useEffect(() => {
+    setFailedMediaUrls([]);
+    setAutoplayBlocked(false);
+    clearVideoLoading();
+    if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
+      galleryVideoRef.current.pause();
+    }
+    if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
+      lightboxVideoRef.current.pause();
+    }
+  }, [productKey, configuredMediaSignature, clearVideoLoading]);
+
+  useEffect(() => {
+    setCurrentImageIndex(0);
+    decodedImagesRef.current.clear();
+  }, [productKey]);
+
+  // Preload & async-decode adjacent gallery images (+2 lookahead) immediately,
+  // then warm remaining static images during idle time so every click/swipe is instant
+  useEffect(() => {
+    const total = images.length;
+    if (total <= 1) return undefined;
+
+    const width = isLightboxOpen ? 1600 : 1200;
+    const prevIdx = safeImageIndex === 0 ? total - 1 : safeImageIndex - 1;
+    const nextIdx = (safeImageIndex + 1) % total;
+    const next2Idx = (safeImageIndex + 2) % total;
+
+    if (isLightboxOpen) {
+      preloadGalleryIndex(safeImageIndex, 1600, true);
+    }
+    preloadGalleryIndex(nextIdx, width, true);
+    if (prevIdx !== nextIdx) {
+      preloadGalleryIndex(prevIdx, width, true);
+    }
+    if (next2Idx !== safeImageIndex && next2Idx !== nextIdx && next2Idx !== prevIdx) {
+      preloadGalleryIndex(next2Idx, width, false);
+    }
+
+    if (total <= 3) return undefined;
+
+    let idleHandle = null;
+    let timerHandle = null;
+    const warmRemaining = () => {
+      for (let i = 0; i < total; i += 1) {
+        if (i === safeImageIndex || i === prevIdx || i === nextIdx || i === next2Idx) continue;
+        preloadGalleryIndex(i, width, false);
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleHandle = window.requestIdleCallback(warmRemaining, { timeout: 600 });
+    } else {
+      timerHandle = setTimeout(warmRemaining, 150);
+    }
+
+    return () => {
+      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+      if (timerHandle !== null) {
+        clearTimeout(timerHandle);
+      }
+    };
+  }, [safeImageIndex, images.length, isLightboxOpen, preloadGalleryIndex]);
+
+  // Autoplay active gallery MP4 & pause videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
+  useEffect(() => {
+    if (isActiveVideo && !isLightboxOpen && galleryVideoRef.current) {
+      const vid = galleryVideoRef.current;
+      vid.muted = true;
+      const playPromise = vid.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
+      }
+    } else if ((!isActiveVideo || isLightboxOpen) && galleryVideoRef.current) {
+      clearVideoLoading();
+      if (!galleryVideoRef.current.paused) {
+        galleryVideoRef.current.pause();
+      }
+    }
+    if (!isLightboxOpen || !isActiveVideo) {
+      if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
+        lightboxVideoRef.current.pause();
+      }
+    }
+  }, [safeImageIndex, isActiveVideo, isLightboxOpen, activeMediaUrl, clearVideoLoading]);
+
+  useEffect(() => {
+    const pauseAllVideos = () => {
+      if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
+        galleryVideoRef.current.pause();
+      }
+      if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
+        lightboxVideoRef.current.pause();
+      }
+      clearVideoLoading();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) pauseAllVideos();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let observer = null;
+    if (typeof IntersectionObserver !== 'undefined' && galleryViewerRef.current) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const isVisible = entries.some((entry) => entry.isIntersecting);
+          if (!isVisible && galleryVideoRef.current && !galleryVideoRef.current.paused) {
+            galleryVideoRef.current.pause();
+          } else if (
+            isVisible &&
+            isActiveVideo &&
+            !isLightboxOpen &&
+            galleryVideoRef.current &&
+            galleryVideoRef.current.paused
+          ) {
+            galleryVideoRef.current.play()?.catch(() => {});
+          }
+        },
+        { threshold: 0.15 }
+      );
+      observer.observe(galleryViewerRef.current);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearVideoLoading();
+      if (observer) observer.disconnect();
+    };
+  }, [clearVideoLoading, isActiveVideo, isLightboxOpen]);
+
+  const handlePrevImage = useCallback(() => {
+    if (images.length <= 1) return;
+    setCurrentImageIndex((prev) => {
+      const normalized = prev >= images.length ? 0 : prev;
+      return normalized === 0 ? images.length - 1 : normalized - 1;
+    });
+  }, [images.length]);
+
+  const handleNextImage = useCallback(() => {
+    if (images.length <= 1) return;
+    setCurrentImageIndex((prev) => {
+      const normalized = prev >= images.length ? 0 : prev;
+      return normalized >= images.length - 1 ? 0 : normalized + 1;
+    });
+  }, [images.length]);
+
+  // Keyboard navigation & lightbox escape
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsLightboxOpen(false);
+        return;
+      }
+
+      const activeTag = document.activeElement?.tagName;
+      const isFormField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (isLightboxOpen || !isFormField) {
+        if (images.length <= 1) return;
+        if (e.key === 'ArrowLeft') {
+          if (isLightboxOpen) e.preventDefault();
+          handlePrevImage();
+        } else if (e.key === 'ArrowRight') {
+          if (isLightboxOpen) e.preventDefault();
+          handleNextImage();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isLightboxOpen, images.length, handlePrevImage, handleNextImage]);
+
+  // Lock background scroll while lightbox modal is open
+  useEffect(() => {
+    if (!isLightboxOpen) return undefined;
+    return lockPageScroll();
+  }, [isLightboxOpen]);
+
+  const handleTouchStart = (e) => {
+    if (!e.touches || e.touches.length !== 1) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchCancel = () => {
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
+  const handleTouchEnd = (e) => {
+    if (touchStartXRef.current === null || !e.changedTouches || e.changedTouches.length === 0) return;
+    if (images.length <= 1) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
+    const diffX = touchStartXRef.current - e.changedTouches[0].clientX;
+    const diffY = touchStartYRef.current - e.changedTouches[0].clientY;
+
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 40) {
+      if (diffX > 0) {
+        handleNextImage();
+      } else {
+        handlePrevImage();
+      }
+    }
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
+  const prefetchZoomTargets = useCallback(() => {
+    if (images.length === 0) return;
+    preloadGalleryIndex(safeImageIndex, 1600, true);
+    if (images.length > 1) {
+      preloadGalleryIndex((safeImageIndex + 1) % images.length, 1600, false);
+      preloadGalleryIndex(safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1, 1600, false);
+    }
+  }, [images.length, safeImageIndex, preloadGalleryIndex]);
+
+  const mainImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1200);
+  const lightboxImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600);
+
+  return (
+    <>
+      <div className="product-layout__media">
+        <div className="product-gallery">
+          {/* Main Viewer */}
+          <div
+            ref={galleryViewerRef}
+            className="product-gallery__viewer"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
+          >
+            {/* Product Badge */}
+            {productBadge && (
+              <div className="product-gallery__badge">
+                <ProductBadgeContent
+                  badge={productBadge}
+                  newIconSize={12}
+                  saleIconSize={14}
+                  showStarForOther={true}
+                  otherIconClassName="product-gallery__badge-icon"
+                />
+              </div>
+            )}
+
+            {/* Mobile Floating Share Button */}
+            <button
+              type="button"
+              className="product-gallery__mobile-share-btn"
+              onClick={onShare}
+              aria-label="Share this product"
+              title="Share"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="18" cy="5" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="19" r="3" />
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+              </svg>
+            </button>
+
+            {/* Counter Pill */}
+            <div className="product-gallery__counter">
+              {safeImageIndex + 1}/{images.length}
+            </div>
+
+            {/* Main Image / Animated GIF / Autoplaying MP4 Video */}
+            <div
+              className={`product-gallery__image-wrap ${
+                isActiveVideo ? 'product-gallery__image-wrap--video' : ''
+              }`}
+              onMouseEnter={prefetchZoomTargets}
+              onClick={() => setIsLightboxOpen(true)}
+              title={isActiveVideo ? `${productTitle} video showcase — click to zoom` : 'Click to zoom in'}
+            >
+              {isActiveVideo ? (
+                <>
+                  <video
+                    key={activeMediaUrl}
+                    ref={galleryVideoRef}
+                    src={activeMediaUrl}
+                    poster={videoPosterUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    preload="auto"
+                    disablePictureInPicture
+                    aria-label={`${productTitle} - MP4 Product Video`}
+                    className="product-gallery__main-video"
+                    onPlay={() => {
+                      setAutoplayBlocked(false);
+                      clearVideoLoading();
+                    }}
+                    onPlaying={clearVideoLoading}
+                    onLoadedData={clearVideoLoading}
+                    onCanPlay={clearVideoLoading}
+                    onCanPlayThrough={clearVideoLoading}
+                    onPause={clearVideoLoading}
+                    onEnded={clearVideoLoading}
+                    onLoadStart={() => {
+                      if ((galleryVideoRef.current?.readyState || 0) < 2) {
+                        scheduleVideoLoading();
+                      }
+                    }}
+                    onWaiting={scheduleVideoLoading}
+                    onError={() => {
+                      clearVideoLoading();
+                      setAutoplayBlocked(false);
+                      if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                        setFailedMediaUrls((prev) =>
+                          prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                        );
+                      }
+                    }}
+                  />
+                  {isGalleryVideoLoading && (
+                    <div
+                      className={`product-gallery__video-status ${
+                        productBadge ? 'product-gallery__video-status--with-badge' : ''
+                      }`}
+                      aria-live="polite"
+                    >
+                      <span className="product-gallery__video-spinner" aria-hidden="true" />
+                      <span>Loading...</span>
+                    </div>
+                  )}
+                  {autoplayBlocked && (
+                    <button
+                      type="button"
+                      className="product-gallery__video-play-btn"
+                      aria-label="Play product video"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        galleryVideoRef.current?.play()?.then(() => setAutoplayBlocked(false)).catch(() => {});
+                      }}
+                    >
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <polygon points="7 4 20 12 7 20 7 4" />
+                      </svg>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <img
+                  src={mainImageSrc}
+                  alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
+                  className="product-gallery__main-image"
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="async"
+                  width={800}
+                  height={1067}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                      setFailedMediaUrls((prev) =>
+                        prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                      );
+                    } else {
+                      e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                    }
+                  }}
+                />
+              )}
+            </div>
+
+            {/* Prev / Next Arrows */}
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="product-gallery__arrow product-gallery__arrow--prev"
+                  onMouseEnter={() => {
+                    const prevIdx = safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1;
+                    preloadGalleryIndex(prevIdx, 1200, true);
+                  }}
+                  onClick={handlePrevImage}
+                  aria-label="Previous product image"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="product-gallery__arrow product-gallery__arrow--next"
+                  onMouseEnter={() => {
+                    const nextIdx = (safeImageIndex + 1) % images.length;
+                    preloadGalleryIndex(nextIdx, 1200, true);
+                  }}
+                  onClick={handleNextImage}
+                  aria-label="Next product image"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+              </>
+            )}
+
+            {/* Lightbox Trigger Button */}
+            <button
+              type="button"
+              className="product-gallery__zoom-btn"
+              onMouseEnter={prefetchZoomTargets}
+              onClick={() => setIsLightboxOpen(true)}
+              aria-label="Enlarge image"
+              title="Zoom In"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                <line x1="11" y1="8" x2="11" y2="14" />
+                <line x1="8" y1="11" x2="14" y2="11" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Thumbnails Strip */}
+          {images.length > 1 && (
+            <div className="product-gallery__thumbnails" role="tablist" aria-label="Product thumbnails">
+              {images.map((imgUrl, idx) => {
+                const isThumbVideo = Boolean(
+                  imgUrl &&
+                    (isMp4Url(imgUrl) || configuredMediaTypeByUrl.get(imgUrl) === 'mp4')
+                );
+                const isThumbGif = Boolean(
+                  !isThumbVideo &&
+                    imgUrl &&
+                    (isGifUrl(imgUrl) || configuredMediaTypeByUrl.has(imgUrl))
+                );
+                const thumbSrc = isThumbVideo
+                  ? optimizeImageUrl(videoPosterUrl, 240)
+                  : isThumbGif
+                  ? imgUrl
+                  : optimizeImageUrl(imgUrl, 240);
+
+                return (
+                  <button
+                    key={`${imgUrl}-${idx}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === safeImageIndex}
+                    className={`product-gallery__thumb ${
+                      idx === safeImageIndex ? 'product-gallery__thumb--active' : ''
+                    }`}
+                    onMouseEnter={() => preloadGalleryIndex(idx, 1200, true)}
+                    onFocus={() => preloadGalleryIndex(idx, 1200, true)}
+                    onClick={() => setCurrentImageIndex(idx)}
+                    aria-label={
+                      isThumbVideo
+                        ? `Select product video view ${idx + 1}`
+                        : isThumbGif
+                        ? `Select animated GIF view ${idx + 1}`
+                        : `Select photo ${idx + 1}`
+                    }
+                  >
+                    <img
+                      src={thumbSrc}
+                      alt={
+                        isThumbVideo
+                          ? `${productTitle} Video Thumbnail`
+                          : isThumbGif
+                          ? `${productTitle} GIF Thumbnail`
+                          : `Thumbnail ${idx + 1}`
+                      }
+                      className="product-gallery__thumb-image"
+                      loading={idx < 5 ? 'eager' : 'lazy'}
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        if (isThumbGif && configuredMediaTypeByUrl.has(imgUrl)) {
+                          setFailedMediaUrls((prev) =>
+                            prev.includes(imgUrl) ? prev : [...prev, imgUrl]
+                          );
+                        } else {
+                          e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                        }
+                      }}
+                    />
+                    {isThumbVideo && (
+                      <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
+                        ▶ MP4
+                      </span>
+                    )}
+                    {isThumbGif && (
+                      <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
+                        GIF
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isLightboxOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className={`lightbox-modal ${images.length <= 1 ? 'lightbox-modal--single' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${productTitle} full screen image gallery`}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
+          >
+            <div className="lightbox-modal__backdrop" onClick={() => setIsLightboxOpen(false)} />
+
+            <button
+              type="button"
+              className="lightbox-modal__close-btn"
+              onClick={() => setIsLightboxOpen(false)}
+              aria-label="Close zoom modal"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+
+            <div
+              className="lightbox-modal__content"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setIsLightboxOpen(false);
+                }
+              }}
+            >
+              {isActiveVideo ? (
+                <video
+                  key={activeMediaUrl}
+                  ref={lightboxVideoRef}
+                  src={activeMediaUrl}
+                  poster={videoPosterUrl}
+                  controls
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                  controlsList="nodownload"
+                  aria-label={`${productTitle} - Fullscreen Video View ${safeImageIndex + 1} of ${images.length}`}
+                  className="lightbox-modal__video"
+                  onError={() => {
+                    if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                      setFailedMediaUrls((prev) =>
+                        prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                      );
+                    }
+                  }}
+                />
+              ) : (
+                <img
+                  src={lightboxImageSrc}
+                  alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`} of ${images.length}`}
+                  className="lightbox-modal__image"
+                  decoding="async"
+                  draggable={false}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                      setFailedMediaUrls((prev) =>
+                        prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                      );
+                    } else {
+                      e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                    }
+                  }}
+                />
+              )}
+            </div>
+
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="lightbox-modal__nav lightbox-modal__nav--prev"
+                  onClick={handlePrevImage}
+                  aria-label="Previous image"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="lightbox-modal__nav lightbox-modal__nav--next"
+                  onClick={handleNextImage}
+                  aria-label="Next image"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+              </>
+            )}
+
+            <div className="lightbox-modal__counter" aria-live="polite">
+              {safeImageIndex + 1} / {images.length}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+});
+
 /**
  * High-performance Product Details Page (PDP) Component
  * Humanized BEM classnames, responsive media gallery, size chart modal,
@@ -169,10 +1079,115 @@ const StructuredDescription = ({ text }) => {
  */
 export default function ProductDetail({ product: initialProduct, activeLaunchSale = null }) {
   const [product, setProduct] = useState(initialProduct);
+  const mountedPathRef = useRef(
+    typeof window !== 'undefined' ? normalizeRoutePathname(window.location.pathname) : ''
+  );
 
   useEffect(() => {
     setProduct(initialProduct);
   }, [initialProduct]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      mountedPathRef.current = normalizeRoutePathname(window.location.pathname);
+    }
+  }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
+
+  // Track browser Back navigation only when returning from a product opened via "You May Also Like"
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const handlePopState = () => {
+      const previousPath = mountedPathRef.current;
+      const destinationPath = normalizeRoutePathname(window.location.pathname);
+      mountedPathRef.current = destinationPath;
+
+      if (!previousPath || !destinationPath || previousPath === destinationPath) return;
+
+      const stack = readYmalNavStack();
+      if (stack.length === 0) return;
+
+      const top = stack[stack.length - 1];
+      if (top && top.from === destinationPath && top.to === previousPath) {
+        stack.pop();
+        writeYmalNavStack(stack);
+        try {
+          window.sessionStorage?.setItem(YMAL_SCROLL_TOP_TARGET_KEY, destinationPath);
+        } catch (_) {}
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Apply scroll-to-top after the returned Product Details Page finishes committing its route/data
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return undefined;
+
+    let pendingTarget = '';
+    try {
+      pendingTarget = window.sessionStorage.getItem(YMAL_SCROLL_TOP_TARGET_KEY) || '';
+    } catch (_) {
+      return undefined;
+    }
+
+    if (!pendingTarget) return undefined;
+
+    const currentPath = normalizeRoutePathname(window.location.pathname);
+    const isSynced =
+      (!initialProduct?._id || product?._id === initialProduct._id) &&
+      (!initialProduct?.handle || product?.handle === initialProduct.handle);
+
+    if (currentPath !== pendingTarget || !isSynced) return undefined;
+
+    try {
+      window.sessionStorage.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
+    } catch (_) {}
+
+    const scrollToTopNow = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    };
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    let backupTimer = null;
+
+    const cancelPendingScroll = () => {
+      cancelled = true;
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (backupTimer) window.clearTimeout(backupTimer);
+    };
+
+    window.addEventListener('wheel', cancelPendingScroll, { passive: true, once: true });
+    window.addEventListener('touchstart', cancelPendingScroll, { passive: true, once: true });
+
+    scrollToTopNow();
+    raf1 = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      scrollToTopNow();
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        scrollToTopNow();
+      });
+    });
+
+    backupTimer = window.setTimeout(() => {
+      if (!cancelled && window.scrollY > 0) {
+        scrollToTopNow();
+      }
+    }, 80);
+
+    return () => {
+      cancelPendingScroll();
+      window.removeEventListener('wheel', cancelPendingScroll);
+      window.removeEventListener('touchstart', cancelPendingScroll);
+    };
+  }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
 
   useEffect(() => {
     const lookupKey = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
@@ -294,13 +1309,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     : product?.discount;
 
   // State Management
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [selectedSize, setSelectedSize] = useState(() => getFirstAvailableSize(initialProduct) || '');
   const [quantity, setQuantity] = useState(1);
   const [stockFeedback, setStockFeedback] = useState('');
   const [isSizeModalOpen, setIsSizeModalOpen] = useState(false);
   const [sizeUnit, setSizeUnit] = useState('inches'); // 'inches' | 'cm'
-  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [addedAnimation, setAddedAnimation] = useState(false);
 
   // Accordions state
@@ -312,195 +1325,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   // Toast notification for clipboard copy / share
   const [copyToast, setCopyToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('Link copied to clipboard!');
-
-  // Touch Swipe for Mobile & Lightbox Gallery
-  const touchStartXRef = useRef(null);
-  const touchStartYRef = useRef(null);
-  const galleryViewerRef = useRef(null);
-  const galleryVideoRef = useRef(null);
-  const lightboxVideoRef = useRef(null);
-  const videoLoadingTimerRef = useRef(null);
-  const [failedMediaUrls, setFailedMediaUrls] = useState([]);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
-  const [isGalleryVideoLoading, setIsGalleryVideoLoading] = useState(false);
-
-  const clearVideoLoading = useCallback(() => {
-    if (videoLoadingTimerRef.current) {
-      clearTimeout(videoLoadingTimerRef.current);
-      videoLoadingTimerRef.current = null;
-    }
-    setIsGalleryVideoLoading(false);
-  }, []);
-
-  const scheduleVideoLoading = useCallback(() => {
-    if (videoLoadingTimerRef.current) return;
-    videoLoadingTimerRef.current = setTimeout(() => {
-      videoLoadingTimerRef.current = null;
-      setIsGalleryVideoLoading(true);
-    }, 180);
-  }, []);
-
-  const configuredGifUrl =
-    typeof product?.productGif === 'string' ? product.productGif.trim() : '';
-  const configuredMediaType = configuredGifUrl
-    ? getProductMediaType(configuredGifUrl, product?.productMediaType)
-    : '';
-
-  const configuredMediaItems = useMemo(() => {
-    const items = [];
-    const seen = new Set();
-    if (configuredGifUrl) {
-      seen.add(configuredGifUrl);
-      items.push({ url: configuredGifUrl, mediaType: configuredMediaType });
-    }
-    if (Array.isArray(product?.productMedia)) {
-      for (const entry of product.productMedia) {
-        const url = typeof entry === 'string' ? entry.trim() : String(entry?.url || '').trim();
-        if (!url || seen.has(url)) continue;
-        seen.add(url);
-        const explicitType = typeof entry === 'object' && entry ? entry.mediaType : '';
-        items.push({ url, mediaType: getProductMediaType(url, explicitType) });
-      }
-    }
-    return items;
-  }, [configuredGifUrl, configuredMediaType, product?.productMedia]);
-
-  const configuredMediaTypeByUrl = useMemo(() => {
-    const map = new Map();
-    for (const item of configuredMediaItems) {
-      map.set(item.url, item.mediaType);
-    }
-    return map;
-  }, [configuredMediaItems]);
-
-  const configuredMediaSignature = useMemo(
-    () => configuredMediaItems.map((m) => `${m.url}:${m.mediaType}`).join('|'),
-    [configuredMediaItems]
-  );
-
-  const baseStaticImages = useMemo(() => {
-    const cleaned = Array.isArray(product?.images)
-      ? product.images.filter((src) => typeof src === 'string' && src.trim().length > 0)
-      : [];
-    return cleaned.length > 0
-      ? cleaned
-      : typeof product?.thumbnail === 'string' && product.thumbnail.trim().length > 0
-      ? [product.thumbnail.trim()]
-      : ['/images/products/artic-blue-wide.jpg'];
-  }, [product?.images, product?.thumbnail]);
-
-  const images = useMemo(() => {
-    const extraMediaUrls = configuredMediaItems
-      .map((item) => item.url)
-      .filter((url) => !baseStaticImages.includes(url) && !failedMediaUrls.includes(url));
-    return [...baseStaticImages, ...extraMediaUrls];
-  }, [baseStaticImages, configuredMediaItems, failedMediaUrls]);
-
-  const videoPosterUrl = baseStaticImages[0] || '/images/products/artic-blue-wide.jpg';
-  const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
-  const activeMediaUrl = images[safeImageIndex];
-  const isActiveVideo = Boolean(
-    activeMediaUrl &&
-      (isMp4Url(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'mp4')
-  );
-  const isActiveGif = Boolean(
-    !isActiveVideo &&
-      activeMediaUrl &&
-      (isGifUrl(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'gif')
-  );
-
-  // Reset gallery index & failed media state when product or active Product Media changes
-  useEffect(() => {
-    setFailedMediaUrls([]);
-    setAutoplayBlocked(false);
-    clearVideoLoading();
-    if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
-      galleryVideoRef.current.pause();
-    }
-    if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
-      lightboxVideoRef.current.pause();
-    }
-  }, [product?._id, product?.handle, configuredMediaSignature, clearVideoLoading]);
-
-  useEffect(() => {
-    setCurrentImageIndex(0);
-  }, [product?._id, product?.handle]);
-
-  // Autoplay active gallery MP4 & pause videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
-  useEffect(() => {
-    if (isActiveVideo && !isLightboxOpen && galleryVideoRef.current) {
-      const vid = galleryVideoRef.current;
-      vid.muted = true;
-      const playPromise = vid.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
-      }
-    } else if ((!isActiveVideo || isLightboxOpen) && galleryVideoRef.current) {
-      clearVideoLoading();
-      if (!galleryVideoRef.current.paused) {
-        galleryVideoRef.current.pause();
-      }
-    }
-    if (!isLightboxOpen || !isActiveVideo) {
-      if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
-        lightboxVideoRef.current.pause();
-      }
-    }
-  }, [safeImageIndex, isActiveVideo, isLightboxOpen, activeMediaUrl, clearVideoLoading]);
-
-  useEffect(() => {
-    const pauseAllVideos = () => {
-      if (galleryVideoRef.current && !galleryVideoRef.current.paused) {
-        galleryVideoRef.current.pause();
-      }
-      if (lightboxVideoRef.current && !lightboxVideoRef.current.paused) {
-        lightboxVideoRef.current.pause();
-      }
-      clearVideoLoading();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.hidden) pauseAllVideos();
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    let observer = null;
-    if (typeof IntersectionObserver !== 'undefined' && galleryViewerRef.current) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          const isVisible = entries.some((entry) => entry.isIntersecting);
-          if (!isVisible && galleryVideoRef.current && !galleryVideoRef.current.paused) {
-            galleryVideoRef.current.pause();
-          } else if (isVisible && isActiveVideo && !isLightboxOpen && galleryVideoRef.current && galleryVideoRef.current.paused) {
-            galleryVideoRef.current.play()?.catch(() => {});
-          }
-        },
-        { threshold: 0.15 }
-      );
-      observer.observe(galleryViewerRef.current);
-    }
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      clearVideoLoading();
-      if (observer) observer.disconnect();
-    };
-  }, [clearVideoLoading, isActiveVideo, isLightboxOpen]);
-
-  // Preload adjacent static gallery images while lightbox is open (defer GIFs & never preload MP4s)
-  useEffect(() => {
-    if (!isLightboxOpen || images.length <= 1) return;
-    const prevIdx = safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1;
-    const nextIdx = safeImageIndex === images.length - 1 ? 0 : safeImageIndex + 1;
-    const prevUrl = images[prevIdx];
-    const nextUrl = images[nextIdx];
-    if (prevUrl && !isGifUrl(prevUrl) && !isMp4Url(prevUrl) && prevUrl !== configuredGifUrl) {
-      preloadProductImage(optimizeImageUrl(prevUrl, 1600));
-    }
-    if (nextUrl && !isGifUrl(nextUrl) && !isMp4Url(nextUrl) && nextUrl !== configuredGifUrl) {
-      preloadProductImage(optimizeImageUrl(nextUrl, 1600));
-    }
-  }, [isLightboxOpen, safeImageIndex, images, configuredGifUrl]);
 
   const sizes = useMemo(() => getProductDisplaySizes(product), [product]);
   const inventorySummary = useMemo(() => computeInventorySummary(product), [product]);
@@ -630,129 +1454,23 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     };
   }, [product?.handle, product?.category]);
 
-  // Gallery Navigation Handlers (defined before keyboard effect)
-  const handlePrevImage = useCallback(() => {
-    if (images.length <= 1) return;
-    setCurrentImageIndex((prev) => {
-      const normalized = prev >= images.length ? 0 : prev;
-      return normalized === 0 ? images.length - 1 : normalized - 1;
-    });
-  }, [images.length]);
-
-  const handleNextImage = useCallback(() => {
-    if (images.length <= 1) return;
-    setCurrentImageIndex((prev) => {
-      const normalized = prev >= images.length ? 0 : prev;
-      return normalized >= images.length - 1 ? 0 : normalized + 1;
-    });
-  }, [images.length]);
-
-  // Keyboard navigation & modal escape
+  // Keyboard escape for Size Modal
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setIsSizeModalOpen(false);
-        setIsLightboxOpen(false);
-        return;
-      }
-
-      const activeTag = document.activeElement?.tagName;
-      const isFormField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-
-      if (isLightboxOpen || !isFormField) {
-        if (images.length <= 1) return;
-        if (e.key === 'ArrowLeft') {
-          if (isLightboxOpen) e.preventDefault();
-          handlePrevImage();
-        } else if (e.key === 'ArrowRight') {
-          if (isLightboxOpen) e.preventDefault();
-          handleNextImage();
-        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLightboxOpen, images.length, handlePrevImage, handleNextImage]);
+  }, []);
 
-  // Lock background scroll & preserve exact scroll position when modals open
+  // Lock background scroll & preserve exact scroll position when size modal opens
   useEffect(() => {
-    if (!(isSizeModalOpen || isLightboxOpen)) return undefined;
-
-    const scrollY = window.scrollY;
-    const htmlEl = document.documentElement;
-    const bodyEl = document.body;
-
-    const prevHtmlOverflow = htmlEl.style.overflow;
-    const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
-    const prevBodyOverflow = bodyEl.style.overflow;
-    const prevBodyPosition = bodyEl.style.position;
-    const prevBodyTop = bodyEl.style.top;
-    const prevBodyLeft = bodyEl.style.left;
-    const prevBodyRight = bodyEl.style.right;
-    const prevBodyWidth = bodyEl.style.width;
-    const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
-
-    htmlEl.style.overflow = 'hidden';
-    htmlEl.style.overscrollBehavior = 'none';
-    bodyEl.style.overflow = 'hidden';
-    bodyEl.style.position = 'fixed';
-    bodyEl.style.top = `-${scrollY}px`;
-    bodyEl.style.left = '0';
-    bodyEl.style.right = '0';
-    bodyEl.style.width = '100%';
-    bodyEl.style.overscrollBehavior = 'none';
-
-    return () => {
-      htmlEl.style.overflow = prevHtmlOverflow;
-      htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
-      bodyEl.style.overflow = prevBodyOverflow;
-      bodyEl.style.position = prevBodyPosition;
-      bodyEl.style.top = prevBodyTop;
-      bodyEl.style.left = prevBodyLeft;
-      bodyEl.style.right = prevBodyRight;
-      bodyEl.style.width = prevBodyWidth;
-      bodyEl.style.overscrollBehavior = prevBodyOverscroll;
-      window.scrollTo({ top: scrollY, left: 0, behavior: 'instant' });
-    };
-  }, [isSizeModalOpen, isLightboxOpen]);
-
-  // Touch handlers for fluid swipe on mobile and tablet (gallery + lightbox)
-  const handleTouchStart = (e) => {
-    if (!e.touches || e.touches.length !== 1) {
-      touchStartXRef.current = null;
-      touchStartYRef.current = null;
-      return;
-    }
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-  };
-
-  const handleTouchCancel = () => {
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-  };
-
-  const handleTouchEnd = (e) => {
-    if (touchStartXRef.current === null || !e.changedTouches || e.changedTouches.length === 0) return;
-    if (images.length <= 1) {
-      touchStartXRef.current = null;
-      touchStartYRef.current = null;
-      return;
-    }
-    const diffX = touchStartXRef.current - e.changedTouches[0].clientX;
-    const diffY = touchStartYRef.current - e.changedTouches[0].clientY;
-
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 40) {
-      if (diffX > 0) {
-        handleNextImage();
-      } else {
-        handlePrevImage();
-      }
-    }
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-  };
+    if (!isSizeModalOpen) return undefined;
+    return lockPageScroll();
+  }, [isSizeModalOpen]);
 
   // Quantity Stepper Handlers
   const handleQuantityDecrease = () => {
@@ -822,7 +1540,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       inventoryMode: inventorySummary.inventoryMode,
       price: numPrice,
       comparePrice: numCompare,
-      image: images[0],
+      image: primaryProductImage,
       quantity: Math.min(quantity, avail),
     });
 
@@ -877,7 +1595,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
           availableStock: avail,
           maxStock: avail,
           price: numPrice,
-          image: images[0] || product?.thumbnail || '/images/hero/hero-card-3.jpg',
+          image: primaryProductImage || product?.thumbnail || '/images/hero/hero-card-3.jpg',
           url: productUrl,
         }
       ], 'product_detail');
@@ -952,24 +1670,47 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
   };
 
-  // Mobile Native Share
-  const handleMobileShare = async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: product.title,
-          text: `Check out ${product.title} on VEYNCORE`,
-          url: window.location.href,
-        });
-        return;
-      } catch (err) {
-        // user dismissed
+  // Mobile Native Share (memoized so countdown ticks do not re-render ProductGallerySection)
+  const handleMobileShare = useCallback(
+    async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        try {
+          await navigator.share({
+            title: product.title,
+            text: `Check out ${product.title} on VEYNCORE`,
+            url: window.location.href,
+          });
+          return;
+        } catch (err) {
+          // user dismissed
+        }
       }
+      if (typeof navigator !== 'undefined' && navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(window.location.href).catch(() => {});
+      }
+      setToastMessage('Link copied to clipboard!');
+      setCopyToast(true);
+      setTimeout(() => setCopyToast(false), 3000);
+    },
+    [product?.title]
+  );
+
+  const primaryProductImage = useMemo(() => {
+    const firstValid = Array.isArray(product?.images)
+      ? product.images.find((src) => typeof src === 'string' && src.trim().length > 0)
+      : '';
+    if (firstValid) return firstValid.trim();
+    if (typeof product?.thumbnail === 'string' && product.thumbnail.trim().length > 0) {
+      return product.thumbnail.trim();
     }
-    handleCopyLink();
-  };
+    return '/images/products/artic-blue-wide.jpg';
+  }, [product?.images, product?.thumbnail]);
+
+  const galleryProductKey = product?._id || product?.handle || product?.id || '';
+  const galleryProductImages = product?.images || EMPTY_ARRAY;
+  const galleryProductMedia = product?.productMedia || EMPTY_ARRAY;
 
   const currentUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
   const shareText = encodeURIComponent(`Check out ${product.title} on VEYNCORE`);
@@ -992,268 +1733,17 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
           {/* =========================================================
               LEFT COLUMN: RESPONSIVE MEDIA GALLERY
               ========================================================= */}
-          <div className="product-layout__media">
-            <div className="product-gallery">
-              {/* Main Viewer */}
-              <div
-                ref={galleryViewerRef}
-                className="product-gallery__viewer"
-                onTouchStart={handleTouchStart}
-                onTouchEnd={handleTouchEnd}
-                onTouchCancel={handleTouchCancel}
-              >
-                {/* Product Badge */}
-                {product.badge && (
-                  <div className="product-gallery__badge">
-                    <ProductBadgeContent
-                      badge={product.badge}
-                      newIconSize={12}
-                      saleIconSize={14}
-                      showStarForOther={true}
-                      otherIconClassName="product-gallery__badge-icon"
-                    />
-                  </div>
-                )}
-
-                {/* Mobile Floating Share Button */}
-                <button
-                  type="button"
-                  className="product-gallery__mobile-share-btn"
-                  onClick={handleMobileShare}
-                  aria-label="Share this product"
-                  title="Share"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="18" cy="5" r="3" />
-                    <circle cx="6" cy="12" r="3" />
-                    <circle cx="18" cy="19" r="3" />
-                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                  </svg>
-                </button>
-
-                {/* Counter Pill */}
-                <div className="product-gallery__counter">
-                  {safeImageIndex + 1}/{images.length}
-                </div>
-
-                {/* Main Image / Animated GIF / Autoplaying MP4 Video */}
-                <div
-                  className={`product-gallery__image-wrap ${
-                    isActiveVideo ? 'product-gallery__image-wrap--video' : ''
-                  }`}
-                  onClick={() => setIsLightboxOpen(true)}
-                  title={isActiveVideo ? `${product.title} video showcase — click to zoom` : 'Click to zoom in'}
-                >
-                  {isActiveVideo ? (
-                    <>
-                      <video
-                        key={activeMediaUrl}
-                        ref={galleryVideoRef}
-                        src={activeMediaUrl}
-                        poster={videoPosterUrl}
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        preload="auto"
-                        disablePictureInPicture
-                        aria-label={`${product.title} - MP4 Product Video`}
-                        className="product-gallery__main-video"
-                        onPlay={() => {
-                          setAutoplayBlocked(false);
-                          clearVideoLoading();
-                        }}
-                        onPlaying={clearVideoLoading}
-                        onLoadedData={clearVideoLoading}
-                        onCanPlay={clearVideoLoading}
-                        onCanPlayThrough={clearVideoLoading}
-                        onPause={clearVideoLoading}
-                        onEnded={clearVideoLoading}
-                        onLoadStart={() => {
-                          if ((galleryVideoRef.current?.readyState || 0) < 2) {
-                            scheduleVideoLoading();
-                          }
-                        }}
-                        onWaiting={scheduleVideoLoading}
-                        onError={() => {
-                          clearVideoLoading();
-                          setAutoplayBlocked(false);
-                          if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                            setFailedMediaUrls((prev) =>
-                              prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                            );
-                          }
-                        }}
-                      />
-                      {isGalleryVideoLoading && (
-                        <div
-                          className={`product-gallery__video-status ${
-                            product.badge ? 'product-gallery__video-status--with-badge' : ''
-                          }`}
-                          aria-live="polite"
-                        >
-                          <span className="product-gallery__video-spinner" aria-hidden="true" />
-                          <span>Loading...</span>
-                        </div>
-                      )}
-                      {autoplayBlocked && (
-                        <button
-                          type="button"
-                          className="product-gallery__video-play-btn"
-                          aria-label="Play product video"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            galleryVideoRef.current?.play()?.then(() => setAutoplayBlocked(false)).catch(() => {});
-                          }}
-                        >
-                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <polygon points="7 4 20 12 7 20 7 4" />
-                          </svg>
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <img
-                      src={isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1200)}
-                      alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
-                      className="product-gallery__main-image"
-                      loading="eager"
-                      fetchPriority="high"
-                      decoding={isActiveGif ? 'async' : 'sync'}
-                      width={800}
-                      height={1067}
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                          setFailedMediaUrls((prev) =>
-                            prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                          );
-                        } else {
-                          e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-
-                {/* Prev / Next Arrows */}
-                {images.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      className="product-gallery__arrow product-gallery__arrow--prev"
-                      onClick={handlePrevImage}
-                      aria-label="Previous product image"
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="15 18 9 12 15 6" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="product-gallery__arrow product-gallery__arrow--next"
-                      onClick={handleNextImage}
-                      aria-label="Next product image"
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
-                    </button>
-                  </>
-                )}
-
-                {/* Lightbox Trigger Button */}
-                <button
-                  type="button"
-                  className="product-gallery__zoom-btn"
-                  onClick={() => setIsLightboxOpen(true)}
-                  aria-label="Enlarge image"
-                  title="Zoom In"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                    <line x1="11" y1="8" x2="11" y2="14" />
-                    <line x1="8" y1="11" x2="14" y2="11" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Thumbnails Strip */}
-              {images.length > 1 && (
-                <div className="product-gallery__thumbnails" role="tablist" aria-label="Product thumbnails">
-                  {images.map((imgUrl, idx) => {
-                    const isThumbVideo = Boolean(
-                      imgUrl &&
-                        (isMp4Url(imgUrl) || configuredMediaTypeByUrl.get(imgUrl) === 'mp4')
-                    );
-                    const isThumbGif = Boolean(
-                      !isThumbVideo &&
-                        imgUrl &&
-                        (isGifUrl(imgUrl) || configuredMediaTypeByUrl.has(imgUrl))
-                    );
-                    const thumbSrc = isThumbVideo
-                      ? optimizeImageUrl(videoPosterUrl, 240)
-                      : isThumbGif
-                      ? imgUrl
-                      : optimizeImageUrl(imgUrl, 240);
-
-                    return (
-                      <button
-                        key={`${imgUrl}-${idx}`}
-                        type="button"
-                        role="tab"
-                        aria-selected={idx === safeImageIndex}
-                        className={`product-gallery__thumb ${
-                          idx === safeImageIndex ? 'product-gallery__thumb--active' : ''
-                        }`}
-                        onClick={() => setCurrentImageIndex(idx)}
-                        aria-label={
-                          isThumbVideo
-                            ? `Select product video view ${idx + 1}`
-                            : isThumbGif
-                            ? `Select animated GIF view ${idx + 1}`
-                            : `Select photo ${idx + 1}`
-                        }
-                      >
-                        <img
-                          src={thumbSrc}
-                          alt={
-                            isThumbVideo
-                              ? `${product.title} Video Thumbnail`
-                              : isThumbGif
-                              ? `${product.title} GIF Thumbnail`
-                              : `Thumbnail ${idx + 1}`
-                          }
-                          className="product-gallery__thumb-image"
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            if (isThumbGif && imgUrl === configuredGifUrl) {
-                              setFailedGifUrl(configuredGifUrl);
-                            } else {
-                              e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
-                            }
-                          }}
-                        />
-                        {isThumbVideo && (
-                          <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
-                            ▶ MP4
-                          </span>
-                        )}
-                        {isThumbGif && (
-                          <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
-                            GIF
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+          <ProductGallerySection
+            productKey={galleryProductKey}
+            productTitle={product?.title}
+            productBadge={product?.badge}
+            productGif={product?.productGif}
+            productMediaType={product?.productMediaType}
+            productMedia={galleryProductMedia}
+            productImages={galleryProductImages}
+            productThumbnail={product?.thumbnail}
+            onShare={handleMobileShare}
+          />
 
           {/* =========================================================
               RIGHT COLUMN: PRODUCT DETAILS & ACTIONS
@@ -1680,7 +2170,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
                   {/* Pinterest */}
                   <a
-                    href={`https://pinterest.com/pin/create/button/?url=${currentUrl}&media=${encodeURIComponent(images[0])}&description=${shareText}`}
+                    href={`https://pinterest.com/pin/create/button/?url=${currentUrl}&media=${encodeURIComponent(primaryProductImage)}&description=${shareText}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="product-share__btn"
@@ -1767,6 +2257,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     href={`/products/${rel.handle}`}
                     prefetch={true}
                     className="product-related-card__media"
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      recordYmalForwardNavigation(rel.handle);
+                    }}
                     onMouseEnter={() => {
                       setCachedProduct(rel.handle, rel);
                       preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
@@ -1795,6 +2289,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         href={`/products/${rel.handle}`}
                         prefetch={true}
                         className="product-related-card__title-link"
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                          recordYmalForwardNavigation(rel.handle);
+                        }}
                         onMouseEnter={() => {
                           setCachedProduct(rel.handle, rel);
                           preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
@@ -2127,115 +2625,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         </div>
       )}
 
-      {/* =========================================================
-          LIGHTBOX / FULLSCREEN IMAGE MODAL
-          ========================================================= */}
-      {isLightboxOpen && (
-        <div
-          className={`lightbox-modal ${images.length <= 1 ? 'lightbox-modal--single' : ''}`}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${product.title} full screen image gallery`}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchCancel}
-        >
-          <div className="lightbox-modal__backdrop" onClick={() => setIsLightboxOpen(false)} />
-
-          <button
-            type="button"
-            className="lightbox-modal__close-btn"
-            onClick={() => setIsLightboxOpen(false)}
-            aria-label="Close zoom modal"
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-
-          <div
-            className="lightbox-modal__content"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setIsLightboxOpen(false);
-              }
-            }}
-          >
-            {isActiveVideo ? (
-              <video
-                key={activeMediaUrl}
-                ref={lightboxVideoRef}
-                src={activeMediaUrl}
-                poster={videoPosterUrl}
-                controls
-                autoPlay
-                loop
-                muted
-                playsInline
-                preload="auto"
-                controlsList="nodownload"
-                aria-label={`${product.title} - Fullscreen Video View ${safeImageIndex + 1} of ${images.length}`}
-                className="lightbox-modal__video"
-                onError={() => {
-                  if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                    setFailedMediaUrls((prev) =>
-                      prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                    );
-                  }
-                }}
-              />
-            ) : (
-              <img
-                src={isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600)}
-                alt={`${product.title} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`} of ${images.length}`}
-                className="lightbox-modal__image"
-                decoding={isActiveGif ? 'async' : 'auto'}
-                draggable={false}
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                    setFailedMediaUrls((prev) =>
-                      prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                    );
-                  } else {
-                    e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
-                  }
-                }}
-              />
-            )}
-          </div>
-
-          {images.length > 1 && (
-            <>
-              <button
-                type="button"
-                className="lightbox-modal__nav lightbox-modal__nav--prev"
-                onClick={handlePrevImage}
-                aria-label="Previous image"
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="lightbox-modal__nav lightbox-modal__nav--next"
-                onClick={handleNextImage}
-                aria-label="Next image"
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
-            </>
-          )}
-
-          <div className="lightbox-modal__counter" aria-live="polite">
-            {safeImageIndex + 1} / {images.length}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

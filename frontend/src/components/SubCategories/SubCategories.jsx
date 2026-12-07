@@ -721,7 +721,7 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       const homeUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
       if (pathname === homeUrl) {
         if (typeof window !== 'undefined' && window.location.hash) {
-          window.history.replaceState(null, '', homeUrl);
+          window.history.replaceState(window.history.state, '', homeUrl);
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {

@@ -287,15 +287,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
   ];
 
   const toggleSubmenu = (menuName) => {
-    setOpenSubmenu((prev) => {
-      const next = prev === menuName ? null : menuName;
-      if (next === 'veyn-selects' && onSelectCategory) {
-        onSelectCategory('VEYN-SELECTS');
-      } else if (next === 'veyn-objects' && onSelectCategory) {
-        onSelectCategory('VEYN-OBJECTS');
-      }
-      return next;
-    });
+    setOpenSubmenu((prev) => (prev === menuName ? null : menuName));
   };
 
   const handleCategoryClick = (categoryName) => {
@@ -304,20 +296,16 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
     }
     setIsMenuOpen(false);
 
+    const targetUrl = categoryName === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
     const isStorefront = pathname === '/' || pathname === '/veyn-objects';
 
     if (isStorefront) {
-      const targetUrl = categoryName === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
-      if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
-        window.history.replaceState(null, '', targetUrl);
+      if (!onSelectCategory && typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+        router.push(targetUrl);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      if (categoryName === 'VEYN-OBJECTS') {
-        router.push('/veyn-objects');
-      } else {
-        router.push('/');
-      }
+      router.push(targetUrl);
     }
   };
 
@@ -556,7 +544,6 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                           isItemActive ? 'navbar__drawer-sublink--active' : ''
                         }`}
                         onClick={() => {
-                          if (onSelectCategory) onSelectCategory('VEYN-SELECTS');
                           setIsMenuOpen(false);
                         }}
                       >
@@ -570,7 +557,6 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     href="/collections/all-drops"
                     className="navbar__drawer-sublink navbar__drawer-sublink--view-all"
                     onClick={() => {
-                      if (onSelectCategory) onSelectCategory('VEYN-SELECTS');
                       setIsMenuOpen(false);
                     }}
                   >
@@ -631,7 +617,6 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                           isItemActive ? 'navbar__drawer-sublink--active' : ''
                         }`}
                         onClick={() => {
-                          if (onSelectCategory) onSelectCategory('VEYN-OBJECTS');
                           setIsMenuOpen(false);
                         }}
                       >
@@ -645,7 +630,6 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     href="/collections/objects-drops"
                     className="navbar__drawer-sublink navbar__drawer-sublink--view-all"
                     onClick={() => {
-                      if (onSelectCategory) onSelectCategory('VEYN-OBJECTS');
                       setIsMenuOpen(false);
                     }}
                   >

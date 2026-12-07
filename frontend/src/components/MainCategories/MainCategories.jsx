@@ -42,9 +42,9 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
     const isStorefront = pathname === '/' || pathname === '/veyn-objects';
 
     if (isStorefront) {
-      // Instant in-place state switch without page reload or remount
-      if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
-        window.history.pushState(null, '', targetUrl);
+      // Navigate via Next.js router when not already handled by StoreFront.handleSelectCategory
+      if (!onSelectCategory && typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+        router.push(targetUrl);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
