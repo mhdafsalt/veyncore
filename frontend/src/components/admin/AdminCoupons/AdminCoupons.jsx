@@ -220,7 +220,7 @@ export default function AdminCoupons({
                 <th>DISCOUNT TYPE</th>
                 <th>VALUE</th>
                 <th>MIN ELIGIBLE</th>
-                <th>MAX CAP</th>
+                <th>UPTO</th>
                 <th>START DATE</th>
                 <th>EXPIRY DATE</th>
                 <th>STATUS</th>
@@ -284,7 +284,9 @@ export default function AdminCoupons({
                       </td>
                       <td>
                         {coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
-                          ? `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
+                          ? Number(coupon.maxDiscountAmount) <= 100
+                            ? `${Number(coupon.maxDiscountAmount)}%`
+                            : `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
                           : '—'}
                       </td>
                       <td className="admin-coupon-date">{formatCouponDate(coupon.startDate)}</td>

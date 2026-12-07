@@ -94,3 +94,39 @@
   color: #0f172a;
 }
 
+@media (max-width: 640px) {
+  .admin-modal--lg {
+    max-width: 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-modal--lg .admin-form-group,
+  .admin-modal--lg .admin-form-select,
+  .admin-modal--lg .admin-form-input,
+  .admin-modal--lg .admin-form-textarea {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .admin-route-header-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-route-helper-tag {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+
+  .admin-route-presets {
+    gap: 5px;
+  }
+
+  .admin-route-pill {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+}
+

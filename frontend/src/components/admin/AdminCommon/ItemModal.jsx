@@ -670,12 +670,14 @@ export default function ItemModal({
               </div>
 
               <AdminImageUploader
-                label="HERO SLIDE IMAGE *"
+                label="HERO SLIDE IMAGE"
                 value={formData.image || ''}
                 onChange={(newUrl) =>
                   setFormData((prev) => ({ ...prev, image: newUrl }))
                 }
-                aspectRatio="16/9"
+                aspectRatio="4/5"
+                compactPreview={true}
+                previewBadgeText="HERO SLIDE"
                 placeholder={
                   formData.targetSection === 'VEYN-OBJECTS'
                     ? '/images/hero/ObjectHero01.png'

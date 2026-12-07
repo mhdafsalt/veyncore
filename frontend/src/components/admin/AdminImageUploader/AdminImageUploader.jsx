@@ -75,6 +75,8 @@ export default function AdminImageUploader({
   acceptProductMedia = false,
   mediaType = '',
   onValidationStateChange = null,
+  compactPreview = false,
+  previewBadgeText = 'HERO SLIDE',
 }) {
   const allowMp4 = Boolean(acceptProductMedia);
   const isRestrictedMedia = Boolean(acceptGifOnly || acceptProductMedia);
@@ -612,7 +614,9 @@ export default function AdminImageUploader({
       <div className="admin-uploader__header">
         <label className="admin-uploader__label">
           {label}
-          {required && <span className="admin-uploader__required">*</span>}
+          {required && !String(label || '').trim().endsWith('*') && (
+            <span className="admin-uploader__required">*</span>
+          )}
         </label>
 
         {/* High-visibility Mode Switcher */}
@@ -802,7 +806,60 @@ export default function AdminImageUploader({
       )}
 
       {/* Live Image / Animated GIF / MP4 Video Preview Container */}
-      {value && (
+      {value && compactPreview ? (
+        <div className="admin-uploader__compact-wrap">
+          <div className="admin-uploader__compact-summary">
+            <span>✓ 1 image attached</span>
+            <span className="admin-uploader__compact-meta">Ready</span>
+          </div>
+
+          <div className="admin-uploader__compact-item">
+            <img
+              key={value}
+              src={value}
+              alt="Uploaded Preview"
+              className="admin-uploader__compact-thumb"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+              }}
+            />
+
+            <span className="admin-uploader__compact-badge">{previewBadgeText}</span>
+
+            <span className="admin-uploader__compact-name" title={value}>
+              {(() => {
+                const raw = String(value || '').trim();
+                if (raw.startsWith('data:')) return 'Uploaded local image';
+                const clean = raw.split('?')[0].split('#')[0];
+                const lastPart = clean.split('/').filter(Boolean).pop();
+                return lastPart || raw;
+              })()}
+            </span>
+
+            <div className="admin-uploader__compact-actions">
+              <a
+                href={value}
+                target="_blank"
+                rel="noreferrer"
+                className="admin-uploader__compact-action-btn"
+                title="Open full image in new tab"
+              >
+                Open ↗
+              </a>
+              <button
+                type="button"
+                className="admin-uploader__compact-remove-btn"
+                onClick={handleRemovePreview}
+                title="Remove image"
+                aria-label="Remove uploaded image"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : value ? (
         <div className="admin-uploader__preview-wrapper">
           <div
             className="admin-uploader__preview-img-container"
@@ -892,7 +949,7 @@ export default function AdminImageUploader({
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
       {helpText && <div className="admin-uploader__help">{helpText}</div>}
     </div>

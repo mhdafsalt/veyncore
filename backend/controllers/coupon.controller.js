@@ -292,8 +292,8 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     body.maxDiscountAmount !== ''
   ) {
     const parsedMax = Number(body.maxDiscountAmount);
-    if (isNaN(parsedMax) || parsedMax <= 0) {
-      return { error: 'Maximum discount amount must be greater than 0 when configured.' };
+    if (isNaN(parsedMax) || parsedMax <= 0 || parsedMax > 100) {
+      return { error: 'Upto discount percentage must be between 1 and 100 when configured.' };
     }
     maxDiscountAmount = Math.round(parsedMax);
   }

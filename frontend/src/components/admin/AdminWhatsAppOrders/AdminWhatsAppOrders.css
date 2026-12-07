@@ -2,7 +2,7 @@
 
 .admin-whatsapp-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -10,23 +10,26 @@
 .admin-whatsapp-kpi-card {
   background-color: var(--admin-surface, #ffffff);
   border: 1px solid var(--admin-border, #e2e8f0);
-  border-radius: var(--admin-radius-lg, 12px);
-  padding: 20px 22px;
+  border-radius: 14px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--admin-shadow-sm, 0 1px 2px rgba(0,0,0,0.05));
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  min-width: 0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease;
 }
 
 .admin-whatsapp-kpi-card:hover {
   border-color: var(--admin-border-strong, #cbd5e1);
   transform: translateY(-2px);
-  box-shadow: var(--admin-shadow-md, 0 4px 6px -1px rgba(0,0,0,0.07));
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.07);
 }
 
 .admin-whatsapp-kpi-card__label {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--admin-text-secondary, #64748b);
   text-transform: uppercase;
@@ -34,7 +37,7 @@
 }
 
 .admin-whatsapp-kpi-card__val {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.03em;
   color: var(--admin-text-main, #0f172a);
@@ -48,9 +51,40 @@
 }
 
 .admin-whatsapp-kpi-card__sub {
-  font-size: 12px;
+  margin-top: auto;
+  font-size: 11.5px;
   font-weight: 500;
-  color: var(--admin-text-muted, #94a3b8);
+  line-height: 1.35;
+  color: var(--admin-text-muted, #64748b);
+}
+
+.admin-whatsapp-orders .admin-view__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-whatsapp-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.admin-whatsapp-refresh-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.admin-whatsapp-refresh-icon--spinning {
+  animation: adminWaSpin 0.8s linear infinite;
+}
+
+@keyframes adminWaSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .admin-whatsapp-toolbar {
@@ -123,23 +157,29 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background-color: var(--admin-surface-subtle, #f1f5f9);
+  background-color: #f1f5f9;
   padding: 4px;
-  border-radius: var(--admin-radius-lg, 10px);
+  border-radius: 11px;
   border: 1px solid var(--admin-border, #e2e8f0);
 }
 
 .admin-mode-pill {
-  padding: 6px 14px;
+  padding: 7px 14px;
   font-size: 12px;
   font-weight: 600;
-  border-radius: var(--admin-radius-md, 7px);
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--admin-text-secondary, #64748b);
   cursor: pointer;
   transition: all 0.15s ease;
   user-select: none;
+  white-space: nowrap;
+}
+
+.admin-mode-pill:focus,
+.admin-mode-pill:focus-visible {
+  outline: none;
 }
 
 .admin-mode-pill:hover {
@@ -149,7 +189,8 @@
 .admin-mode-pill--active {
   background-color: var(--admin-surface, #ffffff);
   color: var(--admin-text-main, #0f172a);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 /* Order Status Badges */
@@ -373,108 +414,201 @@
 }
 
 @media (max-width: 768px) {
-  .admin-view__actions {
+  .admin-whatsapp-orders .admin-view__header {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .admin-whatsapp-orders .admin-view__actions {
     width: 100%;
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
     gap: 8px;
   }
 
-  .admin-whatsapp-mode-switch {
-    flex: 0 0 auto;
+  .admin-whatsapp-orders .admin-whatsapp-mode-switch {
     width: 100%;
-    max-width: 100%;
-    height: auto;
-    display: flex;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .admin-mode-pill {
-    flex: 1;
-    white-space: nowrap;
-    text-align: center;
-    padding: 7px 10px;
-    font-size: 11.5px;
-  }
-
-  .admin-whatsapp-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-
-  .admin-whatsapp-toolbar .admin-search-wrap {
-    flex: 0 0 auto;
-    width: 100%;
-    max-width: 100%;
     min-width: 0;
-    height: auto;
-  }
-
-  .admin-whatsapp-filter-buttons {
-    display: flex;
-    flex-wrap: nowrap;
-    width: 100%;
-    max-width: 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    padding: 4px;
+    height: 42px;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
+    padding: 4px;
+    border-radius: 11px;
+    overflow: visible;
   }
 
-  .admin-whatsapp-filter-buttons::-webkit-scrollbar,
-  .admin-whatsapp-mode-switch::-webkit-scrollbar {
-    display: none;
+  .admin-whatsapp-orders .admin-mode-pill {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0 8px;
+    font-size: 11px;
   }
 
-  .admin-whatsapp-filter-btn {
-    padding: 6px 11px;
-    font-size: 11.5px;
+  .admin-whatsapp-orders .admin-view__actions .admin-whatsapp-refresh-btn {
+    width: auto;
+    height: 42px;
+    padding: 0 13px;
+    font-size: 11px;
+    border-radius: 11px;
+    flex-shrink: 0;
   }
-}
 
-@media (max-width: 640px) {
-  .admin-whatsapp-kpi-grid {
+  .admin-whatsapp-orders .admin-whatsapp-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 16px;
   }
 
-  .admin-whatsapp-kpi-card {
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card {
+    padding: 13px 14px;
+    border-radius: 14px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card__label {
+    font-size: 10px;
+    margin-bottom: 6px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card__val {
+    font-size: 22px;
+    margin-bottom: 6px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card__sub {
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-toolbar .admin-search-wrap {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-filter-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    overflow: visible;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 11px;
+    background-color: #f1f5f9;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-filter-btn {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 6px 10px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+
+  .admin-whatsapp-orders .admin-card__header--retention,
+  .admin-whatsapp-orders .admin-card__header--clicks {
     padding: 14px;
+    gap: 8px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-retention-note {
+    width: 100%;
+    font-size: 10.5px;
+    line-height: 1.4;
+    padding: 6px 10px;
+    border-radius: 8px;
+  }
+
+  .admin-whatsapp-orders .admin-table-responsive {
+    overflow-x: visible;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-table,
+  .admin-whatsapp-orders .admin-whatsapp-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-table thead {
+    display: none;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-bottom: 1px solid #e2e8f0;
+    background-color: #ffffff;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-table tbody td {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border-bottom: none;
+    background: transparent !important;
+    text-align: left !important;
+  }
+
+  .admin-whatsapp-orders .admin-order-items-preview {
+    max-width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    background-color: #f8fafc;
+    border: 1px solid #eef2f6;
+    border-radius: 8px;
+  }
+
+  .admin-whatsapp-orders .admin-order-actions-cell {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 4px;
+  }
+
+  .admin-whatsapp-orders .admin-order-actions-cell .admin-btn,
+  .admin-whatsapp-orders .admin-order-status-select {
+    height: 34px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .admin-whatsapp-orders .admin-order-status-select {
+    flex: 1 1 auto;
     min-width: 0;
   }
+}
 
-  .admin-whatsapp-kpi-card__label {
-    font-size: 10px;
-    margin-bottom: 5px;
-  }
-
-  .admin-whatsapp-kpi-card__val {
-    font-size: 21px;
-    margin-bottom: 4px;
-    word-break: break-word;
-  }
-
-  .admin-whatsapp-kpi-card__val--source {
-    font-size: 16px;
-  }
-
-  .admin-whatsapp-kpi-card__sub {
-    font-size: 11px;
-  }
-
-  .admin-order-items-preview {
-    min-width: 150px;
-  }
-
-  .admin-order-actions-cell {
-    min-width: 120px;
-  }
-
+@media (max-width: 640px) {
   .admin-order-detail-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -490,9 +624,39 @@
   }
 }
 
-@media (max-width: 380px) {
-  .admin-whatsapp-kpi-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 440px) {
+  .admin-whatsapp-orders .admin-view__actions {
+    grid-template-columns: minmax(0, 1fr) 42px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-refresh-label {
+    display: none;
+  }
+
+  .admin-whatsapp-orders .admin-view__actions .admin-whatsapp-refresh-btn {
+    width: 42px;
+    min-width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 11px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card {
+    padding: 12px;
+    border-radius: 12px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card__val {
+    font-size: 20px;
+  }
+
+  .admin-whatsapp-orders .admin-whatsapp-kpi-card__val--source {
+    font-size: 15px;
   }
 }
 

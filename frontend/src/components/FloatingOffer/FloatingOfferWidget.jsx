@@ -686,7 +686,11 @@ export default function FloatingOfferWidget() {
                     )}
                     {coupon.maxDiscountAmount > 0 && (
                       <span className="vc-offer-modal__condition-pill">
-                        UP TO ₹{Number(coupon.maxDiscountAmount).toLocaleString('en-IN')} OFF
+                        UP TO{' '}
+                        {Number(coupon.maxDiscountAmount) <= 100
+                          ? `${Number(coupon.maxDiscountAmount)}%`
+                          : `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`}{' '}
+                        OFF
                       </span>
                     )}
                   </div>

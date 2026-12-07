@@ -39,6 +39,7 @@ export default function AdminSubcategories({
   onToggleItem,
   onSaveSortOrders,
 }) {
+  const [activeSection, setActiveSection] = useState('VEYN-SELECTS');
   // Independent per-mainCategory draft sequence of reorderable rowKeys after drag-and-drop
   const [draftOrderKeys, setDraftOrderKeys] = useState({
     'VEYN-SELECTS': null,
@@ -559,16 +560,20 @@ export default function AdminSubcategories({
             </p>
           </div>
 
-          <div className="admin-subcategories__section-actions">
+          <div
+            className={`admin-subcategories__section-actions ${
+              hasChanges ? 'admin-subcategories__section-actions--dirty' : ''
+            }`}
+          >
             {hasChanges && (
               <button
                 type="button"
-                className="admin-btn admin-btn--outline"
+                className="admin-btn admin-btn--outline admin-subcategories__reset-btn"
                 onClick={() => handleDiscardSectionOrder(mainCategory)}
                 disabled={isSectionSaving}
                 title={`Restore last saved ${mainCategory} order`}
               >
-                Reset
+                Reset Order
               </button>
             )}
             {onSaveSortOrders && (
@@ -586,20 +591,12 @@ export default function AdminSubcategories({
                 }
               >
                 {isSectionSaving
-                  ? `Saving ${mainCategory}...`
+                  ? 'Saving...'
                   : hasChanges
-                  ? `✓ Save ${mainCategory} Order`
-                  : `Save ${mainCategory} Order`}
+                  ? '✓ Save Order'
+                  : 'Save Order'}
               </button>
             )}
-            <button
-              type="button"
-              className="admin-btn admin-btn--black"
-              onClick={() => onAddItem && onAddItem(mainCategory)}
-              disabled={isSectionSaving}
-            >
-              {addButtonLabel}
-            </button>
           </div>
         </div>
 
@@ -802,8 +799,38 @@ export default function AdminSubcategories({
     );
   };
 
+  const sectionsConfig = [
+    {
+      title: 'VEYN-SELECTS NAVIGATION',
+      subtitle: 'Independent tabs & display sequence shown on VEYN-SELECTS storefront.',
+      mainCategory: 'VEYN-SELECTS',
+      badgeVariant: 'selects',
+      rows: selectsRows,
+      addButtonLabel: '+ ADD SELECTS TAB',
+      hasChanges: getPendingUpdatesForSection(selectsRows, 'VEYN-SELECTS').hasChanges,
+    },
+    {
+      title: 'VEYN-OBJECTS NAVIGATION',
+      subtitle: 'Independent tabs & display sequence shown on VEYN-OBJECTS storefront.',
+      mainCategory: 'VEYN-OBJECTS',
+      badgeVariant: 'objects',
+      rows: objectsRows,
+      addButtonLabel: '+ ADD OBJECTS TAB',
+      hasChanges: getPendingUpdatesForSection(objectsRows, 'VEYN-OBJECTS').hasChanges,
+    },
+  ];
+
+  const activeSectionConfig =
+    sectionsConfig.find((s) => s.mainCategory === activeSection) || sectionsConfig[0];
+
+  const handleSectionTabChange = (nextSection) => {
+    if (nextSection === activeSection) return;
+    cancelDragSession();
+    setActiveSection(nextSection);
+  };
+
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-subcategories">
       <div className="admin-view__header">
         <div>
           <h1 className="admin-view__title">SUBCATEGORIES NAVIGATION BAR</h1>
@@ -826,27 +853,50 @@ export default function AdminSubcategories({
               ↻ Refresh
             </button>
           )}
+          <button
+            type="button"
+            className="admin-btn admin-btn--black"
+            onClick={() => onAddItem && onAddItem(activeSectionConfig.mainCategory)}
+            disabled={savingSection === activeSectionConfig.mainCategory || (isSaving && !savingSection)}
+          >
+            {activeSectionConfig.addButtonLabel}
+          </button>
+        </div>
+      </div>
+
+      {/* 2-Section Switcher: VEYN-SELECTS & VEYN-OBJECTS */}
+      <div className="admin-filters-bar admin-subcategories__tabs">
+        <div className="admin-filter-pills" role="tablist" aria-label="Subcategory section">
+          {sectionsConfig.map((sec) => {
+            const isSelected = activeSection === sec.mainCategory;
+            return (
+              <button
+                key={sec.mainCategory}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`admin-filter-pill ${
+                  isSelected ? 'admin-filter-pill--active' : ''
+                }`}
+                onClick={() => handleSectionTabChange(sec.mainCategory)}
+              >
+                <span>{sec.mainCategory}</span>
+                <span className="admin-subcategories__tab-count">({sec.rows.length})</span>
+                {sec.hasChanges && (
+                  <span
+                    className="admin-subcategories__tab-dot"
+                    title="Unsaved order changes"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       <div className="admin-subcategories__sections">
-        {renderSection({
-          title: 'VEYN-SELECTS NAVIGATION',
-          subtitle: 'Independent tabs & display sequence shown on VEYN-SELECTS storefront.',
-          mainCategory: 'VEYN-SELECTS',
-          badgeVariant: 'selects',
-          rows: selectsRows,
-          addButtonLabel: '+ ADD SELECTS TAB',
-        })}
-
-        {renderSection({
-          title: 'VEYN-OBJECTS NAVIGATION',
-          subtitle: 'Independent tabs & display sequence shown on VEYN-OBJECTS storefront.',
-          mainCategory: 'VEYN-OBJECTS',
-          badgeVariant: 'objects',
-          rows: objectsRows,
-          addButtonLabel: '+ ADD OBJECTS TAB',
-        })}
+        {renderSection(activeSectionConfig)}
       </div>
 
       {dragState && (

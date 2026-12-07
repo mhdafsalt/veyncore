@@ -816,7 +816,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 strokeWidth="1.8"
               />
             </svg>
-            <span>{isAuthenticated && user ? `MY ACCOUNT (${user.name})` : 'Log in / Sign up'}</span>
+            <span>{isAuthenticated && user ? user.name || 'Account' : 'Log in / Sign up'}</span>
           </button>
         </div>
       </nav>

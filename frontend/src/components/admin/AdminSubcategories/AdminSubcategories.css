@@ -1,4 +1,50 @@
 /* AdminSubcategories Styles */
+.admin-subcategories .admin-subcategories__tabs {
+  margin-bottom: 16px;
+}
+
+.admin-subcategories .admin-subcategories__tabs .admin-filter-pills {
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 4px;
+  border-radius: 12px;
+  gap: 4px;
+}
+
+.admin-subcategories .admin-subcategories__tabs .admin-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.admin-subcategories .admin-subcategories__tabs .admin-filter-pill.admin-filter-pill--active {
+  color: #0f172a;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.admin-subcategories .admin-subcategories__tabs .admin-filter-pill:focus,
+.admin-subcategories .admin-subcategories__tabs .admin-filter-pill:focus-visible {
+  outline: none;
+}
+
+.admin-subcategories__tab-count {
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.admin-subcategories__tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #d97706;
+  flex-shrink: 0;
+}
+
 .admin-subcategories__toggle-btn {
   cursor: pointer;
   border: none;
@@ -12,10 +58,13 @@
 .admin-subcategories__sections {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 .admin-subcategories__section {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
   overflow: hidden;
 }
 
@@ -24,7 +73,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
   padding: 18px 20px;
   border-bottom: 1px solid #e2e8f0;
   background-color: #f8fafc;
@@ -33,7 +82,9 @@
 .admin-subcategories__section-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .admin-subcategories__section-title-row {
@@ -56,8 +107,9 @@
   font-weight: 600;
   color: #475569;
   background-color: #e2e8f0;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 9999px;
+  white-space: nowrap;
 }
 
 .admin-subcategories__unsaved-pill {
@@ -226,28 +278,120 @@ body.admin-subcategories-body-dragging {
 
 /* Mobile Responsive Layout */
 @media (max-width: 768px) {
+  .admin-subcategories .admin-view__header {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .admin-subcategories .admin-view__actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  .admin-subcategories .admin-view__actions .admin-btn {
+    width: 100%;
+    height: 38px;
+    padding: 0 14px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .admin-subcategories .admin-subcategories__tabs {
+    margin-bottom: 12px;
+  }
+
+  .admin-subcategories .admin-subcategories__tabs .admin-filter-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    overflow: visible;
+  }
+
+  .admin-subcategories .admin-subcategories__tabs .admin-filter-pill {
+    width: 100%;
+    min-height: 36px;
+    min-width: 0;
+    padding: 7px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    border-radius: 8px;
+  }
+
   .admin-subcategories__sections {
-    gap: 16px;
+    gap: 12px;
+  }
+
+  .admin-subcategories__section {
+    border-radius: 12px;
   }
 
   .admin-subcategories__section-header {
     flex-direction: column;
     align-items: stretch;
     padding: 14px;
-    gap: 12px;
+    gap: 10px;
+  }
+
+  .admin-subcategories__section-title-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .admin-subcategories__section-title-row .admin-badge {
+    flex-shrink: 0;
+    font-size: 9.5px;
+    padding: 3px 7px;
+  }
+
+  .admin-subcategories__section-title {
+    font-size: 12.5px;
+    line-height: 1.25;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-subcategories__count-pill {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 10.5px;
+    padding: 2.5px 8px;
+  }
+
+  .admin-subcategories__section-subtitle {
+    font-size: 11.5px;
+    line-height: 1.45;
   }
 
   .admin-subcategories__section-actions {
     width: 100%;
-    flex-direction: column;
+    display: flex;
     align-items: stretch;
     gap: 8px;
   }
 
+  .admin-subcategories__section-actions--dirty {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
   .admin-subcategories__section-actions .admin-btn {
+    flex: 1 1 0%;
     width: 100%;
     justify-content: center;
-    min-height: 40px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 11px;
+    white-space: nowrap;
+    border-radius: 8px;
   }
 
   .admin-subcategories__section .admin-table-responsive {
@@ -335,13 +479,23 @@ body.admin-subcategories-body-dragging {
     text-align: right;
   }
 
+  .admin-subcategories__section .admin-subcategories__row .admin-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
   /* 4: Target Route */
   .admin-subcategories__section .admin-subcategories__row td:nth-child(3) {
     order: 4;
     flex: 0 0 100%;
     width: 100%;
     min-width: 0;
-    font-size: 11.5px;
+    padding: 5px 8px;
+    background-color: #f8fafc;
+    border: 1px solid #eef2f6;
+    border-radius: 7px;
+    font-size: 11px;
     line-height: 1.35;
     word-break: break-word;
     overflow-wrap: anywhere;
@@ -379,12 +533,36 @@ body.admin-subcategories-body-dragging {
 }
 
 @media (max-width: 420px) {
+  .admin-subcategories .admin-view__actions .admin-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+
+  .admin-subcategories .admin-subcategories__tabs .admin-filter-pill {
+    font-size: 10.5px;
+    padding: 6px 6px;
+    min-height: 34px;
+  }
+
   .admin-subcategories__section-header {
     padding: 12px;
+    gap: 10px;
   }
 
   .admin-subcategories__section-title {
-    font-size: 13px;
+    font-size: 11.5px;
+  }
+
+  .admin-subcategories__section-actions {
+    gap: 6px;
+  }
+
+  .admin-subcategories__section-actions .admin-btn {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 10.5px;
   }
 
   .admin-subcategories__row {

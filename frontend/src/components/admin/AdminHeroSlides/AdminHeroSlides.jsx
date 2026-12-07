@@ -14,13 +14,22 @@ export default function AdminHeroSlides({
 }) {
   const [filterSection, setFilterSection] = useState('ALL');
 
-  const filteredSlides = (heroSlides || []).filter((s) => {
+  const indexedSlides = (heroSlides || []).map((slide, rawIdx) => ({ slide, rawIdx }));
+
+  const filteredSlides = indexedSlides.filter(({ slide }) => {
     if (filterSection === 'ALL') return true;
-    return (s.targetSection || 'VEYN-SELECTS') === filterSection;
+    return (slide.targetSection || 'VEYN-SELECTS') === filterSection;
   });
 
+  const selectsCount = (heroSlides || []).filter(
+    (s) => (s.targetSection || 'VEYN-SELECTS') === 'VEYN-SELECTS'
+  ).length;
+  const objectsCount = (heroSlides || []).filter(
+    (s) => s.targetSection === 'VEYN-OBJECTS'
+  ).length;
+
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-hero-slides">
       <div className="admin-view__header">
         <div>
           <h1 className="admin-view__title">HOMEPAGE HERO CAROUSEL</h1>
@@ -51,7 +60,7 @@ export default function AdminHeroSlides({
       </div>
 
       {/* Filter Tabs */}
-      <div className="admin-filters-bar">
+      <div className="admin-filters-bar admin-hero-slides__filters">
         <div className="admin-filter-pills">
           <button
             type="button"
@@ -60,7 +69,7 @@ export default function AdminHeroSlides({
             }`}
             onClick={() => setFilterSection('ALL')}
           >
-            ALL HERO SLIDES ({heroSlides.length})
+            ALL  ({heroSlides.length})
           </button>
           <button
             type="button"
@@ -69,7 +78,7 @@ export default function AdminHeroSlides({
             }`}
             onClick={() => setFilterSection('VEYN-SELECTS')}
           >
-            VEYN-SELECTS ({heroSlides.filter((s) => (s.targetSection || 'VEYN-SELECTS') === 'VEYN-SELECTS').length})
+            VEYN-SELECTS ({selectsCount})
           </button>
           <button
             type="button"
@@ -78,7 +87,7 @@ export default function AdminHeroSlides({
             }`}
             onClick={() => setFilterSection('VEYN-OBJECTS')}
           >
-            VEYN-OBJECTS ({heroSlides.filter((s) => s.targetSection === 'VEYN-OBJECTS').length})
+            VEYN-OBJECTS ({objectsCount})
           </button>
         </div>
       </div>
@@ -93,71 +102,118 @@ export default function AdminHeroSlides({
             </div>
           </div>
         ) : filteredSlides.length > 0 ? (
-          filteredSlides.map((slide, idx) => (
-            <div key={slide.id || idx} className="admin-hero-card">
-              <div className="admin-hero-card__media">
-                <img
-                  src={slide.image}
-                  alt={slide.title || 'Hero Slide'}
-                  className="admin-hero-card__img"
-                  onError={(e) => {
-                    e.target.onerror = null;
-                    e.target.src = '/images/hero/heroimg01.jpg';
-                  }}
-                />
-                <span className="admin-hero-card__section-badge">
-                  {slide.targetSection || 'VEYN-SELECTS'}
-                </span>
-                {slide.tag && (
-                  <span className="admin-hero-card__tag-badge">{slide.tag}</span>
-                )}
-              </div>
+          filteredSlides.map(({ slide, rawIdx }, visibleIdx) => {
+            const sectionLabel = slide.targetSection || 'VEYN-SELECTS';
+            const isObjectsSection = sectionLabel === 'VEYN-OBJECTS';
+            const isActiveSlide = slide.active !== false;
+            const slideHref = slide.href || '/collections/all-drops';
 
-              <div className="admin-hero-card__body">
-                {slide.title && (
-                  <h3 className="admin-hero-card__title">{slide.title}</h3>
-                )}
-                {slide.subtitle && (
-                  <p className="admin-hero-card__sub">{slide.subtitle}</p>
-                )}
-                <div className="admin-hero-card__href">
-                  <span style={{ fontWeight: 600, color: 'var(--admin-text-main)' }}>Link: </span>
-                  {slide.href || '/collections/all-drops'}
+            return (
+              <article
+                key={slide.id || rawIdx}
+                className={`admin-hero-card ${
+                  !isActiveSlide ? 'admin-hero-card--inactive' : ''
+                }`}
+              >
+                <div className="admin-hero-card__media">
+                  <img
+                    src={slide.image}
+                    alt={slide.title || `Hero Slide ${visibleIdx + 1}`}
+                    className="admin-hero-card__img"
+                    loading="lazy"
+                    onError={(e) => {
+                      e.target.onerror = null;
+                      e.target.src = '/images/hero/heroimg01.jpg';
+                    }}
+                  />
+                  <div className="admin-hero-card__scrim" aria-hidden="true" />
+                  <div className="admin-hero-card__top-overlay">
+                    <span
+                      className={`admin-hero-card__section-badge ${
+                        isObjectsSection
+                          ? 'admin-hero-card__section-badge--objects'
+                          : 'admin-hero-card__section-badge--selects'
+                      }`}
+                    >
+                      {sectionLabel}
+                    </span>
+                    <span className="admin-hero-card__index-pill" aria-label={`Slide ${visibleIdx + 1}`}>
+                      #{String(visibleIdx + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+                  {slide.tag && (
+                    <span className="admin-hero-card__tag-badge">{slide.tag}</span>
+                  )}
                 </div>
-              </div>
 
-              <div className="admin-hero-card__footer">
-                <button
-                  type="button"
-                  onClick={() => onToggleSlide(idx, 'active')}
-                  className={`admin-badge admin-badge--${
-                    slide.active !== false ? 'active' : 'inactive'
-                  } admin-hero-slides__toggle-btn`}
-                >
-                  {slide.active !== false ? 'ACTIVE ON SITE' : 'INACTIVE'}
-                </button>
+                <div className="admin-hero-card__body">
+                  {(slide.title || slide.subtitle) && (
+                    <div className="admin-hero-card__heading-group">
+                      {slide.title && (
+                        <h3 className="admin-hero-card__title">{slide.title}</h3>
+                      )}
+                      {slide.subtitle && (
+                        <p className="admin-hero-card__sub">{slide.subtitle}</p>
+                      )}
+                    </div>
+                  )}
 
-                <div className="admin-row-actions">
+                  <div className="admin-hero-card__href-row" title={slideHref}>
+                    <span className="admin-hero-card__href-icon" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                      </svg>
+                    </span>
+                    <span className="admin-hero-card__href-text">{slideHref}</span>
+                  </div>
+                </div>
+
+                <div className="admin-hero-card__footer">
                   <button
                     type="button"
-                    className="admin-icon-btn"
-                    title="Edit Slide"
-                    onClick={() => onEditSlide(idx)}
+                    onClick={() => onToggleSlide(rawIdx, 'active')}
+                    className={`admin-hero-card__status-btn ${
+                      isActiveSlide
+                        ? 'admin-hero-card__status-btn--active'
+                        : 'admin-hero-card__status-btn--inactive'
+                    }`}
+                    title={isActiveSlide ? 'Click to hide slide from storefront' : 'Click to publish slide on storefront'}
                   >
-                    ✎
+                    <span className="admin-hero-card__status-dot" aria-hidden="true" />
+                    <span>{isActiveSlide ? 'ACTIVE' : 'INACTIVE'}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="admin-icon-btn admin-icon-btn--danger"
-                    title="Delete Slide"
-                    onClick={() => onDeleteSlide(idx)}
-                  >
-                    ✕
-                  </button>
+
+                  <div className="admin-hero-card__actions">
+                    <button
+                      type="button"
+                      className="admin-hero-card__action-btn"
+                      title="Edit Slide"
+                      aria-label={`Edit ${slide.title || `slide ${visibleIdx + 1}`}`}
+                      onClick={() => onEditSlide(rawIdx)}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-hero-card__action-btn admin-hero-card__action-btn--danger"
+                      title="Delete Slide"
+                      aria-label={`Delete ${slide.title || `slide ${visibleIdx + 1}`}`}
+                      onClick={() => onDeleteSlide(rawIdx)}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))
+              </article>
+            );
+          })
         ) : (
           <div className="admin-hero-slides__empty">
             <p>No hero slides added yet.</p>

@@ -129,14 +129,19 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
       return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon percentage.' };
     }
     rawDiscount = Math.round((baseEligibleSubtotal * pct) / 100);
-    const maxCap = Number(coupon.maxDiscountAmount) || 0;
-    if (maxCap > 0) {
-      rawDiscount = Math.min(rawDiscount, Math.round(maxCap));
-    }
   } else if (coupon.discountType === 'fixed') {
     rawDiscount = Math.round(Number(coupon.discountValue) || 0);
   } else {
     return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon format.' };
+  }
+
+  const maxCapValue = Number(coupon.maxDiscountAmount) || 0;
+  if (maxCapValue > 0) {
+    const maxCapAmount =
+      maxCapValue <= 100
+        ? Math.round((baseEligibleSubtotal * maxCapValue) / 100)
+        : Math.round(maxCapValue);
+    rawDiscount = Math.min(rawDiscount, maxCapAmount);
   }
 
   const discountAmount = Math.min(baseEligibleSubtotal, Math.max(0, rawDiscount));

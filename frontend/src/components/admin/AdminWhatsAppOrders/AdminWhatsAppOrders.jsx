@@ -206,7 +206,7 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
   }, [orders]);
 
   return (
-    <div className="admin-view">
+    <div className="admin-view admin-whatsapp-orders">
       <div className="admin-view__header">
         <div>
           <h1 className="admin-view__title">ORDER COMMAND CENTER</h1>
@@ -216,30 +216,55 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
         </div>
         <div className="admin-view__actions">
           {/* Mode Switcher */}
-          <div className="admin-whatsapp-mode-switch">
+          <div className="admin-whatsapp-mode-switch" role="tablist" aria-label="Order view mode">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeMode === 'orders'}
               className={`admin-mode-pill ${activeMode === 'orders' ? 'admin-mode-pill--active' : ''}`}
               onClick={() => setActiveMode('orders')}
             >
-              📦 Customer Orders ({orders.length})
+              <span>Orders ({orders.length})</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeMode === 'clicks'}
               className={`admin-mode-pill ${activeMode === 'clicks' ? 'admin-mode-pill--active' : ''}`}
               onClick={() => setActiveMode('clicks')}
             >
-              ⚡ Click Logs ({clicks.length})
+              <span>Click Logs ({clicks.length})</span>
             </button>
           </div>
 
           <button
             type="button"
-            className="admin-btn admin-btn--outline"
+            className="admin-btn admin-btn--outline admin-whatsapp-refresh-btn"
             onClick={activeMode === 'orders' ? fetchOrders : fetchClicks}
             disabled={loadingOrders || loadingClicks}
+            title="Refresh orders and click logs"
+            aria-label="Refresh orders and click logs"
           >
-            {loadingOrders || loadingClicks ? 'REFRESHING...' : '🔄 REFRESH'}
+            <svg
+              className={`admin-whatsapp-refresh-icon ${
+                loadingOrders || loadingClicks ? 'admin-whatsapp-refresh-icon--spinning' : ''
+              }`}
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+            <span className="admin-whatsapp-refresh-label">
+              {loadingOrders || loadingClicks ? 'Refreshing...' : 'Refresh'}
+            </span>
           </button>
         </div>
       </div>
@@ -332,10 +357,10 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
             </div>
 
             <div className="admin-table-responsive">
-              <table className="admin-table">
+              <table className="admin-table admin-whatsapp-table">
                 <thead>
                   <tr>
-                    <th>ORDER REF & DATE</th>
+                    <th>ORDER REF &amp; DATE</th>
                     <th>CUSTOMER & DESTINATION</th>
                     <th>ITEMS SUMMARY</th>
                     <th>FINANCIALS</th>
@@ -628,7 +653,7 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
             </div>
 
             <div className="admin-table-responsive">
-              <table className="admin-table">
+              <table className="admin-table admin-whatsapp-table admin-whatsapp-table--clicks">
                 <thead>
                   <tr>
                     <th>TIMESTAMP</th>

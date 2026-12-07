@@ -342,8 +342,8 @@ export default function CouponModal({
 
     if (maxDiscountAmount !== '') {
       const maxNum = Number(maxDiscountAmount);
-      if (isNaN(maxNum) || maxNum <= 0) {
-        setValidationError('Maximum discount amount must be greater than ₹0.');
+      if (isNaN(maxNum) || maxNum <= 0 || maxNum > 100) {
+        setValidationError('Upto discount percentage must be between 1% and 100%.');
         return;
       }
       payload.maxDiscountAmount = Math.round(maxNum);
@@ -654,15 +654,16 @@ export default function CouponModal({
 
               <div className="admin-form-group">
                 <label className="admin-form-label" htmlFor="coupon-max-discount-input">
-                  Maximum Discount Cap (₹)
+                  Upto (%)
                 </label>
                 <input
                   id="coupon-max-discount-input"
                   type="number"
                   min="1"
+                  max="100"
                   step="1"
                   className="admin-form-input"
-                  placeholder="Optional cap (e.g. 1500)"
+                  placeholder="Optional cap % (e.g. 50)"
                   value={maxDiscountAmount}
                   onChange={(e) => setMaxDiscountAmount(e.target.value)}
                 />

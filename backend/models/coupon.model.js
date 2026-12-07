@@ -80,7 +80,7 @@ const couponSchema = new mongoose.Schema(
     maxDiscountAmount: {
       type: Number,
       default: null,
-      min: [0, 'Maximum discount amount cannot be negative'],
+      min: [0, 'Upto discount percentage cannot be negative'],
     },
     startDate: {
       type: Date,
@@ -567,7 +567,7 @@ export function evaluateCouponAgainstVerifiedItems(
     }
   }
 
-  const maxCap =
+  const maxCapValue =
     couponDoc.maxDiscountAmount !== null &&
     couponDoc.maxDiscountAmount !== undefined &&
     Number(couponDoc.maxDiscountAmount) > 0
@@ -579,8 +579,12 @@ export function evaluateCouponAgainstVerifiedItems(
       ? Math.round((eligibleSubtotal * discountValue) / 100)
       : Math.round(discountValue);
 
-  if (maxCap !== null) {
-    rawDiscount = Math.min(rawDiscount, maxCap);
+  if (maxCapValue !== null) {
+    const maxCapAmount =
+      maxCapValue <= 100
+        ? Math.round((eligibleSubtotal * maxCapValue) / 100)
+        : maxCapValue;
+    rawDiscount = Math.min(rawDiscount, maxCapAmount);
   }
 
   const discountAmount = Math.min(eligibleSubtotal, Math.max(0, rawDiscount));
@@ -607,7 +611,7 @@ export function evaluateCouponAgainstVerifiedItems(
     discountType: couponDoc.discountType,
     discountValue,
     minOrderValue,
-    maxDiscountAmount: maxCap,
+    maxDiscountAmount: maxCapValue,
     targetMainCategory: couponDoc.targetMainCategory || '',
     targetCategoryId: couponDoc.targetCategoryId || '',
     targetCategorySlug:
