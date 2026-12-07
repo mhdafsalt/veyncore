@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import './AdminSubcategories.css';
 
 const getLockedPosition = (item) => {
@@ -45,7 +45,17 @@ export default function AdminSubcategories({
     'VEYN-OBJECTS': null,
   });
   const [dragState, setDragState] = useState(null);
-  const dragMetaRef = useRef(null);
+  const dragSessionRef = useRef(null);
+  const rowElementsRef = useRef({
+    'VEYN-SELECTS': new Map(),
+    'VEYN-OBJECTS': new Map(),
+  });
+  const latestReorderableKeysRef = useRef({
+    'VEYN-SELECTS': [],
+    'VEYN-OBJECTS': [],
+  });
+  const floatingPreviewRef = useRef(null);
+  const lastTouchTimestampRef = useRef(0);
 
   const { selectsRows, objectsRows } = useMemo(() => {
     const indexed = (subcategories || []).map((item, rawIdx) => ({
@@ -149,38 +159,74 @@ export default function AdminSubcategories({
     }));
   };
 
-  const handleDragStartRow = (e, mainCategory, rowKey) => {
-    if (savingSection === mainCategory || (isSaving && !savingSection) || (e.target && e.target.closest && e.target.closest('button, a'))) {
-      e.preventDefault();
-      return;
+  const registerRowElement = useCallback((mainCategory, rowKey, element) => {
+    const sectionMap = rowElementsRef.current[mainCategory];
+    if (!sectionMap) return;
+    if (element) {
+      sectionMap.set(rowKey, element);
+    } else {
+      sectionMap.delete(rowKey);
     }
-    e.dataTransfer.effectAllowed = 'move';
-    try {
-      e.dataTransfer.setData('text/plain', `${mainCategory}::${rowKey}`);
-    } catch (_) {}
-    dragMetaRef.current = { mainCategory, dragRowKey: rowKey };
-    setDragState({ mainCategory, dragRowKey: rowKey, overRowKey: null });
-  };
+  }, []);
 
-  const handleDragOverReorderableRow = (e, mainCategory, rowKey) => {
-    const activeMeta = dragState || dragMetaRef.current;
-    if (!activeMeta || activeMeta.mainCategory !== mainCategory) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (!dragState || dragState.overRowKey !== rowKey) {
-      setDragState({ mainCategory, dragRowKey: activeMeta.dragRowKey, overRowKey: rowKey });
+  const updateFloatingPreviewPosition = useCallback((clientX, clientY, isTouch) => {
+    const previewEl = floatingPreviewRef.current;
+    if (!previewEl) return;
+    const width = previewEl.offsetWidth || 180;
+    const maxX = Math.max(12, window.innerWidth - width - 12);
+    const x = Math.min(maxX, Math.max(12, clientX - Math.min(width / 2, 72)));
+    const yOffset = isTouch ? -48 : 14;
+    const y = Math.min(window.innerHeight - 48, Math.max(12, clientY + yOffset));
+    previewEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+  }, []);
+
+  const resolveOverRowKey = useCallback((mainCategory, clientY, dragRowKey) => {
+    const keys = latestReorderableKeysRef.current[mainCategory] || [];
+    if (keys.length === 0) return null;
+
+    const sectionMap = rowElementsRef.current[mainCategory];
+    if (!sectionMap) return dragRowKey;
+
+    const rects = [];
+    for (const key of keys) {
+      const el = sectionMap.get(key);
+      if (el) {
+        rects.push({ key, rect: el.getBoundingClientRect() });
+      }
     }
-  };
+    if (rects.length === 0) return dragRowKey;
 
-  const handleDropOnReorderableRow = (e, mainCategory, targetRowKey, reorderableRows) => {
-    e.preventDefault();
-    const activeMeta = dragState || dragMetaRef.current;
-    const activeDragKey = activeMeta?.mainCategory === mainCategory ? activeMeta.dragRowKey : null;
-    dragMetaRef.current = null;
-    setDragState(null);
-    if (!activeDragKey || activeDragKey === targetRowKey) return;
+    if (clientY <= rects[0].rect.top) {
+      return rects[0].key;
+    }
+    const lastEntry = rects[rects.length - 1];
+    if (clientY >= lastEntry.rect.bottom) {
+      return lastEntry.key;
+    }
 
-    const currentKeys = reorderableRows.map((r) => r.rowKey);
+    for (const { key, rect } of rects) {
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return key;
+      }
+    }
+
+    let closestKey = dragRowKey;
+    let minDistance = Number.POSITIVE_INFINITY;
+    for (const { key, rect } of rects) {
+      const midY = rect.top + rect.height / 2;
+      const distance = Math.abs(clientY - midY);
+      if (distance < minDistance) {
+        minDistance = distance;
+        closestKey = key;
+      }
+    }
+    return closestKey;
+  }, []);
+
+  const commitReorder = useCallback((mainCategory, activeDragKey, targetRowKey) => {
+    if (!activeDragKey || !targetRowKey || activeDragKey === targetRowKey) return;
+
+    const currentKeys = latestReorderableKeysRef.current[mainCategory] || [];
     const fromIdx = currentKeys.indexOf(activeDragKey);
     const toIdx = currentKeys.indexOf(targetRowKey);
     if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
@@ -193,11 +239,283 @@ export default function AdminSubcategories({
       ...prev,
       [mainCategory]: nextKeys,
     }));
-  };
+  }, []);
+
+  const clearBodyDragLock = useCallback(() => {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('admin-subcategories-body-dragging');
+    }
+  }, []);
+
+  const cancelDragSession = useCallback(() => {
+    const session = dragSessionRef.current;
+    if (session) {
+      if (session.holdTimerId) {
+        clearTimeout(session.holdTimerId);
+      }
+      if (session.cleanup) {
+        session.cleanup();
+      }
+      dragSessionRef.current = null;
+    }
+    clearBodyDragLock();
+    setDragState(null);
+  }, [clearBodyDragLock]);
+
+  useEffect(() => {
+    return () => {
+      cancelDragSession();
+    };
+  }, [cancelDragSession]);
+
+  const activateDragSession = useCallback(
+    (session) => {
+      if (!session || session.active || dragSessionRef.current !== session) return;
+      session.active = true;
+      if (session.holdTimerId) {
+        clearTimeout(session.holdTimerId);
+        session.holdTimerId = null;
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.add('admin-subcategories-body-dragging');
+      }
+      try {
+        window.getSelection()?.removeAllRanges?.();
+      } catch (_) {}
+
+      const initialOverKey = resolveOverRowKey(
+        session.mainCategory,
+        session.lastY,
+        session.dragRowKey
+      );
+      session.overRowKey = initialOverKey;
+
+      setDragState({
+        mainCategory: session.mainCategory,
+        dragRowKey: session.dragRowKey,
+        dragLabel: session.dragLabel,
+        overRowKey: initialOverKey,
+        isTouch: session.mode === 'touch',
+      });
+
+      requestAnimationFrame(() => {
+        if (dragSessionRef.current === session && session.active) {
+          updateFloatingPreviewPosition(
+            session.lastX,
+            session.lastY,
+            session.mode === 'touch'
+          );
+        }
+      });
+    },
+    [resolveOverRowKey, updateFloatingPreviewPosition]
+  );
+
+  const handleRowPointerStart = useCallback(
+    (e, mode, mainCategory, rowKey, dragLabel, isSectionSaving) => {
+      if (isSectionSaving) return;
+      if (
+        e.target &&
+        e.target.closest &&
+        e.target.closest('button, a, input, select, textarea, [role="button"]')
+      ) {
+        return;
+      }
+
+      if (mode === 'mouse') {
+        if (e.button !== 0) return;
+        if (Date.now() - lastTouchTimestampRef.current < 500) return;
+      } else {
+        lastTouchTimestampRef.current = Date.now();
+        if (!e.touches || e.touches.length !== 1) {
+          cancelDragSession();
+          return;
+        }
+      }
+
+      cancelDragSession();
+
+      const point = mode === 'touch' ? e.touches[0] : e;
+      const startedOnHandle = Boolean(
+        e.target &&
+          e.target.closest &&
+          e.target.closest('.admin-subcategories__drag-handle, .admin-subcategories__order-cell')
+      );
+
+      const session = {
+        mode,
+        mainCategory,
+        dragRowKey: rowKey,
+        dragLabel,
+        startedOnHandle,
+        startX: point.clientX,
+        startY: point.clientY,
+        lastX: point.clientX,
+        lastY: point.clientY,
+        active: false,
+        overRowKey: null,
+        holdTimerId: null,
+        cleanup: null,
+      };
+
+      const finishSession = (shouldCommit) => {
+        if (dragSessionRef.current !== session) return;
+        const { active, mainCategory: sec, dragRowKey: dragKey, overRowKey } = session;
+        cancelDragSession();
+        if (shouldCommit && active && overRowKey && overRowKey !== dragKey) {
+          commitReorder(sec, dragKey, overRowKey);
+        }
+      };
+
+      if (mode === 'touch') {
+        const holdDelayMs = startedOnHandle ? 60 : 200;
+        const moveThresholdPx = startedOnHandle ? 4 : 8;
+
+        session.holdTimerId = window.setTimeout(() => {
+          activateDragSession(session);
+        }, holdDelayMs);
+
+        const handleTouchMove = (moveEvent) => {
+          if (dragSessionRef.current !== session) return;
+          if (!moveEvent.touches || moveEvent.touches.length !== 1) {
+            finishSession(false);
+            return;
+          }
+          const moveTouch = moveEvent.touches[0];
+          session.lastX = moveTouch.clientX;
+          session.lastY = moveTouch.clientY;
+
+          if (!session.active) {
+            const dx = Math.abs(moveTouch.clientX - session.startX);
+            const dy = Math.abs(moveTouch.clientY - session.startY);
+            if (dx > moveThresholdPx || dy > moveThresholdPx) {
+              if (startedOnHandle) {
+                activateDragSession(session);
+              } else {
+                // User is scrolling the page/table normally rather than holding to drag
+                finishSession(false);
+                return;
+              }
+            } else {
+              return;
+            }
+          }
+
+          if (moveEvent.cancelable) {
+            moveEvent.preventDefault();
+          }
+          try {
+            window.getSelection()?.removeAllRanges?.();
+          } catch (_) {}
+
+          updateFloatingPreviewPosition(moveTouch.clientX, moveTouch.clientY, true);
+          const nextOverKey = resolveOverRowKey(
+            session.mainCategory,
+            moveTouch.clientY,
+            session.dragRowKey
+          );
+          if (nextOverKey !== session.overRowKey) {
+            session.overRowKey = nextOverKey;
+            setDragState((prev) =>
+              prev ? { ...prev, overRowKey: nextOverKey } : prev
+            );
+          }
+        };
+
+        const handleTouchEnd = (endEvent) => {
+          if (dragSessionRef.current !== session) return;
+          lastTouchTimestampRef.current = Date.now();
+          if (session.active && endEvent.cancelable) {
+            endEvent.preventDefault();
+          }
+          finishSession(true);
+        };
+
+        const handleTouchCancel = () => {
+          finishSession(false);
+        };
+
+        window.addEventListener('touchmove', handleTouchMove, { passive: false });
+        window.addEventListener('touchend', handleTouchEnd, { passive: false });
+        window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+        session.cleanup = () => {
+          window.removeEventListener('touchmove', handleTouchMove, { passive: false });
+          window.removeEventListener('touchend', handleTouchEnd, { passive: false });
+          window.removeEventListener('touchcancel', handleTouchCancel, { passive: true });
+        };
+      } else {
+        const handleMouseMove = (moveEvent) => {
+          if (dragSessionRef.current !== session) return;
+          session.lastX = moveEvent.clientX;
+          session.lastY = moveEvent.clientY;
+
+          if (!session.active) {
+            const dx = Math.abs(moveEvent.clientX - session.startX);
+            const dy = Math.abs(moveEvent.clientY - session.startY);
+            if (dx < 4 && dy < 4) return;
+            activateDragSession(session);
+          }
+
+          try {
+            window.getSelection()?.removeAllRanges?.();
+          } catch (_) {}
+
+          updateFloatingPreviewPosition(moveEvent.clientX, moveEvent.clientY, false);
+          const nextOverKey = resolveOverRowKey(
+            session.mainCategory,
+            moveEvent.clientY,
+            session.dragRowKey
+          );
+          if (nextOverKey !== session.overRowKey) {
+            session.overRowKey = nextOverKey;
+            setDragState((prev) =>
+              prev ? { ...prev, overRowKey: nextOverKey } : prev
+            );
+          }
+        };
+
+        const handleMouseUp = () => {
+          finishSession(true);
+        };
+
+        const handleKeyDown = (keyEvent) => {
+          if (keyEvent.key === 'Escape') {
+            finishSession(false);
+          }
+        };
+
+        const handleWindowBlur = () => {
+          finishSession(false);
+        };
+
+        window.addEventListener('mousemove', handleMouseMove);
+        window.addEventListener('mouseup', handleMouseUp);
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('blur', handleWindowBlur);
+        session.cleanup = () => {
+          window.removeEventListener('mousemove', handleMouseMove);
+          window.removeEventListener('mouseup', handleMouseUp);
+          window.removeEventListener('keydown', handleKeyDown);
+          window.removeEventListener('blur', handleWindowBlur);
+        };
+      }
+
+      dragSessionRef.current = session;
+    },
+    [
+      activateDragSession,
+      cancelDragSession,
+      commitReorder,
+      resolveOverRowKey,
+      updateFloatingPreviewPosition,
+    ]
+  );
 
   const renderSection = ({ title, subtitle, mainCategory, badgeVariant, rows, addButtonLabel }) => {
     const isSectionSaving = savingSection === mainCategory || (isSaving && !savingSection);
     const { pinnedRows, reorderableRows } = splitAndApplyDraft(rows, mainCategory);
+    latestReorderableKeysRef.current[mainCategory] = reorderableRows.map((r) => r.rowKey);
+    const isSectionDragging = dragState?.mainCategory === mainCategory;
     const { hasChanges } = getPendingUpdatesForSection(rows, mainCategory);
     const displayRows = [
       ...pinnedRows.map((entry) => ({
@@ -220,7 +538,12 @@ export default function AdminSubcategories({
         : -1;
 
     return (
-      <section className="admin-card admin-subcategories__section" aria-label={title}>
+      <section
+        className={`admin-card admin-subcategories__section ${
+          isSectionDragging ? 'admin-subcategories__section--dragging' : ''
+        }`}
+        aria-label={title}
+      >
         <div className="admin-subcategories__section-header">
           <div className="admin-subcategories__section-meta">
             <div className="admin-subcategories__section-title-row">
@@ -323,21 +646,40 @@ export default function AdminSubcategories({
                   return (
                     <tr
                       key={rowKey}
+                      ref={
+                        !isLocked
+                          ? (el) => registerRowElement(mainCategory, rowKey, el)
+                          : undefined
+                      }
                       data-row-label={sub.label}
                       data-position={displayPosition}
                       data-locked={isLocked ? 'true' : 'false'}
-                      draggable={!isLocked && !isSectionSaving}
-                      onDragStart={!isLocked ? (e) => handleDragStartRow(e, mainCategory, rowKey) : undefined}
-                      onDragOver={!isLocked ? (e) => handleDragOverReorderableRow(e, mainCategory, rowKey) : undefined}
-                      onDrop={
+                      onMouseDown={
                         !isLocked
-                          ? (e) => handleDropOnReorderableRow(e, mainCategory, rowKey, reorderableRows)
+                          ? (e) =>
+                              handleRowPointerStart(
+                                e,
+                                'mouse',
+                                mainCategory,
+                                rowKey,
+                                sub.label,
+                                isSectionSaving
+                              )
                           : undefined
                       }
-                      onDragEnd={() => {
-                        dragMetaRef.current = null;
-                        setDragState(null);
-                      }}
+                      onTouchStart={
+                        !isLocked
+                          ? (e) =>
+                              handleRowPointerStart(
+                                e,
+                                'touch',
+                                mainCategory,
+                                rowKey,
+                                sub.label,
+                                isSectionSaving
+                              )
+                          : undefined
+                      }
                       className={`admin-subcategories__row ${
                         isLocked ? 'admin-subcategories__row--locked' : 'admin-subcategories__row--draggable'
                       } ${isBeingDragged ? 'admin-subcategories__row--dragging' : ''} ${dropDirectionClass}`}
@@ -506,6 +848,24 @@ export default function AdminSubcategories({
           addButtonLabel: '+ ADD OBJECTS TAB',
         })}
       </div>
+
+      {dragState && (
+        <div
+          ref={floatingPreviewRef}
+          className="admin-subcategories__drag-preview"
+          aria-hidden="true"
+        >
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+            <circle cx="5.5" cy="3.5" r="1.3" />
+            <circle cx="10.5" cy="3.5" r="1.3" />
+            <circle cx="5.5" cy="8" r="1.3" />
+            <circle cx="10.5" cy="8" r="1.3" />
+            <circle cx="5.5" cy="12.5" r="1.3" />
+            <circle cx="10.5" cy="12.5" r="1.3" />
+          </svg>
+          <span>{dragState.dragLabel}</span>
+        </div>
+      )}
     </div>
   );
 }

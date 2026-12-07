@@ -89,6 +89,9 @@
 
 .admin-subcategories__row--draggable {
   cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 
@@ -96,17 +99,34 @@
   cursor: grabbing;
 }
 
+.admin-subcategories__section--dragging .admin-table-responsive {
+  touch-action: none;
+}
+
+.admin-subcategories__section--dragging,
+.admin-subcategories__section--dragging *,
+body.admin-subcategories-body-dragging {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .admin-subcategories__row--dragging {
-  opacity: 0.45;
-  background-color: #f8fafc;
+  opacity: 0.6;
+  background-color: #eef2ff;
+}
+
+.admin-subcategories__row--dragging .admin-subcategories__drag-handle {
+  color: #0f172a;
+  background-color: #e2e8f0;
 }
 
 .admin-subcategories__row--drop-above td {
-  box-shadow: inset 0 2px 0 #0f172a;
+  box-shadow: inset 0 2.5px 0 #0f172a;
 }
 
 .admin-subcategories__row--drop-below td {
-  box-shadow: inset 0 -2px 0 #0f172a;
+  box-shadow: inset 0 -2.5px 0 #0f172a;
 }
 
 .admin-subcategories__row--locked {
@@ -117,6 +137,10 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .admin-subcategories__drag-handle {
@@ -128,6 +152,10 @@
   border-radius: 5px;
   color: #94a3b8;
   cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -171,4 +199,203 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   color: #64748b;
+}
+
+.admin-subcategories__drag-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+  transform: translate3d(-9999px, -9999px, 0);
+}
+
+/* Mobile Responsive Layout */
+@media (max-width: 768px) {
+  .admin-subcategories__sections {
+    gap: 16px;
+  }
+
+  .admin-subcategories__section-header {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .admin-subcategories__section-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .admin-subcategories__section-actions .admin-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .admin-subcategories__section .admin-table-responsive {
+    overflow-x: visible;
+  }
+
+  .admin-subcategories__section .admin-table,
+  .admin-subcategories__section .admin-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-subcategories__section .admin-table thead {
+    display: none;
+  }
+
+  .admin-subcategories__section .admin-table tbody tr:not(.admin-subcategories__row) {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-subcategories__section .admin-table tbody tr:not(.admin-subcategories__row) td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .admin-subcategories__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    box-sizing: border-box;
+  }
+
+  .admin-subcategories__row:last-child {
+    border-bottom: none;
+  }
+
+  .admin-subcategories__row--locked {
+    background-color: #fafafa;
+  }
+
+  .admin-subcategories__row--dragging {
+    opacity: 0.6;
+    background-color: #eef2ff;
+  }
+
+  .admin-subcategories__section .admin-subcategories__row td {
+    padding: 0;
+    border-bottom: none;
+    background-color: transparent;
+    box-sizing: border-box;
+  }
+
+  .admin-subcategories__section .admin-subcategories__row:hover td {
+    background-color: transparent;
+  }
+
+  /* 1: Order */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(1) {
+    order: 1;
+    flex: 0 0 auto;
+  }
+
+  /* 2: Label */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(2) {
+    order: 2;
+    flex: 1 1 0%;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  /* 3: Actions */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(6) {
+    order: 3;
+    flex: 0 0 auto;
+    margin-left: auto;
+    text-align: right;
+  }
+
+  /* 4: Target Route */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(3) {
+    order: 4;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    font-size: 11.5px;
+    line-height: 1.35;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  /* 5: Glow Effect */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(4) {
+    order: 5;
+    flex: 0 0 auto;
+  }
+
+  /* 6: Status */
+  .admin-subcategories__section .admin-subcategories__row td:nth-child(5) {
+    order: 6;
+    flex: 0 0 auto;
+  }
+
+  .admin-subcategories__drag-handle {
+    width: 28px;
+    height: 30px;
+  }
+
+  .admin-subcategories__row--drop-above td,
+  .admin-subcategories__row--drop-below td {
+    box-shadow: none;
+  }
+
+  .admin-subcategories__row--drop-above {
+    box-shadow: inset 0 3px 0 #0f172a;
+  }
+
+  .admin-subcategories__row--drop-below {
+    box-shadow: inset 0 -3px 0 #0f172a;
+  }
+}
+
+@media (max-width: 420px) {
+  .admin-subcategories__section-header {
+    padding: 12px;
+  }
+
+  .admin-subcategories__section-title {
+    font-size: 13px;
+  }
+
+  .admin-subcategories__row {
+    padding: 11px 12px;
+    column-gap: 8px;
+    row-gap: 7px;
+  }
+
+  .admin-subcategories__locked-order {
+    padding: 3px 6px;
+    gap: 5px;
+    font-size: 12px;
+  }
 }
