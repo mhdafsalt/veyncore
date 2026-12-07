@@ -94,12 +94,12 @@
   gap: 8px;
   width: 100%;
   height: 38px;
-  background: #0f172a;
-  border: 1px solid #0f172a;
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #ffffff;
+  color: #0f172a;
   text-decoration: none;
   cursor: pointer;
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
@@ -108,11 +108,11 @@
 }
 
 .admin-sidebar__live-site-btn:hover {
-  background: #1e293b;
-  border-color: #1e293b;
-  color: #ffffff;
+  background: #cbd5e1;
+  border-color: #94a3b8;
+  color: #0f172a;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
 .admin-sidebar__live-site-btn:active {
@@ -121,7 +121,7 @@
 
 .admin-sidebar__live-icon {
   flex-shrink: 0;
-  stroke: #38bdf8;
+  stroke: #0284c7;
 }
 
 .admin-sidebar__external-icon {
