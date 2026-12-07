@@ -22,17 +22,17 @@ const EMPTY_CART_COLLECTIONS = [
     id: 'veyn-selects-all-drops',
     eyebrow: 'ALL DROPS',
     title: 'VEYN-SELECTS',
-    image: '/images/hero/heroimg01.jpg',
+    image: '/images/cartbg01.png',
     href: '/collections/all-drops',
-    objectPosition: 'center 42%',
+    objectPosition: 'center center',
   },
   {
     id: 'veyn-objects-all-drops',
     eyebrow: 'ALL DROPS',
     title: 'VEYN-OBJECTS',
-    image: '/images/hero/ObjectHero01.png',
+    image: '/images/cartbg02.png',
     href: '/collections/objects-drops',
-    objectPosition: 'center 46%',
+    objectPosition: 'center center',
   },
 ];
 
