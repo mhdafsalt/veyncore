@@ -247,7 +247,15 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   onShare,
 }) {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [prevProductKey, setPrevProductKey] = useState(productKey);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+
+  if (prevProductKey !== productKey) {
+    setPrevProductKey(productKey);
+    if (currentImageIndex !== 0) {
+      setCurrentImageIndex(0);
+    }
+  }
 
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { API_BASE_URL } from '@/lib/constants';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
 import {
   normalizeSizeName,
   normalizeSizeList,
@@ -12,6 +12,7 @@ import {
   generateStableVariantId,
   generateVariantSku,
   computeInventorySummary,
+  deriveProductImagesFromColors,
 } from '@/lib/inventoryUtils';
 
 const QUICK_COLOR_PRESETS = [
@@ -28,18 +29,54 @@ export default function ColorVariantInventoryEditor({
   setFormData,
   isObjectCategory = false,
   onInventoryError,
+  onUploadStateChange = null,
   onTrackSessionUpload = null,
+  onRemoveSessionUpload = null,
 }) {
   const colorVariants = Array.isArray(formData?.colorVariants) ? formData.colorVariants : [];
-  const mainImages = Array.isArray(formData?.images)
-    ? formData.images.map((u) => String(u || '').trim()).filter(Boolean)
-    : [];
 
   const [sizeDrafts, setSizeDrafts] = useState({});
   const [urlDrafts, setUrlDrafts] = useState({});
+  const [urlInputOpenMap, setUrlInputOpenMap] = useState({});
   const [uploadingColorId, setUploadingColorId] = useState('');
+  const [uploadProgressMap, setUploadProgressMap] = useState({});
+  const [uploadLabelMap, setUploadLabelMap] = useState({});
+  const [colorUploadErrors, setColorUploadErrors] = useState({});
+  const [colorUploadNotices, setColorUploadNotices] = useState({});
   const [pendingColorRemove, setPendingColorRemove] = useState(null);
   const [pendingSizeRemove, setPendingSizeRemove] = useState(null);
+
+  const localPreviewUrlsRef = useRef(new Map());
+  const fingerprintByColorUrlRef = useRef(new Map());
+  const uploadedFingerprintsByColorRef = useRef(new Map());
+  const activeUploadLockRef = useRef(false);
+  const activeXhrRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof onUploadStateChange === 'function') {
+      onUploadStateChange({ isUploading: Boolean(uploadingColorId) });
+    }
+  }, [uploadingColorId, onUploadStateChange]);
+
+  useEffect(() => {
+    const localPreviewMap = localPreviewUrlsRef.current;
+    return () => {
+      if (typeof onUploadStateChange === 'function') {
+        onUploadStateChange({ isUploading: false });
+      }
+      if (activeXhrRef.current) {
+        try {
+          activeXhrRef.current.abort();
+        } catch {}
+      }
+      localPreviewMap.forEach((blobUrl) => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {}
+      });
+      localPreviewMap.clear();
+    };
+  }, [onUploadStateChange]);
 
   const summary = useMemo(
     () =>
@@ -99,11 +136,16 @@ export default function ColorVariantInventoryEditor({
               .map((sv) => sv?.size)
           )
       );
+      const derivedMedia = deriveProductImagesFromColors(nextColors);
+      const hadAnyColorImg = derivedMedia.images.length > 0;
+
       return {
         ...prev,
         inventoryMode: 'color_size',
         hasColorVariants: true,
         colorVariants: nextColors,
+        images: hadAnyColorImg ? derivedMedia.images : [],
+        thumbnail: hadAnyColorImg ? derivedMedia.thumbnail : '',
         availableSizes: derivedSizes.length > 0 ? derivedSizes.join(', ') : prev.availableSizes,
         stock: calc.totalPhysicalStock,
         reservedStock: calc.totalReservedStock,
@@ -195,6 +237,17 @@ export default function ColorVariantInventoryEditor({
     ]);
   };
 
+  const handleMoveColorOrder = (fromIndex, toIndex) => {
+    if (toIndex < 0 || toIndex >= colorVariants.length || fromIndex === toIndex) return;
+    if (onInventoryError) onInventoryError('');
+    syncFormColorVariants((curr) => {
+      const next = [...curr];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  };
+
   const handleUpdateColorField = (colorId, patch) => {
     if (onInventoryError) onInventoryError('');
     syncFormColorVariants((curr) =>
@@ -205,7 +258,7 @@ export default function ColorVariantInventoryEditor({
   const handleRequestRemoveColor = (color) => {
     if (colorVariants.length <= 1) {
       if (onInventoryError) {
-        onInventoryError('At least one color variant is required in Color Variants mode.');
+        onInventoryError('At least one color is required when using Product Colors.');
       }
       return;
     }
@@ -216,7 +269,7 @@ export default function ColorVariantInventoryEditor({
     if (colorReserved > 0) {
       if (onInventoryError) {
         onInventoryError(
-          `Cannot remove color "${color.name}" because ${colorReserved} unit(s) are currently reserved by open orders.`
+          `Cannot remove "${color.name}" because ${colorReserved} unit(s) are currently reserved by open orders.`
         );
       }
       return;
@@ -268,7 +321,7 @@ export default function ColorVariantInventoryEditor({
     if (!/^\d+$/.test(String(rawValue).trim())) {
       if (onInventoryError) {
         onInventoryError(
-          `Stock for ${color.name} / ${targetSv.size} must be a whole non-negative integer.`
+          `Stock for ${color.name} / ${targetSv.size} must be a whole number (0 or higher).`
         );
       }
       return;
@@ -305,7 +358,7 @@ export default function ColorVariantInventoryEditor({
     if (delta < 0 && current <= reserved && reserved > 0) {
       if (onInventoryError) {
         onInventoryError(
-          `${color.name} / ${sv.size} has ${reserved} unit(s) reserved and cannot drop lower.`
+          `${color.name} / ${sv.size} has ${reserved} unit(s) reserved and cannot go lower.`
         );
       }
       return;
@@ -508,7 +561,7 @@ export default function ColorVariantInventoryEditor({
   const handleRequestRemoveSizeFromColor = (color, sv) => {
     if ((color.sizeVariants || []).length <= 1) {
       if (onInventoryError) {
-        onInventoryError(`Color "${color.name}" must keep at least one size variant.`);
+        onInventoryError(`Color "${color.name}" must keep at least one size.`);
       }
       return;
     }
@@ -562,59 +615,130 @@ export default function ColorVariantInventoryEditor({
     if (onInventoryError) onInventoryError('');
   };
 
-  const handleUploadColorImages = async (colorId, fileList) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleUploadColorImages = async (colorId, pickedFiles) => {
+    if (!pickedFiles || pickedFiles.length === 0) return;
+    if (activeUploadLockRef.current) return;
+
+    activeUploadLockRef.current = true;
     setUploadingColorId(colorId);
+    setUploadProgressMap((prev) => ({ ...prev, [colorId]: 5 }));
+    setUploadLabelMap((prev) => ({ ...prev, [colorId]: 'Checking selected images...' }));
+    setColorUploadErrors((prev) => ({ ...prev, [colorId]: [] }));
+    setColorUploadNotices((prev) => ({ ...prev, [colorId]: null }));
     if (onInventoryError) onInventoryError('');
+
+    const getColorFpSet = () => {
+      if (!uploadedFingerprintsByColorRef.current.has(colorId)) {
+        uploadedFingerprintsByColorRef.current.set(colorId, new Set());
+      }
+      return uploadedFingerprintsByColorRef.current.get(colorId);
+    };
+
     try {
-      const token =
-        typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
-      const form = new FormData();
-      Array.from(fileList).forEach((f) => form.append('files', f));
-
-      const res = await fetch(`${API_BASE_URL}/api/upload/unified`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: form,
+      const fpSet = getColorFpSet();
+      const { uploadedEntries, errors } = await uploadMediaFilesBatch({
+        files: pickedFiles,
+        allowGif: false,
+        allowVideo: false,
+        isDuplicateFingerprint: (fp) => fpSet.has(fp),
+        onProgress: (pct) =>
+          setUploadProgressMap((prev) => ({ ...prev, [colorId]: Math.max(5, pct) })),
+        onStatusLabel: (label) =>
+          setUploadLabelMap((prev) => ({ ...prev, [colorId]: label })),
+        onRegisterXhr: (xhr) => {
+          activeXhrRef.current = xhr;
+        },
       });
-      const json = await res.json().catch(() => ({}));
-      const uploadedUrls = Array.isArray(json?.uploaded)
-        ? json.uploaded
-            .filter((item) => item?.url && (!item.mediaCategory || item.mediaCategory === 'image'))
-            .map((item) => String(item.url).trim())
-        : [];
 
-      if (uploadedUrls.length === 0) {
-        throw new Error(json?.message || 'No valid static images were uploaded for this color.');
+      const uploadedUrls = [];
+      for (const item of uploadedEntries) {
+        const assetUrl = String(item?.asset?.url || '').trim();
+        if (!assetUrl) continue;
+        uploadedUrls.push(assetUrl);
+
+        if (item.fingerprint) {
+          fpSet.add(item.fingerprint);
+          fingerprintByColorUrlRef.current.set(`${colorId}::${assetUrl}`, item.fingerprint);
+        }
+        if (item.canLocalPreview && item.localFile && !localPreviewUrlsRef.current.has(assetUrl)) {
+          try {
+            localPreviewUrlsRef.current.set(assetUrl, URL.createObjectURL(item.localFile));
+          } catch {}
+        }
+        if (typeof onTrackSessionUpload === 'function') {
+          onTrackSessionUpload(assetUrl);
+        }
       }
 
-      if (typeof onTrackSessionUpload === 'function') {
-        uploadedUrls.forEach((u) => onTrackSessionUpload(u));
+      if (uploadedUrls.length > 0) {
+        syncFormColorVariants((curr) =>
+          curr.map((c) => {
+            if (c.colorId !== colorId) return c;
+            const existing = Array.isArray(c.images) ? c.images : [];
+            const nextImgs = [...existing];
+            uploadedUrls.forEach((u) => {
+              if (!nextImgs.includes(u)) nextImgs.push(u);
+            });
+            return { ...c, images: nextImgs };
+          })
+        );
       }
 
-      syncFormColorVariants((curr) =>
-        curr.map((c) => {
-          if (c.colorId !== colorId) return c;
-          const existing = Array.isArray(c.images) ? c.images : [];
-          const nextImgs = [...existing];
-          uploadedUrls.forEach((u) => {
-            if (!nextImgs.includes(u)) nextImgs.push(u);
-          });
-          return { ...c, images: nextImgs };
-        })
-      );
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: errors }));
+      if (errors.length > 0 && uploadedUrls.length > 0) {
+        setColorUploadNotices((prev) => ({
+          ...prev,
+          [colorId]: {
+            type: 'warning',
+            text: `${uploadedUrls.length} uploaded, ${errors.length} could not be added.`,
+          },
+        }));
+      } else if (errors.length > 0) {
+        setColorUploadNotices((prev) => ({
+          ...prev,
+          [colorId]: {
+            type: 'error',
+            text: 'Image upload failed. Please check the message below.',
+          },
+        }));
+      } else if (uploadedUrls.length > 0) {
+        setColorUploadNotices((prev) => ({
+          ...prev,
+          [colorId]: {
+            type: 'success',
+            text: `✓ ${uploadedUrls.length} image${uploadedUrls.length > 1 ? 's' : ''} uploaded`,
+          },
+        }));
+      }
     } catch (err) {
-      if (onInventoryError) {
-        onInventoryError(err?.message || 'Failed to upload color images.');
-      }
+      const msg = err?.message || 'Failed to upload color images.';
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: [msg] }));
+      setColorUploadNotices((prev) => ({
+        ...prev,
+        [colorId]: { type: 'error', text: msg },
+      }));
+      if (onInventoryError) onInventoryError(msg);
     } finally {
+      activeUploadLockRef.current = false;
+      activeXhrRef.current = null;
       setUploadingColorId('');
+      setUploadProgressMap((prev) => {
+        const next = { ...prev };
+        delete next[colorId];
+        return next;
+      });
+      setUploadLabelMap((prev) => {
+        const next = { ...prev };
+        delete next[colorId];
+        return next;
+      });
     }
   };
 
   const handleAddColorImageUrl = (colorId) => {
     const rawUrl = String(urlDrafts[colorId] || '').trim();
     if (!rawUrl) return;
+    if (onInventoryError) onInventoryError('');
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
@@ -624,17 +748,26 @@ export default function ColorVariantInventoryEditor({
       })
     );
     setUrlDrafts((prev) => ({ ...prev, [colorId]: '' }));
+    setUrlInputOpenMap((prev) => ({ ...prev, [colorId]: false }));
   };
 
-  const handleToggleMainImageOnColor = (colorId, url) => {
+  const handleMoveColorImage = (colorId, fromIndex, toIndex) => {
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
-        const existing = Array.isArray(c.images) ? c.images : [];
-        const nextImgs = existing.includes(url)
-          ? existing.filter((u) => u !== url)
-          : [...existing, url];
-        return { ...c, images: nextImgs };
+        const existing = Array.isArray(c.images) ? [...c.images] : [];
+        if (
+          fromIndex < 0 ||
+          fromIndex >= existing.length ||
+          toIndex < 0 ||
+          toIndex >= existing.length ||
+          fromIndex === toIndex
+        ) {
+          return c;
+        }
+        const [moved] = existing.splice(fromIndex, 1);
+        existing.splice(toIndex, 0, moved);
+        return { ...c, images: existing };
       })
     );
   };
@@ -653,23 +786,51 @@ export default function ColorVariantInventoryEditor({
   };
 
   const handleRemoveColorImage = (colorId, imgUrl) => {
-    syncFormColorVariants((curr) =>
-      curr.map((c) => {
+    const fpKey = `${colorId}::${imgUrl}`;
+    const fp = fingerprintByColorUrlRef.current.get(fpKey);
+    if (fp) {
+      fingerprintByColorUrlRef.current.delete(fpKey);
+      uploadedFingerprintsByColorRef.current.get(colorId)?.delete(fp);
+    }
+
+    syncFormColorVariants((curr) => {
+      const nextColors = curr.map((c) => {
         if (c.colorId !== colorId) return c;
         return {
           ...c,
           images: (c.images || []).filter((u) => u !== imgUrl),
         };
-      })
-    );
+      });
+
+      const stillUsedAnywhere = nextColors.some(
+        (c) => Array.isArray(c.images) && c.images.includes(imgUrl)
+      );
+      if (!stillUsedAnywhere) {
+        const localUrl = localPreviewUrlsRef.current.get(imgUrl);
+        if (localUrl) {
+          try {
+            URL.revokeObjectURL(localUrl);
+          } catch {}
+          localPreviewUrlsRef.current.delete(imgUrl);
+        }
+        if (typeof onRemoveSessionUpload === 'function') {
+          onRemoveSessionUpload(imgUrl);
+        }
+      }
+      return nextColors;
+    });
   };
 
   return (
     <div className="color-variants-editor" data-testid="color-variants-editor">
+      <p className="color-variants-editor__intro">
+        Add each color you sell below. Upload photos, choose a color swatch, and set sizes and stock for every color.
+      </p>
+
       {/* Top Action & Quick Color Presets */}
       <div className="color-variants-editor__toolbar">
         <div className="product-modal__inventory-presets">
-          <span className="product-modal__inventory-presets-label">Quick add color:</span>
+          <span className="product-modal__inventory-presets-label">Quick colors:</span>
           {QUICK_COLOR_PRESETS.map((preset) => {
             const exists = colorVariants.some(
               (c) => normalizeColorName(c?.name).toLowerCase() === preset.name.toLowerCase()
@@ -709,7 +870,7 @@ export default function ColorVariantInventoryEditor({
           <div className="product-modal__removal-confirm-text">
             <strong>Confirm removing color &ldquo;{pendingColorRemove.name}&rdquo;</strong>
             <span>
-              This color still has {pendingColorRemove.stock} physical unit(s) configured.
+              This color currently has {pendingColorRemove.stock} unit(s) in stock.
             </span>
           </div>
           <div className="product-modal__removal-confirm-actions">
@@ -738,7 +899,7 @@ export default function ColorVariantInventoryEditor({
             <strong>
               Confirm removing {pendingSizeRemove.colorName} / {pendingSizeRemove.size}
             </strong>
-            <span>This size variant holds {pendingSizeRemove.stock} physical unit(s).</span>
+            <span>This size currently has {pendingSizeRemove.stock} unit(s) in stock.</span>
           </div>
           <div className="product-modal__removal-confirm-actions">
             <button
@@ -767,12 +928,19 @@ export default function ColorVariantInventoryEditor({
             totalReservedStock: 0,
             totalAvailableStock: 0,
           };
+          const colorLabel = color.name?.trim() || `Color #${colorIndex + 1}`;
           const cleanNameKey = normalizeColorName(color.name).toLowerCase();
           const hasDupName = cleanNameKey && duplicateColorNameSet.has(cleanNameKey);
           const hexValid = Boolean(normalizeHexColor(color.hex));
           const colorReserved = cSummary.totalReservedStock;
           const colorImages = Array.isArray(color.images) ? color.images : [];
           const sizeRows = Array.isArray(color.sizeVariants) ? color.sizeVariants : [];
+          const isColorUploading = uploadingColorId === color.colorId;
+          const colorPct = uploadProgressMap[color.colorId] || 0;
+          const colorUploadLabel = uploadLabelMap[color.colorId] || 'Uploading images...';
+          const perColorErrors = colorUploadErrors[color.colorId] || [];
+          const perColorNotice = colorUploadNotices[color.colorId] || null;
+          const inputId = `color-image-input-${color.colorId}`;
 
           return (
             <section
@@ -782,215 +950,326 @@ export default function ColorVariantInventoryEditor({
             >
               {/* Color Header Controls */}
               <div className="color-variant-card__header">
-                <div className="color-variant-card__identity">
-                  <span className="color-variant-card__index">#{colorIndex + 1}</span>
-                  <input
-                    type="color"
-                    className="color-variant-card__color-picker"
-                    value={normalizeHexColor(color.hex) || '#111827'}
-                    onChange={(e) =>
-                      handleUpdateColorField(color.colorId, {
-                        hex: e.target.value.toUpperCase(),
-                      })
-                    }
-                    aria-label={`Color swatch for ${color.name || `color ${colorIndex + 1}`}`}
-                  />
-                  <input
-                    type="text"
-                    className={`admin-form-input color-variant-card__name-input ${
-                      hasDupName ? 'color-variant-card__input--error' : ''
-                    }`}
-                    value={color.name || ''}
-                    onChange={(e) =>
-                      handleUpdateColorField(color.colorId, { name: e.target.value })
-                    }
-                    placeholder="Color Name (e.g. Red)"
-                    aria-label={`Color name #${colorIndex + 1}`}
-                  />
-                  <input
-                    type="text"
-                    className={`admin-form-input color-variant-card__hex-input ${
-                      !hexValid ? 'color-variant-card__input--error' : ''
-                    }`}
-                    value={color.hex || ''}
-                    onChange={(e) =>
-                      handleUpdateColorField(color.colorId, { hex: e.target.value.toUpperCase() })
-                    }
-                    placeholder="#111827"
-                    maxLength={7}
-                    aria-label={`HEX code for ${color.name || `color ${colorIndex + 1}`}`}
-                  />
-                </div>
+                <div className="color-variant-card__top-bar">
+                  <div className="color-variant-card__top-left">
+                    <span className="color-variant-card__index">
+                      {colorIndex === 0 ? '#1 DEFAULT' : `COLOR #${colorIndex + 1}`}
+                    </span>
+                    <span
+                      className={`product-modal__inventory-status-pill ${
+                        cSummary.totalAvailableStock > 0 && color.isActive !== false
+                          ? 'product-modal__inventory-status-pill--ok'
+                          : 'product-modal__inventory-status-pill--out'
+                      }`}
+                    >
+                      {cSummary.totalAvailableStock} in stock
+                    </span>
+                  </div>
 
-                <div className="color-variant-card__header-actions">
-                  <span
-                    className={`product-modal__inventory-status-pill ${
-                      cSummary.totalAvailableStock > 0 && color.isActive !== false
-                        ? 'product-modal__inventory-status-pill--ok'
-                        : 'product-modal__inventory-status-pill--out'
-                    }`}
-                  >
-                    AVAIL {cSummary.totalAvailableStock} / {cSummary.totalPhysicalStock}
-                  </span>
+                  <div className="color-variant-card__header-actions">
+                    {colorVariants.length > 1 && (
+                      <div className="color-variant-card__order-btns">
+                        <button
+                          type="button"
+                          className="product-modal__variant-action-btn"
+                          disabled={colorIndex === 0}
+                          onClick={() => handleMoveColorOrder(colorIndex, colorIndex - 1)}
+                          title="Move this color up"
+                          aria-label={`Move ${colorLabel} up`}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="product-modal__variant-action-btn"
+                          disabled={colorIndex === colorVariants.length - 1}
+                          onClick={() => handleMoveColorOrder(colorIndex, colorIndex + 1)}
+                          title="Move this color down"
+                          aria-label={`Move ${colorLabel} down`}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
 
-                  <label className="color-variant-card__active-toggle">
-                    <input
-                      type="checkbox"
-                      checked={color.isActive !== false}
-                      onChange={(e) => {
-                        if (!e.target.checked && colorReserved > 0) {
-                          if (onInventoryError) {
-                            onInventoryError(
-                              `Color "${color.name}" has ${colorReserved} reserved unit(s); confirm or release open orders before deactivating.`
-                            );
-                          }
-                          return;
-                        }
-                        handleUpdateColorField(color.colorId, { isActive: e.target.checked });
-                      }}
-                    />
-                    <span>{color.isActive !== false ? 'Active' : 'Hidden'}</span>
-                  </label>
-
-                  <button
-                    type="button"
-                    className="product-modal__variant-action-btn product-modal__variant-action-btn--remove"
-                    onClick={() => handleRequestRemoveColor(color)}
-                    disabled={colorVariants.length <= 1 || colorReserved > 0}
-                    title={
-                      colorReserved > 0
-                        ? `Cannot remove color with ${colorReserved} reserved unit(s)`
-                        : colorVariants.length <= 1
-                        ? 'At least one color is required'
-                        : `Remove color ${color.name}`
-                    }
-                  >
-                    Remove Color
-                  </button>
-                </div>
-              </div>
-
-              {/* Color-Specific Images Panel */}
-              <div className="color-variant-card__images-box">
-                <div className="color-variant-card__images-header">
-                  <span className="color-variant-card__section-label">
-                    COLOR IMAGES ({colorImages.length})
-                  </span>
-                  <div className="color-variant-card__images-actions">
-                    <label className="color-variant-card__upload-btn">
+                    <label className="color-variant-card__active-toggle">
                       <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
-                        multiple
-                        hidden
-                        disabled={uploadingColorId === color.colorId}
+                        type="checkbox"
+                        checked={color.isActive !== false}
                         onChange={(e) => {
-                          handleUploadColorImages(color.colorId, e.target.files);
-                          e.target.value = '';
+                          if (!e.target.checked && colorReserved > 0) {
+                            if (onInventoryError) {
+                              onInventoryError(
+                                `Color "${color.name}" has ${colorReserved} reserved unit(s); confirm or release open orders before hiding.`
+                              );
+                            }
+                            return;
+                          }
+                          handleUpdateColorField(color.colorId, { isActive: e.target.checked });
                         }}
                       />
-                      {uploadingColorId === color.colorId ? 'Uploading...' : '+ Upload Images'}
+                      <span>{color.isActive !== false ? 'Visible' : 'Hidden'}</span>
                     </label>
 
-                    <div className="color-variant-card__url-add">
-                      <input
-                        type="text"
-                        className="admin-form-input color-variant-card__url-input"
-                        placeholder="Paste image URL..."
-                        value={urlDrafts[color.colorId] || ''}
-                        onChange={(e) =>
-                          setUrlDrafts((prev) => ({ ...prev, [color.colorId]: e.target.value }))
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddColorImageUrl(color.colorId);
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="product-modal__variant-action-btn"
-                        onClick={() => handleAddColorImageUrl(color.colorId)}
-                      >
-                        Add URL
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="product-modal__variant-action-btn product-modal__variant-action-btn--remove"
+                      onClick={() => handleRequestRemoveColor(color)}
+                      disabled={colorVariants.length <= 1 || colorReserved > 0}
+                      title={
+                        colorReserved > 0
+                          ? `Cannot remove color with ${colorReserved} reserved unit(s)`
+                          : colorVariants.length <= 1
+                          ? 'At least one color is required'
+                          : `Remove ${colorLabel}`
+                      }
+                    >
+                      Remove Color
+                    </button>
                   </div>
                 </div>
 
-                {mainImages.length > 0 && (
-                  <div className="color-variant-card__main-picker">
-                    <span className="color-variant-card__picker-label">Link from main gallery:</span>
-                    {mainImages.map((imgUrl, idx) => {
-                      const isLinked = colorImages.includes(imgUrl);
-                      return (
-                        <button
-                          key={imgUrl}
-                          type="button"
-                          className={`color-variant-card__main-pick-btn ${
-                            isLinked ? 'color-variant-card__main-pick-btn--active' : ''
-                          }`}
-                          onClick={() => handleToggleMainImageOnColor(color.colorId, imgUrl)}
-                          title={isLinked ? 'Remove from this color' : 'Assign to this color'}
-                        >
-                          <img
-                            src={optimizeImageUrl(imgUrl, 120)}
-                            alt={`Main #${idx + 1}`}
-                            className="color-variant-card__main-pick-img"
-                          />
-                          <span>{isLinked ? `✓ #${idx + 1}` : `#${idx + 1}`}</span>
-                        </button>
-                      );
-                    })}
+                <div className="color-variant-card__identity">
+                  <div className="color-variant-card__field-group color-variant-card__field-group--swatch">
+                    <label className="color-variant-card__mini-label">Color</label>
+                    <input
+                      type="color"
+                      className="color-variant-card__color-picker"
+                      value={normalizeHexColor(color.hex) || '#111827'}
+                      onChange={(e) =>
+                        handleUpdateColorField(color.colorId, {
+                          hex: e.target.value.toUpperCase(),
+                        })
+                      }
+                      aria-label={`Color swatch for ${colorLabel}`}
+                    />
+                  </div>
+                  <div className="color-variant-card__field-group color-variant-card__field-group--name">
+                    <label className="color-variant-card__mini-label">Color Name</label>
+                    <input
+                      type="text"
+                      className={`admin-form-input color-variant-card__name-input ${
+                        hasDupName ? 'color-variant-card__input--error' : ''
+                      }`}
+                      value={color.name || ''}
+                      onChange={(e) =>
+                        handleUpdateColorField(color.colorId, { name: e.target.value })
+                      }
+                      placeholder="e.g. Red"
+                      aria-label={`Color name #${colorIndex + 1}`}
+                    />
+                  </div>
+                  <div className="color-variant-card__field-group color-variant-card__field-group--hex">
+                    <label className="color-variant-card__mini-label">Code</label>
+                    <input
+                      type="text"
+                      className={`admin-form-input color-variant-card__hex-input ${
+                        !hexValid ? 'color-variant-card__input--error' : ''
+                      }`}
+                      value={color.hex || ''}
+                      onChange={(e) =>
+                        handleUpdateColorField(color.colorId, { hex: e.target.value.toUpperCase() })
+                      }
+                      placeholder="#111827"
+                      maxLength={7}
+                      aria-label={`HEX code for ${colorLabel}`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Dedicated Color-Specific Image Upload & Gallery Order */}
+              <div className="color-variant-card__images-box">
+                <div className="color-variant-card__images-header">
+                  <div className="color-variant-card__images-title-row">
+                    <span className="color-variant-card__section-label">
+                      UPLOAD {colorLabel.toUpperCase()} IMAGES
+                    </span>
+                    <span className="color-variant-card__count-pill">
+                      {colorImages.length} {colorImages.length === 1 ? 'image' : 'images'}
+                    </span>
+                  </div>
+
+                  <div className="color-variant-card__images-actions">
+                    <label
+                      htmlFor={inputId}
+                      className={`color-variant-card__upload-btn ${
+                        isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
+                      }`}
+                    >
+                      <input
+                        id={inputId}
+                        type="file"
+                        accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
+                        multiple
+                        className="color-variant-card__file-input"
+                        disabled={Boolean(uploadingColorId)}
+                        onChange={(e) => {
+                          const picked = e.target.files ? Array.from(e.target.files) : [];
+                          try {
+                            e.target.value = '';
+                          } catch {}
+                          if (picked.length > 0) {
+                            handleUploadColorImages(color.colorId, picked);
+                          }
+                        }}
+                      />
+                      {isColorUploading
+                        ? `Uploading (${colorPct}%)...`
+                        : `Upload ${colorLabel} Images`}
+                    </label>
+
+                    <button
+                      type="button"
+                      className="color-variant-card__url-toggle-btn"
+                      onClick={() =>
+                        setUrlInputOpenMap((prev) => ({
+                          ...prev,
+                          [color.colorId]: !prev[color.colorId],
+                        }))
+                      }
+                    >
+                      {urlInputOpenMap[color.colorId] ? 'Hide Link Input' : '+ Add Image Link'}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="color-variant-card__helper-text">
+                  Upload images that show this product in <strong>{colorLabel}</strong>. These images will appear when customers select <strong>{colorLabel}</strong> on your website.
+                </p>
+
+                {isColorUploading && (
+                  <div className="color-variant-card__progress-wrap" role="status">
+                    <span className="color-variant-card__progress-label">{colorUploadLabel}</span>
+                    <div className="unified-media-progress" aria-label={`Upload progress for ${colorLabel}`}>
+                      <div
+                        className="unified-media-progress__bar"
+                        style={{ width: `${Math.min(100, Math.max(5, colorPct))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {urlInputOpenMap[color.colorId] && (
+                  <div className="color-variant-card__url-add">
+                    <input
+                      type="text"
+                      className="admin-form-input color-variant-card__url-input"
+                      placeholder={`Paste image URL for ${colorLabel}...`}
+                      value={urlDrafts[color.colorId] || ''}
+                      onChange={(e) =>
+                        setUrlDrafts((prev) => ({ ...prev, [color.colorId]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddColorImageUrl(color.colorId);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="product-modal__variant-action-btn"
+                      onClick={() => handleAddColorImageUrl(color.colorId)}
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+
+                {perColorNotice && (
+                  <div
+                    className={`color-variant-card__upload-notice color-variant-card__upload-notice--${perColorNotice.type}`}
+                    role="status"
+                  >
+                    {perColorNotice.text}
+                  </div>
+                )}
+
+                {perColorErrors.length > 0 && (
+                  <div className="unified-media-errors" role="alert">
+                    {perColorErrors.map((errMsg, errIdx) => (
+                      <div key={errIdx} className="unified-media-errors__line">
+                        ⚠️ {errMsg}
+                      </div>
+                    ))}
                   </div>
                 )}
 
                 {colorImages.length > 0 ? (
                   <div className="color-variant-card__thumb-strip">
-                    {colorImages.map((imgUrl, idx) => (
-                      <div key={imgUrl} className="color-variant-card__thumb-item">
-                        <img
-                          src={optimizeImageUrl(imgUrl, 180)}
-                          alt={`${color.name} #${idx + 1}`}
-                          className="color-variant-card__thumb-img"
-                        />
-                        <div className="color-variant-card__thumb-actions">
-                          {idx === 0 ? (
-                            <span className="color-variant-card__primary-tag">MAIN</span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="color-variant-card__mini-btn"
-                              onClick={() => handlePromoteColorImage(color.colorId, imgUrl)}
-                              title="Set as primary image for this color"
-                            >
-                              #1
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="color-variant-card__mini-btn color-variant-card__mini-btn--del"
-                            onClick={() => handleRemoveColorImage(color.colorId, imgUrl)}
-                            aria-label="Remove color image"
-                          >
-                            ×
-                          </button>
+                    {colorImages.map((imgUrl, idx) => {
+                      const previewSrc =
+                        localPreviewUrlsRef.current.get(imgUrl) || optimizeImageUrl(imgUrl, 240);
+                      return (
+                        <div key={`${color.colorId}-${imgUrl}`} className="color-variant-card__thumb-item">
+                          <img
+                            src={previewSrc}
+                            alt={`${colorLabel} photo ${idx + 1}`}
+                            className="color-variant-card__thumb-img"
+                          />
+                          <div className="color-variant-card__thumb-actions">
+                            {idx === 0 ? (
+                              <span className="color-variant-card__primary-tag">#1 Main</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="color-variant-card__mini-btn"
+                                onClick={() => handlePromoteColorImage(color.colorId, imgUrl)}
+                                title={`Make this the main image for ${colorLabel}`}
+                              >
+                                #1
+                              </button>
+                            )}
+                            <div className="color-variant-card__thumb-move">
+                              <button
+                                type="button"
+                                className="color-variant-card__mini-btn"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveColorImage(color.colorId, idx, idx - 1)}
+                                title="Move image left"
+                                aria-label="Move image left"
+                              >
+                                ←
+                              </button>
+                              <button
+                                type="button"
+                                className="color-variant-card__mini-btn"
+                                disabled={idx === colorImages.length - 1}
+                                onClick={() => handleMoveColorImage(color.colorId, idx, idx + 1)}
+                                title="Move image right"
+                                aria-label="Move image right"
+                              >
+                                →
+                              </button>
+                              <button
+                                type="button"
+                                className="color-variant-card__mini-btn color-variant-card__mini-btn--del"
+                                onClick={() => handleRemoveColorImage(color.colorId, imgUrl)}
+                                aria-label={`Remove ${colorLabel} image #${idx + 1}`}
+                                title="Remove image"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="color-variant-card__fallback-hint">
-                    No separate color images selected — Product Details gallery will safely fall back to the product&apos;s main gallery.
+                    No photos added for {colorLabel} yet. Tap &ldquo;Upload {colorLabel} Images&rdquo; to select photos from your Photos library or Files.
                   </p>
                 )}
               </div>
 
-              {/* Independent Per-Color Size & Stock Toolbar */}
+              {/* Per-Color Size & Stock Section */}
               <div className="color-variant-card__size-toolbar">
                 <div className="product-modal__inventory-presets">
-                  <span className="product-modal__inventory-presets-label">Fill stock:</span>
+                  <span className="product-modal__inventory-presets-label">
+                    {colorLabel} Size &amp; Stock:
+                  </span>
                   {[0, 5, 10, 25].map((qty) => (
                     <button
                       key={qty}
@@ -1033,9 +1312,9 @@ export default function ColorVariantInventoryEditor({
                     type="button"
                     className="product-modal__inventory-preset-btn"
                     onClick={() => handleRegenerateColorSkus(color.colorId)}
-                    title="Auto-generate unique SKUs for all sizes in this color"
+                    title="Auto-generate item codes for all sizes in this color"
                   >
-                    ⚡ Auto SKUs
+                    Auto Codes
                   </button>
                 </div>
 
@@ -1056,7 +1335,7 @@ export default function ColorVariantInventoryEditor({
                         handleAddSizeToColor(color.colorId);
                       }
                     }}
-                    placeholder={isObjectCategory ? 'Add size (e.g. 55 CM)' : 'Add size (e.g. XXL)'}
+                    placeholder={isObjectCategory ? 'New size (e.g. 55 CM)' : 'New size (e.g. XXL)'}
                   />
                   <button
                     type="button"
@@ -1074,8 +1353,8 @@ export default function ColorVariantInventoryEditor({
                   <thead>
                     <tr>
                       <th>SIZE</th>
-                      <th>SKU *</th>
-                      <th>PHYSICAL STOCK</th>
+                      <th>ITEM CODE (SKU) *</th>
+                      <th>STOCK</th>
                       <th>RESERVED</th>
                       <th>AVAILABLE</th>
                       <th>STATUS</th>
@@ -1114,12 +1393,12 @@ export default function ColorVariantInventoryEditor({
                               }
                             />
                           </td>
-                          <td className="product-modal__cell--stock" data-label="Physical Stock">
+                          <td className="product-modal__cell--stock" data-label="Stock">
                             <div className="product-modal__variant-qty-control">
                               <button
                                 type="button"
                                 className="product-modal__variant-step-btn"
-                                aria-label={`Decrease stock for ${color.name} ${sv.size}`}
+                                aria-label={`Decrease stock for ${colorLabel} ${sv.size}`}
                                 onClick={() =>
                                   handleStepColorSizeStock(color.colorId, sv.variantId, -1)
                                 }
@@ -1132,7 +1411,7 @@ export default function ColorVariantInventoryEditor({
                                 min={reserved}
                                 step="1"
                                 className="admin-form-input product-modal__variant-qty-input"
-                                aria-label={`Stock for ${color.name} ${sv.size}`}
+                                aria-label={`Stock for ${colorLabel} ${sv.size}`}
                                 value={sv.stock === '' ? '' : sv.stock}
                                 onChange={(e) =>
                                   handleColorSizeStockChange(
@@ -1145,7 +1424,7 @@ export default function ColorVariantInventoryEditor({
                               <button
                                 type="button"
                                 className="product-modal__variant-step-btn"
-                                aria-label={`Increase stock for ${color.name} ${sv.size}`}
+                                aria-label={`Increase stock for ${colorLabel} ${sv.size}`}
                                 onClick={() =>
                                   handleStepColorSizeStock(color.colorId, sv.variantId, 1)
                                 }
@@ -1209,7 +1488,7 @@ export default function ColorVariantInventoryEditor({
                                   disabled={reserved > 0}
                                   title={
                                     reserved > 0
-                                      ? 'Reserved variant cannot be removed'
+                                      ? 'Reserved size cannot be removed'
                                       : `Remove size ${sv.size}`
                                   }
                                 >
@@ -1229,25 +1508,30 @@ export default function ColorVariantInventoryEditor({
         })}
       </div>
 
-      {/* Calculated Multi-Color Inventory Totals Bar */}
+      {/* Bottom Add Another Color Action */}
+      <div className="color-variants-editor__bottom-bar">
+        <button
+          type="button"
+          className="product-modal__inventory-add-btn"
+          onClick={() => handleAddColor(null)}
+        >
+          + Add Another Color
+        </button>
+      </div>
+
+      {/* Clean Total Stock Summary */}
       <div className="product-modal__inventory-summary-strip">
         <span>
-          <strong>Total Physical:</strong> {summary.totalPhysicalStock}
+          <strong>Total Stock:</strong> {summary.totalPhysicalStock}
         </span>
         <span>
-          <strong>Total Reserved:</strong> {summary.totalReservedStock}
+          <strong>Reserved:</strong> {summary.totalReservedStock}
         </span>
         <span>
-          <strong>Total Available:</strong> {summary.totalAvailableStock}
+          <strong>Available:</strong> {summary.totalAvailableStock}
         </span>
         <span>
-          <strong>Active Colors:</strong> {summary.activeColorsCount}/{colorVariants.length}
-        </span>
-        <span>
-          <strong>Available Variants:</strong> {summary.availableVariantsCount}/{summary.totalVariantsCount}
-        </span>
-        <span>
-          <strong>Sold-Out Variants:</strong> {summary.soldOutVariantsCount}
+          <strong>Colors:</strong> {summary.activeColorsCount}/{colorVariants.length}
         </span>
       </div>
     </div>

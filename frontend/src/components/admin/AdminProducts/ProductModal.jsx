@@ -24,6 +24,7 @@ import {
   generateStableVariantId,
   generateVariantSku,
   validateColorVariantsForAdmin,
+  deriveProductImagesFromColors,
 } from '@/lib/inventoryUtils';
 import ColorVariantInventoryEditor from './ColorVariantInventoryEditor';
 import './ProductModal.css';
@@ -430,6 +431,9 @@ export default function ProductModal({
 
     setFormData((prev) => {
       const existingColors = Array.isArray(prev.colorVariants) ? prev.colorVariants : [];
+      const existingMainImages = (Array.isArray(prev.images) ? prev.images : [])
+        .map((u) => (typeof u === 'string' ? u.trim() : ''))
+        .filter(Boolean);
       const nextColors =
         existingColors.length > 0
           ? existingColors
@@ -439,7 +443,7 @@ export default function ProductModal({
                 name: 'Black',
                 hex: '#111827',
                 skuPrefix: '',
-                images: [],
+                images: existingMainImages,
                 isActive: true,
                 sizeVariants: effectiveSizes.map((sz) => ({
                   variantId: generateStableVariantId('var'),
@@ -462,6 +466,7 @@ export default function ProductModal({
         hasColorVariants: true,
         colorVariants: nextColors,
       });
+      const derivedMedia = deriveProductImagesFromColors(nextColors, existingMainImages);
 
       return {
         ...prev,
@@ -469,6 +474,8 @@ export default function ProductModal({
         hasColorVariants: true,
         confirmColorConversion: confirmed || Boolean(prev.confirmColorConversion),
         colorVariants: nextColors,
+        images: derivedMedia.images,
+        thumbnail: derivedMedia.thumbnail,
         stock: summary.totalPhysicalStock,
         reservedStock: summary.totalReservedStock,
         inStock: summary.inStock,
@@ -513,22 +520,27 @@ export default function ProductModal({
     );
     const effectiveSizes =
       baseSizes.length > 0 ? baseSizes : isObjectCategory ? ['ONE SIZE'] : ['28', '30', '32', '34', '36'];
-    setFormData((prev) => ({
-      ...prev,
-      inventoryMode: 'size',
-      hasColorVariants: false,
-      confirmColorConversion: false,
-      availableSizes: effectiveSizes.join(', '),
-      sizeVariants: effectiveSizes.map((size) => ({
-        size,
+    setFormData((prev) => {
+      const derivedMedia = deriveProductImagesFromColors(prev.colorVariants, prev.images);
+      return {
+        ...prev,
+        inventoryMode: 'size',
+        hasColorVariants: false,
+        confirmColorConversion: false,
+        images: derivedMedia.images,
+        thumbnail: derivedMedia.thumbnail,
+        availableSizes: effectiveSizes.join(', '),
+        sizeVariants: effectiveSizes.map((size) => ({
+          size,
+          stock: 0,
+          reservedStock: 0,
+          sku: '',
+        })),
         stock: 0,
         reservedStock: 0,
-        sku: '',
-      })),
-      stock: 0,
-      reservedStock: 0,
-      inStock: false,
-    }));
+        inStock: false,
+      };
+    });
   };
 
   const handleEnableSizeWiseInventory = () => {
@@ -892,19 +904,22 @@ export default function ProductModal({
   const handleFormSubmit = (e) => {
     if (isMediaUploading) {
       e.preventDefault();
-      setMediaSubmitError('Please wait while product media files finish uploading.');
+      setMediaSubmitError('Please wait while images finish uploading.');
+      setInventoryError('Please wait while color images finish uploading.');
       return;
     }
 
-    const validStaticImages = (Array.isArray(formData.images) ? formData.images : [])
-      .map((img) => (typeof img === 'string' ? img.trim() : ''))
-      .filter(Boolean);
-    if (validStaticImages.length === 0) {
-      e.preventDefault();
-      setMediaSubmitError(
-        'Please upload at least one product image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.'
-      );
-      return;
+    if (inventoryMode !== 'color_size') {
+      const validStaticImages = (Array.isArray(formData.images) ? formData.images : [])
+        .map((img) => (typeof img === 'string' ? img.trim() : ''))
+        .filter(Boolean);
+      if (validStaticImages.length === 0) {
+        e.preventDefault();
+        setMediaSubmitError(
+          'Please upload at least one product image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.'
+        );
+        return;
+      }
     }
     setMediaSubmitError('');
 
@@ -938,7 +953,15 @@ export default function ProductModal({
       const colorValidation = validateColorVariantsForAdmin(colorVariants);
       if (!colorValidation.ok) {
         e.preventDefault();
-        setInventoryError(colorValidation.errors[0] || 'Please fix errors in Color Variants before saving.');
+        setInventoryError(colorValidation.errors[0] || 'Please fix errors in Product Colors before saving.');
+        return;
+      }
+      const derivedColorMedia = deriveProductImagesFromColors(colorVariants, formData.images);
+      if (derivedColorMedia.images.length === 0) {
+        e.preventDefault();
+        setInventoryError(
+          'Please upload at least one image inside one of your product colors (for example, Red).'
+        );
         return;
       }
     } else if (inventoryMode === 'size') {
@@ -1541,16 +1564,30 @@ export default function ProductModal({
           </div>
           )}
 
-          {/* Unified Product Media Upload (Images, GIF & MP4 in One Box) */}
-          <UnifiedProductMediaUploader
-            formData={formData}
-            setFormData={setFormData}
-            onUploadStateChange={handleUploadStateChange}
-            onTrackSessionUpload={onTrackSessionUpload}
-            onRemoveSessionUpload={onRemoveSessionUpload}
-            submitError={mediaSubmitError}
-            onClearSubmitError={handleClearMediaError}
-          />
+          {/* Single-Color Media Uploader (hidden when Product Colors manages images directly per color) */}
+          {inventoryMode !== 'color_size' && (
+            <>
+              <div className="product-modal__color-switch-tip">
+                <span>Selling this product in multiple colors with different photos?</span>
+                <button
+                  type="button"
+                  className="product-modal__legacy-upgrade-btn"
+                  onClick={handleRequestEnableColorVariants}
+                >
+                  + Manage Product Colors
+                </button>
+              </div>
+              <UnifiedProductMediaUploader
+                formData={formData}
+                setFormData={setFormData}
+                onUploadStateChange={handleUploadStateChange}
+                onTrackSessionUpload={onTrackSessionUpload}
+                onRemoveSessionUpload={onRemoveSessionUpload}
+                submitError={mediaSubmitError}
+                onClearSubmitError={handleClearMediaError}
+              />
+            </>
+          )}
 
           {/* Description */}
           <div className="admin-form-group">
@@ -1585,10 +1622,10 @@ export default function ProductModal({
                 <div className="product-modal__inventory-title-group">
                   <label className="admin-form-label product-modal__inventory-heading">
                     {inventoryMode === 'color_size'
-                      ? 'COLOR & SIZE VARIANTS INVENTORY *'
+                      ? 'PRODUCT COLORS & IMAGES *'
                       : inventoryMode === 'size'
-                      ? 'SIZE-WISE INVENTORY *'
-                      : 'LEGACY GLOBAL INVENTORY *'}
+                      ? 'SIZE & STOCK INVENTORY *'
+                      : 'INVENTORY STOCK *'}
                   </label>
                   <span
                     className={`product-modal__inventory-mode-badge ${
@@ -1600,10 +1637,10 @@ export default function ProductModal({
                     }`}
                   >
                     {inventoryMode === 'color_size'
-                      ? 'COLOR → SIZE → SKU'
+                      ? 'COLORS • IMAGES • SIZES'
                       : inventoryMode === 'size'
-                      ? 'PER-SIZE TRACKING'
-                      : 'LEGACY GLOBAL MODE'}
+                      ? 'SINGLE COLOR • PER SIZE'
+                      : 'SIMPLE STOCK'}
                   </span>
                 </div>
 
@@ -1616,11 +1653,11 @@ export default function ProductModal({
                       disabled={inventoryTotals.reserved > 0}
                       title={
                         inventoryTotals.reserved > 0
-                          ? 'Cannot disable color variants while units are reserved'
-                          : 'Switch back to single-color size-wise mode'
+                          ? 'Cannot switch to single color while orders hold active reservations'
+                          : 'Switch back to a single product without multiple colors'
                       }
                     >
-                      Use Single-Color Sizes
+                      Use Single Color
                     </button>
                   ) : (
                     <button
@@ -1628,7 +1665,7 @@ export default function ProductModal({
                       className="product-modal__legacy-upgrade-btn"
                       onClick={handleRequestEnableColorVariants}
                     >
-                      + Enable Color Variants
+                      + Add Product Colors
                     </button>
                   )}
 
@@ -1686,7 +1723,9 @@ export default function ProductModal({
                   setFormData={setFormData}
                   isObjectCategory={isObjectCategory}
                   onInventoryError={setInventoryError}
+                  onUploadStateChange={handleUploadStateChange}
                   onTrackSessionUpload={onTrackSessionUpload}
+                  onRemoveSessionUpload={onRemoveSessionUpload}
                 />
               ) : inventoryMode === 'size' ? (
                 <>
@@ -2198,8 +2237,8 @@ export default function ProductModal({
               {isSaving
                 ? 'Saving...'
                 : editingProduct
-                ? 'Update Product'
-                : 'Create Product'}
+                ? 'Save Changes'
+                : 'Save Product'}
             </button>
           </div>
         </form>

@@ -40,6 +40,7 @@ import {
   normalizeSku,
   generateStableVariantId,
   generateVariantSku,
+  deriveProductImagesFromColors,
 } from '@/lib/inventoryUtils';
 import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
@@ -694,11 +695,11 @@ export default function AdminDashboard() {
         ? parseCommaSeparatedSizes(productFormData.availableSizes)
         : ['28', '30', '32', '34', '36'];
 
-      const cleanedImages = (Array.isArray(productFormData.images) ? productFormData.images : [])
+      let cleanedImages = (Array.isArray(productFormData.images) ? productFormData.images : [])
         .map((img) => String(img ?? '').trim())
         .filter(Boolean);
 
-      if (cleanedImages.length === 0) {
+      if (!isColorInventoryMode && cleanedImages.length === 0) {
         showToast(
           'Please upload at least one image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.',
           'error'
@@ -773,6 +774,17 @@ export default function AdminDashboard() {
             sizeVariants: cleanSizeRows,
           };
         });
+
+        const derivedColorMedia = deriveProductImagesFromColors(cleanedColorVariants, cleanedImages);
+        cleanedImages = derivedColorMedia.images;
+        if (cleanedImages.length === 0) {
+          showToast(
+            'Please upload at least one image inside one of your product colors.',
+            'error'
+          );
+          setIsSaving(false);
+          return;
+        }
       } else if (isSizeInventoryMode) {
         const rawVariants = Array.isArray(productFormData.sizeVariants)
           ? productFormData.sizeVariants

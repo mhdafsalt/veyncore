@@ -1,254 +1,8 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
-import { API_BASE_URL } from '@/lib/constants';
 import { getProductMediaType, optimizeImageUrl } from '@/lib/imageUtils';
-
-const MAX_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
-const MAX_MP4_BYTES = 50 * 1024 * 1024;
-const SINGLE_REQUEST_BATCH_LIMIT = 3.5 * 1024 * 1024; // Serverless-safe batch ceiling
-
-const MP4_BRANDS = new Set([
-  'isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6',
-  'mp41', 'mp42', 'avc1', 'hvc1', 'hev1', 'm4v ',
-  'f4v ', 'msnv', 'ndas', 'ndsc', 'dash',
-]);
-
-const HEIC_BRANDS = new Set([
-  'heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1',
-]);
-
-const QUICKTIME_ATOMS = new Set(['ftyp', 'wide', 'free', 'skip', 'mdat', 'moov', 'pnot']);
-
-const GENERIC_BINARY_MIMES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
-
-const readFileSliceBytes = async (file, length) => {
-  if (!file || typeof file.slice !== 'function') return null;
-  try {
-    const buf = await file.slice(0, length).arrayBuffer();
-    return new Uint8Array(buf);
-  } catch {
-    return null;
-  }
-};
-
-const hasJpgHeaderBytes = async (file) => {
-  const bytes = await readFileSliceBytes(file, 3);
-  if (!bytes || bytes.length < 3) return false;
-  return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-};
-
-const hasPngHeaderBytes = async (file) => {
-  const bytes = await readFileSliceBytes(file, 8);
-  if (!bytes || bytes.length < 8) return false;
-  return (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  );
-};
-
-const hasWebpHeaderBytes = async (file) => {
-  const bytes = await readFileSliceBytes(file, 12);
-  if (!bytes || bytes.length < 12) return false;
-  return (
-    String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) === 'RIFF' &&
-    String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]) === 'WEBP'
-  );
-};
-
-const hasGifHeaderBytes = async (file) => {
-  const bytes = await readFileSliceBytes(file, 6);
-  if (!bytes || bytes.length < 6) return false;
-  const sig = String.fromCharCode(...bytes);
-  return sig === 'GIF87a' || sig === 'GIF89a';
-};
-
-const readFtypBrandsFromBytes = (bytes) => {
-  if (!bytes || bytes.length < 12) return null;
-  const boxSize =
-    ((bytes[0] << 24) >>> 0) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
-  const boxType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
-  if (boxType !== 'ftyp' || boxSize < 12) return null;
-
-  const inspectLimit = Math.min(bytes.length, Math.max(16, boxSize));
-  const major = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]).toLowerCase();
-  const brands = new Set([major]);
-
-  for (let i = 16; i + 4 <= inspectLimit; i += 4) {
-    brands.add(String.fromCharCode(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]).toLowerCase());
-  }
-  return { major, brands };
-};
-
-const detectClientSignature = async (file) => {
-  const bytes = await readFileSliceBytes(file, 128);
-  if (!bytes || bytes.length === 0) return { readable: false, sig: '' };
-
-  if (
-    bytes.length >= 6 &&
-    (String.fromCharCode(...bytes.slice(0, 6)) === 'GIF87a' ||
-      String.fromCharCode(...bytes.slice(0, 6)) === 'GIF89a')
-  ) {
-    return { readable: true, sig: 'gif' };
-  }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { readable: true, sig: 'jpg' };
-  }
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return { readable: true, sig: 'png' };
-  }
-  if (
-    bytes.length >= 12 &&
-    String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) === 'RIFF' &&
-    String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]) === 'WEBP'
-  ) {
-    return { readable: true, sig: 'webp' };
-  }
-
-  const ftyp = readFtypBrandsFromBytes(bytes);
-  if (ftyp) {
-    for (const brand of ftyp.brands) {
-      if (HEIC_BRANDS.has(brand)) return { readable: true, sig: 'heic' };
-    }
-    if (ftyp.brands.has('qt  ')) return { readable: true, sig: 'mov' };
-    for (const brand of ftyp.brands) {
-      if (MP4_BRANDS.has(brand)) return { readable: true, sig: 'mp4' };
-    }
-    return { readable: true, sig: '' };
-  }
-
-  if (bytes.length >= 8) {
-    const atomSize =
-      ((bytes[0] << 24) >>> 0) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
-    const atomType = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
-    if (atomSize >= 8 && QUICKTIME_ATOMS.has(atomType)) {
-      return { readable: true, sig: 'mov' };
-    }
-  }
-
-  return { readable: true, sig: '' };
-};
-
-const validateUnifiedClientFile = async (file) => {
-  const name = String(file?.name || '').trim() || 'media-file';
-  const dotIdx = name.lastIndexOf('.');
-  const ext = dotIdx >= 0 ? name.slice(dotIdx + 1).toLowerCase() : '';
-  const mime = String(file?.type || '').toLowerCase().split(';')[0].trim();
-  const size = Number(file?.size || 0);
-
-  if (size <= 0) {
-    return {
-      valid: false,
-      message: `${name}: File is empty or still downloading from cloud storage. Please wait and retry.`,
-    };
-  }
-
-  const { readable, sig } = await detectClientSignature(file);
-  if (!readable) {
-    return {
-      valid: false,
-      message: `${name}: Could not read file from device storage (try again after download completes).`,
-    };
-  }
-
-  if (!sig) {
-    return {
-      valid: false,
-      message: `${name}: Unsupported or invalid media file. Allowed: JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF, MP4, MOV.`,
-    };
-  }
-
-  const isGenericMime = GENERIC_BINARY_MIMES.has(mime);
-  if (!isGenericMime && !mime.startsWith('image/') && !mime.startsWith('video/')) {
-    return { valid: false, message: `${name}: Unsupported MIME type "${mime}".` };
-  }
-
-  const expectsGif = ext === 'gif' || mime === 'image/gif';
-  const expectsVideo = ext === 'mp4' || ext === 'mov' || mime.startsWith('video/');
-  const expectsStaticImage =
-    ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(ext) ||
-    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif');
-
-  if (expectsGif && sig !== 'gif') {
-    return { valid: false, message: `${name}: Invalid GIF file signature.` };
-  }
-  if (expectsVideo && sig !== 'mp4' && sig !== 'mov') {
-    return { valid: false, message: `${name}: Invalid or corrupted video container.` };
-  }
-  if (expectsStaticImage && (sig === 'gif' || sig === 'mp4' || sig === 'mov')) {
-    return { valid: false, message: `${name}: File content does not match a static image format.` };
-  }
-
-  if (sig === 'gif') {
-    if (!isGenericMime && mime !== 'image/gif') {
-      return { valid: false, message: `${name}: Invalid MIME type for GIF.` };
-    }
-    if (size > MAX_IMAGE_OR_GIF_BYTES) {
-      return { valid: false, message: `${name}: Exceeds 15MB GIF upload limit.` };
-    }
-    return { valid: true, mediaCategory: 'gif', sourceFormat: 'gif', canLocalPreview: true };
-  }
-
-  if (sig === 'mp4' || sig === 'mov') {
-    const isMov = sig === 'mov' || ext === 'mov' || mime === 'video/quicktime' || mime === 'video/x-quicktime';
-    if (
-      !isGenericMime &&
-      !['video/mp4', 'application/mp4', 'video/quicktime', 'video/x-quicktime'].includes(mime)
-    ) {
-      return { valid: false, message: `${name}: Unsupported video MIME "${mime}". Allowed: MP4, MOV.` };
-    }
-    if (size > MAX_MP4_BYTES) {
-      return { valid: false, message: `${name}: Exceeds 50MB video upload limit.` };
-    }
-    return {
-      valid: true,
-      mediaCategory: 'mp4',
-      sourceFormat: isMov ? 'mov' : 'mp4',
-      canLocalPreview: false,
-    };
-  }
-
-  if (!isGenericMime && mime.startsWith('video/')) {
-    return { valid: false, message: `${name}: MIME "${mime}" does not match image content.` };
-  }
-  if (size > MAX_IMAGE_OR_GIF_BYTES) {
-    return { valid: false, message: `${name}: Exceeds 15MB image upload limit.` };
-  }
-
-  if (sig === 'heic') {
-    const isHeif = ext === 'heif' || mime.includes('heif');
-    return {
-      valid: true,
-      mediaCategory: 'image',
-      sourceFormat: isHeif ? 'heif' : 'heic',
-      // Non-Safari browsers cannot decode raw HEIC blobs; wait for converted Cloudinary JPG URL
-      canLocalPreview: false,
-    };
-  }
-
-  return {
-    valid: true,
-    mediaCategory: 'image',
-    sourceFormat: sig,
-    canLocalPreview: true,
-  };
-};
+import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
 
 const getReadableFilename = (url = '', nameMap = {}) => {
   const cleanUrl = String(url || '').trim();
@@ -478,7 +232,6 @@ export default function UnifiedProductMediaUploader({
       if (!rawFileList || rawFileList.length === 0) return;
       if (activeUploadLockRef.current) return;
 
-      const selectedFiles = Array.from(rawFileList);
       activeUploadLockRef.current = true;
       setIsUploading(true);
       setUploadProgress(0);
@@ -486,186 +239,37 @@ export default function UnifiedProductMediaUploader({
       setStatusNotice(null);
       if (onClearSubmitError) onClearSubmitError();
 
-      const rejectedErrors = [];
-      const validFiles = [];
-      const batchFingerprints = new Set();
-
       try {
-        // Step 1: Validate every file individually & reject duplicates
-        for (const file of selectedFiles) {
-          const fp = `${file.name}:${file.size}:${file.lastModified}`;
-          if (batchFingerprints.has(fp) || processedFingerprintsRef.current.has(fp)) {
-            rejectedErrors.push(`${file.name}: Duplicate file skipped.`);
-            continue;
-          }
-          batchFingerprints.add(fp);
-
-          const check = await validateUnifiedClientFile(file);
-          if (!check.valid) {
-            rejectedErrors.push(check.message);
-          } else {
-            validFiles.push({
-              file,
-              fingerprint: fp,
-              mediaCategory: check.mediaCategory,
-              sourceFormat: check.sourceFormat,
-              canLocalPreview: Boolean(check.canLocalPreview),
-            });
-          }
-        }
-
-        if (validFiles.length === 0) {
-          setFileErrors(rejectedErrors);
-          setStatusNotice({
-            type: 'error',
-            text: `0 files uploaded (${rejectedErrors.length} rejected).`,
-          });
-          return;
-        }
-
-        const token =
-          typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
-        const totalBatchBytes = validFiles.reduce((sum, item) => sum + Number(item.file.size || 0), 0);
+        const { uploadedEntries, errors } = await uploadMediaFilesBatch({
+          files: rawFileList,
+          allowGif: true,
+          allowVideo: true,
+          isDuplicateFingerprint: (fp) => processedFingerprintsRef.current.has(fp),
+          onProgress: (pct) => setUploadProgress(pct),
+          onStatusLabel: (label) => setProgressLabel(label),
+          onRegisterXhr: (xhr) => {
+            activeXhrRef.current = xhr;
+          },
+        });
 
         const uploadedAssets = [];
-        const failedUploads = [...rejectedErrors];
-
-        if (totalBatchBytes <= SINGLE_REQUEST_BATCH_LIMIT) {
-          // Single unified multipart request for compact batches
-          setProgressLabel(`Uploading ${validFiles.length} file(s)...`);
-          const batchForm = new FormData();
-          validFiles.forEach((entry) => batchForm.append('files', entry.file));
-
-          try {
-            const resp = await sendFormDataWithProgress(
-              `${API_BASE_URL}/api/upload/unified`,
-              batchForm,
-              token,
-              (pct) => setUploadProgress(pct),
-              (xhr) => {
-                activeXhrRef.current = xhr;
-              }
-            );
-
-            if (Array.isArray(resp.json?.uploaded)) {
-              for (const item of resp.json.uploaded) {
-                uploadedAssets.push(item);
-              }
-            }
-            if (Array.isArray(resp.json?.failed)) {
-              for (const failItem of resp.json.failed) {
-                failedUploads.push(failItem.message || `${failItem.filename}: Upload failed.`);
-              }
-            }
-            if (!resp.ok && (!resp.json?.uploaded || resp.json.uploaded.length === 0)) {
-              throw new Error(resp.json?.message || 'Batch media upload failed.');
-            }
-            const matchedEntries = new Set();
-            uploadedAssets.forEach((asset) => {
-              let matchIdx = validFiles.findIndex(
-                (v, idx) => !matchedEntries.has(idx) && asset.originalName === v.file.name
-              );
-              if (matchIdx < 0) {
-                matchIdx = validFiles.findIndex((_, idx) => !matchedEntries.has(idx));
-              }
-              if (matchIdx >= 0 && asset?.url) {
-                matchedEntries.add(matchIdx);
-                const v = validFiles[matchIdx];
-                processedFingerprintsRef.current.add(v.fingerprint);
-                fingerprintByUrlRef.current.set(asset.url, v.fingerprint);
-                if (
-                  v.canLocalPreview &&
-                  (v.mediaCategory === 'image' || v.mediaCategory === 'gif') &&
-                  !localPreviewUrlsRef.current.has(asset.url)
-                ) {
-                  try {
-                    localPreviewUrlsRef.current.set(asset.url, URL.createObjectURL(v.file));
-                  } catch {}
-                }
-              }
-            });
-          } catch (batchErr) {
-            failedUploads.push(batchErr.message || 'Upload failed.');
+        for (const item of uploadedEntries) {
+          const asset = item.asset;
+          if (!asset?.url) continue;
+          uploadedAssets.push(asset);
+          if (item.fingerprint) {
+            processedFingerprintsRef.current.add(item.fingerprint);
+            fingerprintByUrlRef.current.set(asset.url, item.fingerprint);
           }
-        } else {
-          // Upload larger/mixed batches file-by-file; use signed direct-to-Cloudinary upload when file exceeds serverless cap
-          for (let i = 0; i < validFiles.length; i += 1) {
-            const entry = validFiles[i];
-            setProgressLabel(`Uploading ${i + 1} of ${validFiles.length}: ${entry.file.name}`);
-            const onFilePct = (filePct) => {
-              const overall = Math.round(((i + filePct / 100) / validFiles.length) * 100);
-              setUploadProgress(overall);
-            };
-            const registerXhr = (xhr) => {
-              activeXhrRef.current = xhr;
-            };
-
+          if (
+            item.canLocalPreview &&
+            item.localFile &&
+            (asset.mediaCategory === 'image' || asset.mediaCategory === 'gif') &&
+            !localPreviewUrlsRef.current.has(asset.url)
+          ) {
             try {
-              let assetData = null;
-
-              if (entry.file.size > SINGLE_REQUEST_BATCH_LIMIT) {
-                const directResult = await tryDirectCloudinaryUpload(
-                  entry,
-                  token,
-                  onFilePct,
-                  registerXhr
-                );
-                if (directResult.supported && directResult.data?.url) {
-                  assetData = directResult.data;
-                }
-              }
-
-              if (!assetData) {
-                const singleForm = new FormData();
-                singleForm.append('image', entry.file);
-                const resp = await sendFormDataWithProgress(
-                  `${API_BASE_URL}/api/upload?unified=true`,
-                  singleForm,
-                  token,
-                  onFilePct,
-                  registerXhr,
-                  entry.mediaCategory === 'mp4' ? 180000 : 120000
-                );
-
-                if (resp.status === 413) {
-                  const fallbackDirect = await tryDirectCloudinaryUpload(
-                    entry,
-                    token,
-                    onFilePct,
-                    registerXhr
-                  );
-                  if (fallbackDirect.supported && fallbackDirect.data?.url) {
-                    assetData = fallbackDirect.data;
-                  } else {
-                    throw new Error(`${entry.file.name}: Exceeds server upload size limit.`);
-                  }
-                } else if (resp.ok && resp.json?.success && resp.json?.data?.url) {
-                  assetData = resp.json.data;
-                } else {
-                  throw new Error(
-                    resp.json?.message || `${entry.file.name}: Server rejected file upload.`
-                  );
-                }
-              }
-
-              if (assetData?.url) {
-                const uploadedUrl = assetData.url;
-                uploadedAssets.push(assetData);
-                processedFingerprintsRef.current.add(entry.fingerprint);
-                fingerprintByUrlRef.current.set(uploadedUrl, entry.fingerprint);
-                if (
-                  entry.canLocalPreview &&
-                  (entry.mediaCategory === 'image' || entry.mediaCategory === 'gif') &&
-                  !localPreviewUrlsRef.current.has(uploadedUrl)
-                ) {
-                  try {
-                    localPreviewUrlsRef.current.set(uploadedUrl, URL.createObjectURL(entry.file));
-                  } catch {}
-                }
-              }
-            } catch (singleErr) {
-              failedUploads.push(`${entry.file.name}: ${singleErr.message || 'Upload failed.'}`);
-            }
+              localPreviewUrlsRef.current.set(asset.url, URL.createObjectURL(item.localFile));
+            } catch {}
           }
         }
 
@@ -749,16 +353,21 @@ export default function UnifiedProductMediaUploader({
           });
         }
 
-        setFileErrors(failedUploads);
-        if (failedUploads.length > 0 && uploadedAssets.length > 0) {
+        setFileErrors(errors);
+        if (errors.length > 0 && uploadedAssets.length > 0) {
           setStatusNotice({
             type: 'warning',
-            text: `${uploadedAssets.length} uploaded, ${failedUploads.length} failed.`,
+            text: `${uploadedAssets.length} uploaded, ${errors.length} failed.`,
           });
-        } else if (failedUploads.length > 0) {
+        } else if (errors.length > 0) {
           setStatusNotice({
             type: 'error',
-            text: `Upload failed (${failedUploads.length} file error${failedUploads.length > 1 ? 's' : ''}).`,
+            text:
+              uploadedAssets.length === 0 && errors.length > 0
+                ? errors.length === 1
+                  ? 'Upload failed (1 file error).'
+                  : `Upload failed (${errors.length} file errors).`
+                : 'Upload failed.',
           });
         } else {
           setStatusNotice({

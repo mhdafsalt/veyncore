@@ -657,6 +657,7 @@ export const handleCleanupOrphanedUploads = async (req, res) => {
           { thumbnail: targetUrl },
           { productGif: targetUrl },
           { 'productMedia.url': targetUrl },
+          { 'colorVariants.images': targetUrl },
         ],
       });
       if (refCount > 0) continue;

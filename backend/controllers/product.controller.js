@@ -25,6 +25,7 @@ import {
   sanitizeSizeVariants,
   sanitizeColorVariants,
   sanitizePublicProductInventory,
+  deriveProductImagesFromColors,
   validateNonNegativeInteger,
 } from '../utils/inventoryUtils.js';
 
@@ -128,12 +129,25 @@ const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) =>
         .flatMap((c) => c.sizeVariants.filter((sv) => sv.isActive !== false).map((sv) => sv.size))
     );
 
+    const derivedMedia = deriveProductImagesFromColors(
+      validation.colorVariants,
+      payload.images !== undefined ? payload.images : existingProduct?.images || []
+    );
+
+    if (derivedMedia.images.length === 0) {
+      return {
+        error: 'Please upload at least one image for a product color before saving.',
+      };
+    }
+
     return {
       updates: {
         inventoryMode: 'color_size',
         hasColorVariants: true,
         colorVariants: validation.colorVariants,
         sizeVariants: [],
+        images: derivedMedia.images,
+        thumbnail: derivedMedia.thumbnail,
         availableSizes: unionSizes.length > 0 ? unionSizes : normalizeSizeList(payload.availableSizes),
         stock: summary.totalPhysicalStock,
         reservedStock: summary.totalReservedStock,
@@ -991,6 +1005,11 @@ export const createProduct = async (req, res) => {
         : undefined;
     delete data.productMediaUrl;
 
+    const isColorCreate =
+      data.inventoryMode === 'color_size' ||
+      data.hasColorVariants === true ||
+      (Array.isArray(data.colorVariants) && data.colorVariants.length > 0 && data.inventoryMode !== 'size' && data.inventoryMode !== 'legacy');
+
     if (hasExplicitMediaInput) {
       const classified = normalizeProductMediaClassification({
         images: data.images,
@@ -1000,7 +1019,7 @@ export const createProduct = async (req, res) => {
         productMedia: data.productMedia,
       });
 
-      if (classified.images.length === 0) {
+      if (!isColorCreate && classified.images.length === 0) {
         return res.status(400).json({
           success: false,
           message:
@@ -1159,6 +1178,15 @@ export const updateProduct = async (req, res) => {
     const hasExplicitImageUpdates =
       updates.images !== undefined || updates.thumbnail !== undefined;
 
+    const isColorUpdate =
+      updates.inventoryMode === 'color_size' ||
+      updates.hasColorVariants === true ||
+      (Array.isArray(updates.colorVariants) &&
+        updates.colorVariants.length > 0 &&
+        updates.inventoryMode !== 'size' &&
+        updates.inventoryMode !== 'legacy') ||
+      (existingBeforeUpdate.inventoryMode === 'color_size' && updates.inventoryMode === undefined);
+
     if (hasExplicitImageUpdates) {
       const classified = normalizeProductMediaClassification({
         images: updates.images !== undefined ? updates.images : previousStaticImages,
@@ -1179,7 +1207,7 @@ export const updateProduct = async (req, res) => {
             : existingBeforeUpdate.productMedia || [],
       });
 
-      if (classified.images.length === 0) {
+      if (!isColorUpdate && classified.images.length === 0) {
         return res.status(400).json({
           success: false,
           message:

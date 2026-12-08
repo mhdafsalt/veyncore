@@ -440,6 +440,77 @@ export const sanitizeColorVariants = (
   };
 };
 
+/**
+ * Derives synchronized primary listing images and thumbnail from color variants.
+ * Prefers the first active, in-stock color with images as primary thumbnail,
+ * then collects all remaining unique color images in Admin display order.
+ */
+export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages = []) => {
+  const list = Array.isArray(colorVariants) ? colorVariants : [];
+  const cleanUrls = (arr) => {
+    const out = [];
+    const seen = new Set();
+    for (const raw of Array.isArray(arr) ? arr : []) {
+      const s = typeof raw === 'string' ? raw.trim() : '';
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
+  };
+
+  const activeColors = list.filter((c) => c && c.isActive !== false);
+  const colorHasAvailableStock = (c) =>
+    (Array.isArray(c?.sizeVariants) ? c.sizeVariants : []).some((sv) => {
+      if (!sv || sv.isActive === false) return false;
+      const stock = Math.max(0, Math.floor(Number(sv.stock) || 0));
+      const reserved = Math.max(0, Math.floor(Number(sv.reservedStock) || 0));
+      const avail =
+        sv.stock === undefined && sv.availableStock !== undefined
+          ? Math.max(0, Math.floor(Number(sv.availableStock) || 0))
+          : Math.max(0, stock - reserved);
+      return avail > 0;
+    });
+
+  const leadColor =
+    activeColors.find((c) => colorHasAvailableStock(c) && cleanUrls(c.images).length > 0) ||
+    activeColors.find((c) => cleanUrls(c.images).length > 0) ||
+    list.find((c) => c && cleanUrls(c.images).length > 0) ||
+    null;
+
+  const merged = [];
+  const seen = new Set();
+  const pushAll = (urls) => {
+    for (const u of cleanUrls(urls)) {
+      if (!seen.has(u)) {
+        seen.add(u);
+        merged.push(u);
+      }
+    }
+  };
+
+  if (leadColor) {
+    pushAll(leadColor.images);
+  }
+  for (const c of activeColors) {
+    if (c === leadColor) continue;
+    pushAll(c.images);
+  }
+  for (const c of list) {
+    if (!c || c === leadColor || c.isActive !== false) continue;
+    pushAll(c.images);
+  }
+
+  if (merged.length === 0) {
+    pushAll(fallbackImages);
+  }
+
+  return {
+    images: merged,
+    thumbnail: merged[0] || '',
+  };
+};
+
 export const computeVariantAvailableStock = (variant) => {
   if (!variant) return 0;
   if (variant.stock === undefined && variant.availableStock !== undefined) {
