@@ -1793,7 +1793,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       <strong className="product-color-selector__selected-value">
                         {selectedColorObj?.name || 'Select Color'}
                       </strong>
-                      {selectedColorIsSoldOut && (
+                      {isSelectedColorSoldOut && (
                         <span className="product-color-selector__soldout-tag">SOLD OUT</span>
                       )}
                     </div>
