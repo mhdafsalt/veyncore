@@ -310,10 +310,11 @@
 /* Custom Glow */
 .vc-promo-svg--custom-glow {
   width: 180px;
-  height: 46px;
-  top: 10px;
+  height: 36px;
+  top: 48px;
   left: 50%;
   transform: translateX(-50%);
+  opacity: 0.45;
 }
 
 /* ---------------- Optional Uploaded Promotional Image ---------------- */
@@ -414,23 +415,37 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  justify-content: center;
+  gap: 10px;
+  padding: 2px 36px 4px;
+  margin-bottom: 10px;
+  box-sizing: border-box;
 }
 
-.vc-promo-card__wordmark {
-  font-size: 0.85rem;
-  font-weight: 800;
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-  color: var(--vc-card-text, #ffffff);
-  opacity: 0.92;
-}
-
-.vc-promo-card__legacy-logo {
-  height: 20px;
-  width: auto;
+.vc-promo-card__logo {
   display: block;
+  width: 148px;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+@media (max-width: 640px) {
+  .vc-promo-card__brand-row {
+    padding: 2px 30px 4px;
+  }
+
+  .vc-promo-card__logo {
+    width: 132px;
+  }
+}
+
+.vc-promo-card--preview-mobile .vc-promo-card__brand-row {
+  padding: 2px 30px 4px;
+}
+
+.vc-promo-card--preview-mobile .vc-promo-card__logo {
+  width: 128px;
 }
 
 .vc-promo-card__ribbon {

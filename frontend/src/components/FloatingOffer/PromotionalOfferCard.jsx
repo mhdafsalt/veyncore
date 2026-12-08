@@ -65,12 +65,12 @@ function TemplateDecorations({ templateId, accentColor, secondaryAccent, textCol
             <circle cx="44" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
             <line x1="280" y1="18" x2="280" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
             <circle cx="280" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
-            {/* Snowflakes */}
-            <g stroke="rgba(255,255,255,0.45)" strokeWidth="1.2" strokeLinecap="round">
-              <path d="M98 22 L98 36 M91 29 L105 29 M93 24 L103 34 M103 24 L93 34" />
-              <path d="M236 20 L236 34 M229 27 L243 27 M231 22 L241 32 M241 22 L231 32" />
-              <circle cx="144" cy="18" r="2" fill="rgba(255,255,255,0.4)" stroke="none" />
-              <circle cx="204" cy="24" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
+            {/* Snowflakes kept outside centered brand logo runway */}
+            <g stroke="rgba(255,255,255,0.42)" strokeWidth="1.2" strokeLinecap="round">
+              <path d="M74 22 L74 34 M68 28 L80 28 M70 24 L78 32 M78 24 L70 32" />
+              <path d="M254 21 L254 33 M248 27 L260 27 M250 23 L258 31 M258 23 L250 31" />
+              <circle cx="24" cy="24" r="1.8" fill="rgba(255,255,255,0.4)" stroke="none" />
+              <circle cx="332" cy="52" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
             </g>
           </svg>
           {/* Evergreen Pine Tree + Gift Box bottom-left & Snowdrift bottom-right */}
@@ -377,17 +377,17 @@ export default function PromotionalOfferCard({
       )}
 
       <div className="vc-promo-card__inner">
-        {/* Top Wordmark / Legacy Logo + Optional Ribbon */}
+        {/* Original VEYNCORE Brand SVG Logo (white-silver on dark cards, black on light cards) + Optional Ribbon */}
         <div className="vc-promo-card__brand-row">
-          {design.isLegacyMonochrome ? (
-            <img
-              src="/images/veyncoreLogo_black.svg"
-              alt="VEYNCORE"
-              className="vc-promo-card__legacy-logo"
-            />
-          ) : (
-            <span className="vc-promo-card__wordmark">VEYNCORE</span>
-          )}
+          <img
+            src={
+              design.isLight
+                ? '/images/veyncoreLogo_black.svg'
+                : '/images/veyncoreLogo_f3f3f5.svg'
+            }
+            alt="VEYNCORE"
+            className="vc-promo-card__logo"
+          />
           {design.layoutStyle === 'ticket-ribbon' && !design.isLegacyMonochrome && (
             <span className="vc-promo-card__ribbon">{ribbonLabel}</span>
           )}
