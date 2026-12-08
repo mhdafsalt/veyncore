@@ -13,7 +13,7 @@
   color: var(--vc-card-text, #ffffff);
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 0;
   border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.22));
   box-shadow: 0 30px 70px rgba(0, 0, 0, 0.44), 0 8px 22px rgba(0, 0, 0, 0.24);
   transform-origin: center center;
@@ -41,7 +41,7 @@
 /* Legacy monochrome coupons preserve original VEYNCORE ticket */
 .vc-promo-card--legacy {
   max-width: 412px;
-  border-radius: 4px;
+  border-radius: 0;
   border: none;
   background: #ffffff;
   color: #000000;
@@ -50,7 +50,7 @@
 }
 
 .vc-promo-card--scalloped {
-  border-radius: 4px;
+  border-radius: 0;
   border: none;
   -webkit-mask-image:
     radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
@@ -206,7 +206,7 @@
   position: absolute;
   inset: 12px;
   border: 1px solid;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 .vc-promo-svg--eid-crescent {
@@ -258,7 +258,7 @@
   position: absolute;
   inset: 12px;
   border: 1px solid;
-  border-radius: 8px;
+  border-radius: 0;
 }
 
 .vc-promo-svg--welcome-crest {
@@ -282,7 +282,7 @@
   position: absolute;
   inset: 14px;
   border: 1px solid;
-  border-radius: 8px;
+  border-radius: 0;
 }
 
 /* Luxury Gift Voucher */
@@ -290,7 +290,7 @@
   position: absolute;
   inset: 18px 12px;
   border: 1.5px double;
-  border-radius: 6px;
+  border-radius: 0;
 }
 
 .vc-promo-svg--gift-lanterns {
