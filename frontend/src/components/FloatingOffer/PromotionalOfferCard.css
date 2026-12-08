@@ -7,13 +7,15 @@
   position: relative;
   width: 100%;
   max-width: 416px;
-  background: linear-gradient(155deg, var(--vc-card-bg, #000000) 0%, var(--vc-card-bg-2, #1a1a1a) 100%);
+  background:
+    radial-gradient(circle at 50% 24%, var(--vc-card-glow, rgba(255, 255, 255, 0.08)) 0%, transparent 62%),
+    linear-gradient(155deg, var(--vc-card-bg, #000000) 0%, var(--vc-card-bg-2, #1a1a1a) 100%);
   color: var(--vc-card-text, #ffffff);
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.2));
-  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.36), 0 6px 18px rgba(0, 0, 0, 0.22);
+  border-radius: 16px;
+  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.22));
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.44), 0 8px 22px rgba(0, 0, 0, 0.24);
   transform-origin: center center;
   animation: vcPromoModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -36,10 +38,10 @@
   animation: vcPromoModalOut 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Legacy monochrome coupons preserve original VEYNCORE scalloped white ticket */
+/* Legacy monochrome coupons preserve original VEYNCORE ticket */
 .vc-promo-card--legacy {
   max-width: 412px;
-  border-radius: 2px;
+  border-radius: 4px;
   border: none;
   background: #ffffff;
   color: #000000;
@@ -51,22 +53,18 @@
   border-radius: 4px;
   border: none;
   -webkit-mask-image:
-    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 108px), transparent 12px, #000 12.6px),
-    radial-gradient(circle at 100% calc(100% - 108px), transparent 12px, #000 12.6px);
-  -webkit-mask-size: 22px 100%, 22px 100%, 100% 100%, 100% 100%;
-  -webkit-mask-position: 0 0, 0 0, 0 0, 0 0;
-  -webkit-mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
-  -webkit-mask-composite: source-in, source-in, source-in;
+    radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px);
+  -webkit-mask-size: 20px 100%, 20px 100%;
+  -webkit-mask-position: 0 0, 0 0;
+  -webkit-mask-repeat: repeat-x, repeat-x;
+  -webkit-mask-composite: source-in;
   mask-image:
-    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
-    radial-gradient(circle at 0 calc(100% - 108px), transparent 12px, #000 12.6px),
-    radial-gradient(circle at 100% calc(100% - 108px), transparent 12px, #000 12.6px);
-  mask-size: 22px 100%, 22px 100%, 100% 100%, 100% 100%;
-  mask-position: 0 0, 0 0, 0 0, 0 0;
-  mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
+    radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
+    radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px);
+  mask-size: 20px 100%, 20px 100%;
+  mask-position: 0 0, 0 0;
+  mask-repeat: repeat-x, repeat-x;
   mask-composite: intersect;
 }
 
@@ -157,48 +155,50 @@
 .vc-promo-svg--pookalam {
   width: 240px;
   height: 240px;
-  top: 20px;
+  top: 24px;
   left: 50%;
   transform: translateX(-50%);
-  opacity: 0.72;
+  opacity: 0.4;
 }
 
 .vc-promo-svg--corner-tl {
-  width: 84px;
-  height: 84px;
-  top: 4px;
-  left: 4px;
+  width: 78px;
+  height: 78px;
+  top: 6px;
+  left: 6px;
+  opacity: 0.55;
 }
 
 .vc-promo-svg--corner-tr {
-  width: 84px;
-  height: 84px;
-  top: 4px;
-  right: 4px;
-  opacity: 0.55;
+  width: 78px;
+  height: 78px;
+  top: 6px;
+  right: 6px;
+  opacity: 0.35;
 }
 
 /* Christmas */
 .vc-promo-svg--xmas-top {
   width: 100%;
-  height: 70px;
-  top: 12px;
+  height: 58px;
+  top: 8px;
   left: 0;
 }
 
 .vc-promo-svg--xmas-bottom-left {
-  width: 78px;
-  height: 78px;
+  width: 72px;
+  height: 72px;
   bottom: 10px;
-  left: 4px;
-  opacity: 0.32;
+  left: 10px;
+  opacity: 0.72;
 }
 
 .vc-promo-svg--xmas-bottom-right {
-  width: 118px;
-  height: 58px;
-  bottom: 14px;
-  right: 10px;
+  width: 72px;
+  height: 54px;
+  bottom: 12px;
+  right: 12px;
+  opacity: 0.72;
 }
 
 /* Eid */
@@ -390,13 +390,16 @@
 .vc-promo-card--font-editorial-serif .vc-promo-card__hero-main {
   font-family: Georgia, 'Times New Roman', serif;
   font-weight: 700;
+  font-size: 4.15rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.025em;
 }
 
 .vc-promo-card--font-bold-display .vc-promo-card__hero-main {
   font-family: var(--font-geist-sans), 'Helvetica Neue', Arial, sans-serif;
   font-weight: 900;
-  font-size: 3.15rem;
-  letter-spacing: -0.04em;
+  font-size: 4.4rem;
+  letter-spacing: -0.045em;
 }
 
 .vc-promo-card--font-minimal-classic .vc-promo-card__eyebrow,
@@ -406,8 +409,9 @@
 
 .vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
   font-family: var(--font-geist-sans), -apple-system, sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-weight: 800;
+  font-size: 4rem;
+  letter-spacing: -0.03em;
 }
 
 /* ---------------- Brand Header & Dividers ---------------- */
@@ -416,15 +420,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   padding: 2px 36px 4px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
 .vc-promo-card__logo {
   display: block;
-  width: 148px;
+  width: 142px;
   max-width: 100%;
   height: auto;
   object-fit: contain;
@@ -433,10 +437,11 @@
 @media (max-width: 640px) {
   .vc-promo-card__brand-row {
     padding: 2px 30px 4px;
+    margin-bottom: 10px;
   }
 
   .vc-promo-card__logo {
-    width: 132px;
+    width: 128px;
   }
 }
 
@@ -445,35 +450,28 @@
 }
 
 .vc-promo-card--preview-mobile .vc-promo-card__logo {
-  width: 128px;
-}
-
-.vc-promo-card__ribbon {
-  display: inline-block;
-  padding: 3px 12px;
-  border-radius: 999px;
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  background-color: var(--vc-card-accent, #d4af37);
-  color: var(--vc-btn-text, #111111);
+  width: 124px;
 }
 
 .vc-promo-card__divider {
   height: 1px;
-  background: transparent;
-  border-top: 1px dashed var(--vc-border-subtle, rgba(255, 255, 255, 0.24));
-  margin: 0 auto 14px;
+  border: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--vc-border-subtle, rgba(255, 255, 255, 0.22)) 22%,
+    var(--vc-border-subtle, rgba(255, 255, 255, 0.22)) 78%,
+    transparent 100%
+  );
+  margin: 0 auto 16px;
 }
 
 .vc-promo-card--layout-minimal-split .vc-promo-card__divider {
-  border-top-style: solid;
-  max-width: 72%;
+  max-width: 78%;
 }
 
 .vc-promo-card__divider--bottom {
-  margin: 16px auto 14px;
+  margin: 18px auto 14px;
 }
 
 /* ---------------- Eyebrow & Hero Discount ---------------- */
@@ -481,10 +479,10 @@
   text-align: center;
   font-size: 0.8125rem;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--vc-card-accent, #d4af37);
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -498,34 +496,37 @@
 .vc-promo-card__hero-wrap {
   display: flex;
   justify-content: center;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .vc-promo-card--layout-hero-badge .vc-promo-card__hero {
-  padding: 8px 20px;
+  padding: 12px 26px;
   border-radius: 12px;
   background: var(--vc-code-bg, rgba(255, 255, 255, 0.08));
   border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .vc-promo-card--legacy .vc-promo-card__hero {
   padding: 0;
   border: none;
   background: transparent;
+  box-shadow: none;
 }
 
 .vc-promo-card__hero {
   display: inline-flex;
   align-items: baseline;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .vc-promo-card__hero-main {
-  font-size: 2.75rem;
+  font-size: 4.1rem;
   font-weight: 800;
-  line-height: 1.02;
-  letter-spacing: -0.03em;
+  line-height: 0.94;
+  letter-spacing: -0.04em;
+  font-variant-numeric: lining-nums tabular-nums;
   color: var(--vc-card-accent, #ffffff);
 }
 
@@ -536,16 +537,18 @@
 }
 
 .vc-promo-card__hero-unit {
-  font-size: 0.95rem;
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 1.48rem;
   font-weight: 800;
-  letter-spacing: 0.14em;
+  line-height: 1;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--vc-card-text, #ffffff);
-  opacity: 0.86;
+  opacity: 0.94;
 }
 
 .vc-promo-card--legacy .vc-promo-card__hero-unit {
-  color: #374151;
+  color: #1f2937;
 }
 
 /* ---------------- Description ---------------- */
@@ -686,26 +689,31 @@
 /* ---------------- Conditions & Validity ---------------- */
 .vc-promo-card__conditions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 6px;
-  margin-top: 12px;
+  gap: 6px 8px;
+  margin-top: 14px;
 }
 
 .vc-promo-card__pill {
   display: inline-block;
-  font-size: 0.6875rem;
+  font-size: 0.65rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.07em;
   color: var(--vc-card-text, #111111);
-  background: var(--vc-pill-bg, rgba(255, 255, 255, 0.1));
-  border: 1px solid var(--vc-pill-border, rgba(255, 255, 255, 0.25));
-  padding: 3px 11px;
-  border-radius: 999px;
+  background: var(--vc-pill-bg, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--vc-pill-border, rgba(255, 255, 255, 0.24));
+  padding: 4px 10px;
+  border-radius: 5px;
   text-align: center;
 }
 
 .vc-promo-card__expiry {
+  flex-basis: 100%;
+  text-align: center;
+  margin-top: 2px;
   font-size: 0.72rem;
   font-weight: 500;
   color: var(--vc-card-muted, rgba(255, 255, 255, 0.75));
@@ -752,8 +760,17 @@
   }
 
   .vc-promo-card__hero-main,
+  .vc-promo-card--font-editorial-serif .vc-promo-card__hero-main,
+  .vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
+    font-size: 3.35rem;
+  }
+
   .vc-promo-card--font-bold-display .vc-promo-card__hero-main {
-    font-size: 2.35rem;
+    font-size: 3.6rem;
+  }
+
+  .vc-promo-card__hero-unit {
+    font-size: 1.22rem;
   }
 
   .vc-promo-card__eyebrow {
@@ -780,8 +797,17 @@
 }
 
 .vc-promo-card--preview-mobile .vc-promo-card__hero-main,
+.vc-promo-card--preview-mobile.vc-promo-card--font-editorial-serif .vc-promo-card__hero-main,
+.vc-promo-card--preview-mobile.vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
+  font-size: 3.15rem;
+}
+
 .vc-promo-card--preview-mobile.vc-promo-card--font-bold-display .vc-promo-card__hero-main {
-  font-size: 2.2rem;
+  font-size: 3.35rem;
+}
+
+.vc-promo-card--preview-mobile .vc-promo-card__hero-unit {
+  font-size: 1.15rem;
 }
 
 .vc-promo-card--preview-mobile .vc-promo-card__eyebrow {

@@ -58,36 +58,29 @@ function TemplateDecorations({ templateId, accentColor, secondaryAccent, textCol
     case 'christmas':
       return (
         <div className="vc-promo-decor vc-promo-decor--christmas" aria-hidden="true">
-          {/* Hanging baubles & holly top strip — kept clear of top-right close zone */}
-          <svg className="vc-promo-svg vc-promo-svg--xmas-top" viewBox="0 0 360 72" fill="none">
-            <path d="M0 10 Q90 28 180 10 Q270 28 360 10" stroke={hexToRgba(accentColor, 0.55)} strokeWidth="1.2" fill="none" />
-            <line x1="42" y1="16" x2="42" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
-            <circle cx="42" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
-            <line x1="292" y1="18" x2="292" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
-            <circle cx="292" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
-            {/* Snowflakes kept outside centered VEYNCORE SVG logo */}
-            <g stroke="rgba(255,255,255,0.42)" strokeWidth="1.2" strokeLinecap="round">
-              <path d="M22 46 L22 58 M16 52 L28 52 M18 48 L26 56 M26 48 L18 56" />
-              <path d="M332 48 L332 60 M326 54 L338 54 M328 50 L336 58 M336 50 L328 58" />
-              <circle cx="70" cy="24" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
-              <circle cx="268" cy="24" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
+          <div className="vc-promo-editorial-border" style={{ borderColor: hexToRgba(accentColor, 0.28) }} />
+          {/* Delicate arched gold garland & ornaments clear of logo and close button */}
+          <svg className="vc-promo-svg vc-promo-svg--xmas-top" viewBox="0 0 360 60" fill="none">
+            <path d="M12 6 Q180 20 348 6" stroke={hexToRgba(accentColor, 0.42)} strokeWidth="1" fill="none" />
+            <line x1="34" y1="10" x2="34" y2="26" stroke={hexToRgba(accentColor, 0.6)} strokeWidth="1" />
+            <circle cx="34" cy="32" r="5" fill={accentColor} fillOpacity="0.82" />
+            <line x1="296" y1="12" x2="296" y2="25" stroke={hexToRgba(accentColor, 0.6)} strokeWidth="1" />
+            <circle cx="296" cy="30" r="4.5" fill={accentColor} fillOpacity="0.82" />
+            <g stroke={hexToRgba(textColor, 0.35)} strokeWidth="1" strokeLinecap="round">
+              <path d="M58 34 L58 42 M54 38 L62 38 M55 35 L61 41 M61 35 L55 41" />
+              <path d="M326 42 L326 50 M322 46 L330 46 M323 43 L329 49 M329 43 L323 49" />
             </g>
           </svg>
-          {/* Evergreen Pine Tree + Gift Box bottom-left & Snowdrift bottom-right */}
-          <svg className="vc-promo-svg vc-promo-svg--xmas-bottom-left" viewBox="0 0 110 110" fill="none">
-            <polygon points="44,14 24,46 64,46" fill={secondaryAccent || '#166534'} fillOpacity="0.9" />
-            <polygon points="44,32 18,68 70,68" fill={secondaryAccent || '#166534'} />
-            <polygon points="44,52 12,92 76,92" fill="#14532D" />
-            <polygon points="44,8 46,13 51,13 47,16 49,21 44,18 39,21 41,16 37,13 42,13" fill={accentColor} />
-            <rect x="66" y="72" width="26" height="22" rx="2" fill={accentColor} />
-            <rect x="77" y="72" width="4" height="22" fill="#8B1218" />
-            <rect x="66" y="81" width="26" height="4" fill="#8B1218" />
+          {/* Minimalist stylized pine & star watermarks tucked into lower corners */}
+          <svg className="vc-promo-svg vc-promo-svg--xmas-bottom-left" viewBox="0 0 90 90" fill="none">
+            <polygon points="32,18 16,46 48,46" fill={hexToRgba(accentColor, 0.14)} />
+            <polygon points="32,34 10,68 54,68" fill={hexToRgba(accentColor, 0.18)} />
+            <polygon points="32,10 33.8,14.2 38.2,14.2 34.7,16.8 36,21 32,18.4 28,21 29.3,16.8 25.8,14.2 30.2,14.2" fill={accentColor} fillOpacity="0.7" />
           </svg>
-          {/* Stylized sleigh & reindeer silhouette subtle watermark bottom-right */}
-          <svg className="vc-promo-svg vc-promo-svg--xmas-bottom-right" viewBox="0 0 130 64" fill="none">
-            <path d="M84 52 C98 52 114 52 122 44 M88 46 L116 46 L112 34 L94 34 Z" stroke="rgba(255,255,255,0.28)" strokeWidth="1.6" strokeLinecap="round" fill="rgba(255,255,255,0.08)" />
-            <path d="M22 44 C26 36 34 36 38 40 L48 34 L54 24 M48 34 L50 48 M34 42 L34 50 M24 42 L20 50 M54 24 L60 19 M54 24 L50 18" stroke="rgba(255,255,255,0.26)" strokeWidth="1.4" strokeLinecap="round" />
-            <line x1="58" y1="36" x2="88" y2="41" stroke={hexToRgba(accentColor, 0.35)} strokeWidth="1" strokeDasharray="3 3" />
+          <svg className="vc-promo-svg vc-promo-svg--xmas-bottom-right" viewBox="0 0 80 60" fill="none">
+            <path d="M52 16 L54 22 L60 24 L54 26 L52 32 L50 26 L44 24 L50 22 Z" fill={hexToRgba(accentColor, 0.38)} />
+            <circle cx="28" cy="40" r="1.5" fill={hexToRgba(textColor, 0.35)} />
+            <circle cx="64" cy="44" r="1.5" fill={hexToRgba(accentColor, 0.45)} />
           </svg>
         </div>
       );
@@ -270,18 +263,13 @@ export default function PromotionalOfferCard({
       (coupon?.couponType === 'category' && category?.collectionUrl)
   );
 
-  // Scalloped classic ticket styling is preserved on legacy non-custom coupons or voucher/ribbon layouts
-  const isScalloped =
-    design.isLegacyMonochrome || design.layoutStyle === 'ticket-ribbon';
-
   const cardClasses = [
     'vc-promo-card',
     `vc-promo-card--tpl-${design.templateId}`,
     `vc-promo-card--font-${design.fontStyle}`,
     `vc-promo-card--layout-${design.layoutStyle}`,
-    isScalloped ? 'vc-promo-card--scalloped' : 'vc-promo-card--framed',
+    design.isLegacyMonochrome ? 'vc-promo-card--legacy vc-promo-card--scalloped' : 'vc-promo-card--framed',
     !hasCta && !showProductPreview ? 'vc-promo-card--no-cta' : '',
-    design.isLegacyMonochrome ? 'vc-promo-card--legacy' : '',
     previewMode ? `vc-promo-card--preview vc-promo-card--preview-${previewMode}` : '',
     isClosing ? 'vc-promo-card--closing' : '',
   ]
@@ -304,15 +292,6 @@ export default function PromotionalOfferCard({
   };
 
   const formattedCode = String(coupon?.code || 'VEYNCORE').toUpperCase();
-
-  const ribbonLabel =
-    design.templateId === 'christmas'
-      ? 'SEASONAL CELEBRATION'
-      : design.templateId === 'luxury_gift'
-        ? 'OFFICIAL GIFT VOUCHER'
-        : isCustomType
-          ? `${design.templateName.toUpperCase()}`
-          : 'LIMITED TIME OFFER';
 
   return (
     <div
@@ -377,7 +356,7 @@ export default function PromotionalOfferCard({
       )}
 
       <div className="vc-promo-card__inner">
-        {/* Original VEYNCORE Brand SVG Logo (white-silver on dark cards, black on light cards) + Optional Ribbon */}
+        {/* Original VEYNCORE Brand SVG Logo (white-silver on dark cards, black on light cards) */}
         <div className="vc-promo-card__brand-row">
           <img
             src={
@@ -388,9 +367,6 @@ export default function PromotionalOfferCard({
             alt="VEYNCORE"
             className="vc-promo-card__logo"
           />
-          {design.layoutStyle === 'ticket-ribbon' && !design.isLegacyMonochrome && (
-            <span className="vc-promo-card__ribbon">{ribbonLabel}</span>
-          )}
         </div>
 
         <div className="vc-promo-card__divider" aria-hidden="true" />
