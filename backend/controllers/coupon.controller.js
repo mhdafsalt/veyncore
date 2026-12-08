@@ -12,6 +12,7 @@ import Product, {
 import Subcategory from '../models/subcategory.model.js';
 import SiteContent from '../models/content.model.js';
 import LaunchSale from '../models/launchSale.model.js';
+import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
 
 // Serialize floating-offer single-selection writes in-process to eliminate race conditions
 let floatingOfferLockQueue = Promise.resolve();
@@ -336,11 +337,18 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
       }
     } catch (e) {}
 
+    const accessoryResult = resolveSelectedAccessoriesForProduct(
+      product,
+      item?.selectedAccessories || item?.accessories || [],
+      { strict: false }
+    );
+    const verifiedUnitPrice = Math.max(0, unitPrice) + (accessoryResult.accessoriesTotal || 0);
+
     resolved.push({
       product,
       quantity: qty,
-      unitPrice: Math.max(0, unitPrice),
-      itemTotal: Math.max(0, unitPrice) * qty,
+      unitPrice: verifiedUnitPrice,
+      itemTotal: verifiedUnitPrice * qty,
     });
   }
 

@@ -57,6 +57,46 @@ const colorSizeVariantSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const colorMediaItemSchema = new mongoose.Schema(
+  {
+    url: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    type: {
+      type: String,
+      enum: ['image', 'gif', 'video'],
+      default: 'image',
+    },
+    format: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
+    publicId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    resourceType: {
+      type: String,
+      enum: ['image', 'video'],
+      default: 'image',
+    },
+    isPrimary: {
+      type: Boolean,
+      default: false,
+    },
+    order: {
+      type: Number,
+      default: 0,
+    },
+  },
+  { _id: false }
+);
+
 const colorVariantSchema = new mongoose.Schema(
   {
     colorId: {
@@ -84,6 +124,10 @@ const colorVariantSchema = new mongoose.Schema(
     },
     images: {
       type: [String],
+      default: [],
+    },
+    media: {
+      type: [colorMediaItemSchema],
       default: [],
     },
     isActive: {
@@ -215,6 +259,30 @@ const productSchema = new mongoose.Schema(
     isObject: {
       type: Boolean,
       default: false,
+    },
+    optionalAccessories: {
+      zipper: {
+        enabled: {
+          type: Boolean,
+          default: false,
+        },
+        price: {
+          type: Number,
+          default: 50,
+          min: 0,
+        },
+      },
+      ogKit: {
+        enabled: {
+          type: Boolean,
+          default: false,
+        },
+        price: {
+          type: Number,
+          default: 200,
+          min: 0,
+        },
+      },
     },
     inventoryMode: {
       type: String,
@@ -455,6 +523,8 @@ productSchema.index({ swipeCategory: 1 });
 productSchema.index({ price: 1 });
 productSchema.index({ price: -1 });
 productSchema.index({ createdAt: -1 });
+productSchema.index({ createdAt: -1, _id: -1 });
+productSchema.index({ category: 1, createdAt: -1, _id: -1 });
 
 const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 

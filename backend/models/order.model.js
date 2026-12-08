@@ -63,6 +63,38 @@ const orderItemSchema = new mongoose.Schema(
       required: true,
       min: [0, 'Unit price must be positive'],
     },
+    basePrice: {
+      type: Number,
+      min: [0, 'Base price must be non-negative'],
+      default: null,
+    },
+    accessoriesTotal: {
+      type: Number,
+      min: [0, 'Accessories total must be non-negative'],
+      default: 0,
+    },
+    selectedAccessories: {
+      type: [
+        {
+          key: {
+            type: String,
+            trim: true,
+            enum: ['zipper', 'ogKit'],
+          },
+          label: {
+            type: String,
+            trim: true,
+            default: '',
+          },
+          price: {
+            type: Number,
+            min: [0, 'Accessory price must be non-negative'],
+            default: 0,
+          },
+        },
+      ],
+      default: [],
+    },
     itemTotal: {
       type: Number,
       required: true,

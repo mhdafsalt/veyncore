@@ -471,6 +471,15 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                                         {it.sku ? ` • SKU: ${it.sku}` : ''}
                                         {' '}
                                         &bull; Qty: {it.quantity || 1}
+                                        {Array.isArray(it.selectedAccessories) && it.selectedAccessories.length > 0 && (
+                                          <span>
+                                            {' '}
+                                            &bull; Add-ons:{' '}
+                                            {it.selectedAccessories
+                                              .map((a) => `${a.label} (+₹${Number(a.price || 0)})`)
+                                              .join(', ')}
+                                          </span>
+                                        )}
                                       </span>
                                     </div>
                                   );

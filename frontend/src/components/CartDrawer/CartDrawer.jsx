@@ -334,6 +334,21 @@ export default function CartDrawer() {
                           {item.sku ? ` • SKU: ${item.sku}` : ''}
                         </p>
 
+                        {Array.isArray(item.selectedAccessories) && item.selectedAccessories.length > 0 && (
+                          <div className="cart-drawer__item-accessories">
+                            {item.basePrice !== undefined && item.basePrice !== null && (
+                              <span className="cart-drawer__accessory-base">
+                                Base: ₹{parseNumericPrice(item.basePrice).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            {item.selectedAccessories.map((acc) => (
+                              <span key={acc.key || acc.label} className="cart-drawer__accessory-tag">
+                                + {acc.label} (₹{Number(acc.price || 0).toLocaleString('en-IN')})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         <div className="cart-drawer__item-price-wrap">
                           <span className="cart-drawer__item-price">
                             Rs. {parseNumericPrice(item.price).toLocaleString('en-IN')}.00

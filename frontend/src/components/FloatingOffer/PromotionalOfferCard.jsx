@@ -61,16 +61,16 @@ function TemplateDecorations({ templateId, accentColor, secondaryAccent, textCol
           {/* Hanging baubles & holly top strip — kept clear of top-right close zone */}
           <svg className="vc-promo-svg vc-promo-svg--xmas-top" viewBox="0 0 360 72" fill="none">
             <path d="M0 10 Q90 28 180 10 Q270 28 360 10" stroke={hexToRgba(accentColor, 0.55)} strokeWidth="1.2" fill="none" />
-            <line x1="44" y1="16" x2="44" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
-            <circle cx="44" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
-            <line x1="280" y1="18" x2="280" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
-            <circle cx="280" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
-            {/* Snowflakes kept outside centered brand logo runway */}
+            <line x1="42" y1="16" x2="42" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
+            <circle cx="42" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
+            <line x1="292" y1="18" x2="292" y2="34" stroke={hexToRgba(accentColor, 0.7)} strokeWidth="1" />
+            <circle cx="292" cy="41" r="6.5" fill={accentColor} fillOpacity="0.88" />
+            {/* Snowflakes kept outside centered VEYNCORE SVG logo */}
             <g stroke="rgba(255,255,255,0.42)" strokeWidth="1.2" strokeLinecap="round">
-              <path d="M74 22 L74 34 M68 28 L80 28 M70 24 L78 32 M78 24 L70 32" />
-              <path d="M254 21 L254 33 M248 27 L260 27 M250 23 L258 31 M258 23 L250 31" />
-              <circle cx="24" cy="24" r="1.8" fill="rgba(255,255,255,0.4)" stroke="none" />
-              <circle cx="332" cy="52" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
+              <path d="M22 46 L22 58 M16 52 L28 52 M18 48 L26 56 M26 48 L18 56" />
+              <path d="M332 48 L332 60 M326 54 L338 54 M328 50 L336 58 M336 50 L328 58" />
+              <circle cx="70" cy="24" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
+              <circle cx="268" cy="24" r="1.8" fill="rgba(255,255,255,0.35)" stroke="none" />
             </g>
           </svg>
           {/* Evergreen Pine Tree + Gift Box bottom-left & Snowdrift bottom-right */}

@@ -400,6 +400,16 @@ export default function WhatsAppCheckoutModal() {
         clientFallback.fit ||
         'Standard';
       const skuVal = item.sku || clientFallback.sku || '';
+      const itemAccessories = Array.isArray(item.selectedAccessories)
+        ? item.selectedAccessories
+        : Array.isArray(clientFallback.selectedAccessories)
+        ? clientFallback.selectedAccessories
+        : [];
+      const accSum = itemAccessories.reduce((sum, a) => sum + (Number(a?.price) || 0), 0);
+      const baseUnitPrice =
+        item.basePrice !== undefined && item.basePrice !== null
+          ? parseNumericPrice(item.basePrice)
+          : Math.max(0, numPrice - accSum);
 
       lines.push('*PRODUCT DETAILS*');
       lines.push('');
@@ -410,7 +420,16 @@ export default function WhatsAppCheckoutModal() {
         lines.push(`*SKU:* ${skuVal}`);
       }
       lines.push(`*Quantity:* ${qty}`);
-      lines.push(`*Unit Price:* ₹${numPrice.toLocaleString('en-IN')}`);
+      if (itemAccessories.length > 0) {
+        lines.push(`*Base Price:* ₹${baseUnitPrice.toLocaleString('en-IN')}`);
+        lines.push('*Optional Accessories:*');
+        itemAccessories.forEach((acc) => {
+          lines.push(`  • ${acc.label}: +₹${Number(acc.price || 0).toLocaleString('en-IN')}`);
+        });
+        lines.push(`*Unit Price (with Accessories):* ₹${numPrice.toLocaleString('en-IN')}`);
+      } else {
+        lines.push(`*Unit Price:* ₹${numPrice.toLocaleString('en-IN')}`);
+      }
       lines.push(`*Item Total:* ₹${itemTotal.toLocaleString('en-IN')}`);
       lines.push(`*Product Link:* ${item.url || clientFallback.url || ''}`);
       lines.push('');
@@ -551,6 +570,11 @@ export default function WhatsAppCheckoutModal() {
           size: item.size || 'ONE SIZE',
           quantity: Number(item.quantity) || 1,
           price: parseNumericPrice(item.price),
+          selectedAccessories: Array.isArray(item.selectedAccessories)
+            ? item.selectedAccessories
+                .map((a) => ({ key: typeof a === 'string' ? a : a?.key || '' }))
+                .filter((a) => a.key)
+            : [],
           url: item.url || '',
           thumbnail: item.image || item.thumbnail || '',
         })),
@@ -745,6 +769,20 @@ export default function WhatsAppCheckoutModal() {
                         {item.sku && <span className="wa-checkout-item__pill">SKU: {item.sku}</span>}
                         <span className="wa-checkout-item__pill">Qty: {item.quantity || 1}</span>
                       </div>
+                      {Array.isArray(item.selectedAccessories) && item.selectedAccessories.length > 0 && (
+                        <div className="wa-checkout-item__accessories">
+                          {item.basePrice !== undefined && item.basePrice !== null && (
+                            <span className="wa-checkout-item__acc-pill wa-checkout-item__acc-pill--base">
+                              Base: {formatINR(parseNumericPrice(item.basePrice))}
+                            </span>
+                          )}
+                          {item.selectedAccessories.map((acc) => (
+                            <span key={acc.key || acc.label} className="wa-checkout-item__acc-pill">
+                              + {acc.label} ({formatINR(Number(acc.price || 0))})
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div className="wa-checkout-item__price">
                         {formatINR(numPrice * (Number(item.quantity) || 1))}
                         {Number(item.quantity) > 1 && (

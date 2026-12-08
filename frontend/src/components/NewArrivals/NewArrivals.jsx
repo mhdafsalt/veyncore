@@ -18,26 +18,34 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
+const NEW_ARRIVALS_LIMIT = 12;
+const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=12';
+
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
 
 function mapProductsToNewArrivals(dbItems) {
   if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
 
-  // Sort newest added products first
-  const sorted = [...dbItems].sort((a, b) => {
-    const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-    const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-    return dateB - dateA;
-  });
+  // Deduplicate defensively and exclude soft-deleted/inactive items
+  const uniqueMap = new Map();
+  for (const item of dbItems) {
+    if (!item || item.isDeleted === true || item.isActive === false) continue;
+    const key = String(item._id || item.id || item.handle || '');
+    if (key && !uniqueMap.has(key)) {
+      uniqueMap.set(key, item);
+    }
+  }
 
-  // Priority condition: products marked with newArrival === true first, then other latest products
-  const markedArrivals = sorted.filter((p) => p.newArrival === true);
-  const otherLatest = sorted.filter((p) => !p.newArrival);
-  const dbList = [...markedArrivals, ...otherLatest];
-
-  // Condition: guaranteed latest added 12 products
-  const combined = dbList.slice(0, 12);
+  // Automatic latest-12 order: original createdAt descending, _id/id descending as deterministic tiebreaker
+  const combined = Array.from(uniqueMap.values())
+    .sort((a, b) => {
+      const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (dateB !== dateA) return dateB - dateA;
+      return String(b._id || b.id || '').localeCompare(String(a._id || a.id || ''));
+    })
+    .slice(0, NEW_ARRIVALS_LIMIT);
 
   return combined.map((p) => ({
     id: p._id || p.id,
@@ -49,13 +57,14 @@ function mapProductsToNewArrivals(dbItems) {
     comparePrice: p.comparePrice,
     images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
     thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
-    badge: p.badge || (p.newArrival ? 'New' : ''),
+    badge: p.badge || '',
     category: p.category || 'VEYN-SELECTS',
     subCategory: p.subCategory || '',
     fit: p.fit || '',
     swipeCategory: p.swipeCategory || '',
     isObject: Boolean(p.isObject),
     availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+    createdAt: p.createdAt || null,
     ...extractProductInventoryFields(p),
   }));
 }
@@ -328,9 +337,7 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
     if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
       return cachedNewArrivalsProducts;
     }
-    const existing = getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`)
-      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`)
-      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`);
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
     if (existing && Array.isArray(existing) && existing.length > 0) {
       const mapped = mapProductsToNewArrivals(existing);
       cachedNewArrivalsProducts = mapped;
@@ -340,9 +347,7 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) return false;
-    const existing = getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`)
-      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=36`)
-      || getCachedProducts(`${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`);
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
     return !(existing && Array.isArray(existing) && existing.length > 0);
   });
 
@@ -352,13 +357,15 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
 
     const fetchNewArrivals = async () => {
       try {
-        const url = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=24`;
+        const url = `${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`;
         const data = await fetchProductsWithRetry(url, {
+          forceRefresh: true,
+          retryOnEmpty: false,
           signal: controller.signal,
-          fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=24`,
+          fallbackUrl: `https://api.veyncore.in/api/products?${NEW_ARRIVALS_API_PATH}`,
         });
 
-        if (isMounted && Array.isArray(data) && data.length > 0) {
+        if (isMounted && Array.isArray(data)) {
           const mapped = mapProductsToNewArrivals(data);
           cachedNewArrivalsProducts = mapped;
           setProducts(mapped);
@@ -405,7 +412,7 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
         <div className="new-arrivals__grid">
           {products.length > 0
             ? products.map((product) => {
-              const cardKey = `new-arrivals:${product._id || product.id || product.handle}`;
+              const cardKey = `new-arrivals:${product.id || product.handle}`;
               return (
                 <div key={product.id || product.handle} className="new-arrivals__grid-item">
                   <ProductCard

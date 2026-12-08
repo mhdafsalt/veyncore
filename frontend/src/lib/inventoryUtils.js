@@ -4,6 +4,8 @@
  * Supports 'legacy', 'size', and 'color_size' inventory modes.
  */
 
+import { getAccessorySelectionSignature } from './shadesAccessories';
+
 export const normalizeSizeName = (size) => {
   if (size === undefined || size === null) return '';
   return String(size).trim().toUpperCase();
@@ -127,6 +129,96 @@ const computeVariantAvailableStock = (variant) => {
   return Math.max(0, stock - reserved);
 };
 
+export const isColorVideoUrl = (url = '') => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return false;
+  if (/^data:video\/mp4\b/i.test(s)) return true;
+  if (/\.mp4(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=mp4\b/i.test(s)) return true;
+  if (s.includes('/video/upload/') && !/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
+  return false;
+};
+
+export const isColorGifUrl = (url = '') => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return false;
+  if (isColorVideoUrl(s)) return false;
+  if (/^data:image\/gif\b/i.test(s)) return true;
+  if (/\.gif(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=gif\b/i.test(s)) return true;
+  if (/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
+  return false;
+};
+
+export const getColorVideoPosterUrl = (url = '') => {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const m = s.match(/^((?:https?:)?\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+,[^/]+\/)?(.+?)\.(mp4|mov|webm)(?:\?.*)?$/i);
+  if (!m) return '';
+  return `${m[1]}so_0,w_600,c_limit,f_jpg/${m[2]}.jpg`;
+};
+
+export const buildColorMediaItem = (rawEntry, idx = 0) => {
+  const isObj = rawEntry && typeof rawEntry === 'object';
+  const rawUrl = isObj ? rawEntry.url || rawEntry.secure_url || '' : rawEntry;
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!url) return null;
+
+  const rawType = isObj ? String(rawEntry.type || rawEntry.mediaType || '').trim().toLowerCase() : '';
+  const rawResource = isObj ? String(rawEntry.resourceType || rawEntry.resource_type || '').trim().toLowerCase() : '';
+  const isVideo = isColorVideoUrl(url) || rawType === 'video' || rawType === 'mp4' || rawResource === 'video';
+  const isGif = !isVideo && (isColorGifUrl(url) || rawType === 'gif');
+  const type = isVideo ? 'video' : isGif ? 'gif' : 'image';
+  const resourceType = isVideo ? 'video' : 'image';
+
+  let format = isObj ? String(rawEntry.format || '').trim().toLowerCase() : '';
+  if (!format) {
+    if (isVideo) format = 'mp4';
+    else if (isGif) format = 'gif';
+    else {
+      const extMatch = url.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i);
+      format = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+    }
+  }
+
+  let publicId = isObj ? String(rawEntry.publicId || rawEntry.public_id || '').trim() : '';
+  if (!publicId) {
+    const m = url.match(/^https?:\/\/res\.cloudinary\.com\/[^/]+\/(?:image|video)\/upload\/(?:[^/]+,[^/]+\/)?(?:v\d+\/)?(.+?)\.[a-z0-9]{2,5}(?:\?.*)?$/i);
+    if (m) publicId = decodeURIComponent(m[1]);
+  }
+
+  return {
+    url,
+    type,
+    format,
+    publicId,
+    resourceType,
+    isPrimary: idx === 0,
+    order: idx,
+  };
+};
+
+export const getColorVariantMedia = (color = {}) => {
+  const hasStructuredMedia = Array.isArray(color?.media) && color.media.length > 0;
+  const sources = hasStructuredMedia
+    ? [...color.media, ...(Array.isArray(color?.images) ? color.images : [])]
+    : Array.isArray(color?.images)
+    ? color.images
+    : [];
+
+  const list = [];
+  const seen = new Set();
+  for (const raw of sources) {
+    const item = buildColorMediaItem(raw, list.length);
+    if (!item || seen.has(item.url)) continue;
+    seen.add(item.url);
+    list.push({
+      ...item,
+      isPrimary: list.length === 0,
+      order: list.length,
+    });
+  }
+  return list;
+};
+
 export const computeInventorySummary = (product) => {
   if (hasActiveColorVariants(product)) {
     const rawColors = Array.isArray(product?.colorVariants) ? product.colorVariants : [];
@@ -189,12 +281,14 @@ export const computeInventorySummary = (product) => {
         return item;
       });
 
+      const normalizedColorMedia = getColorVariantMedia(c);
       return {
         colorId: String(c?.colorId || ''),
         name: normalizeColorName(c?.name),
         hex: normalizeHexColor(c?.hex) || '#111827',
         skuPrefix: String(c?.skuPrefix || ''),
-        images: Array.isArray(c?.images) ? c.images.filter(Boolean) : [],
+        images: normalizedColorMedia.map((m) => m.url),
+        media: normalizedColorMedia,
         isActive: isColorActive,
         totalPhysicalStock: colorPhysical,
         totalReservedStock: colorReserved,
@@ -738,17 +832,7 @@ export const validateColorVariantsForAdmin = (colorVariants = []) => {
  */
 export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages = []) => {
   const list = Array.isArray(colorVariants) ? colorVariants : [];
-  const cleanUrls = (arr) => {
-    const out = [];
-    const seen = new Set();
-    for (const raw of Array.isArray(arr) ? arr : []) {
-      const s = typeof raw === 'string' ? raw.trim() : '';
-      if (!s || seen.has(s)) continue;
-      seen.add(s);
-      out.push(s);
-    }
-    return out;
-  };
+  const cleanUrls = (c) => getColorVariantMedia(c).map((m) => m.url);
 
   const activeColors = list.filter((c) => c && c.isActive !== false);
   const colorHasAvailableStock = (c) =>
@@ -757,41 +841,47 @@ export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages
     );
 
   const leadColor =
-    activeColors.find((c) => colorHasAvailableStock(c) && cleanUrls(c.images).length > 0) ||
-    activeColors.find((c) => cleanUrls(c.images).length > 0) ||
-    list.find((c) => c && cleanUrls(c.images).length > 0) ||
+    activeColors.find((c) => colorHasAvailableStock(c) && cleanUrls(c).length > 0) ||
+    activeColors.find((c) => cleanUrls(c).length > 0) ||
+    list.find((c) => c && cleanUrls(c).length > 0) ||
     null;
 
   const merged = [];
   const seen = new Set();
   const pushAll = (urls) => {
-    for (const u of cleanUrls(urls)) {
-      if (!seen.has(u)) {
-        seen.add(u);
-        merged.push(u);
-      }
+    for (const raw of Array.isArray(urls) ? urls : []) {
+      const u = typeof raw === 'string' ? raw.trim() : '';
+      if (!u || seen.has(u)) continue;
+      seen.add(u);
+      merged.push(u);
     }
   };
 
   if (leadColor) {
-    pushAll(leadColor.images);
+    pushAll(cleanUrls(leadColor));
   }
   for (const c of activeColors) {
     if (c === leadColor) continue;
-    pushAll(c.images);
+    pushAll(cleanUrls(c));
   }
   for (const c of list) {
     if (!c || c === leadColor || c.isActive !== false) continue;
-    pushAll(c.images);
+    pushAll(cleanUrls(c));
   }
 
   if (merged.length === 0) {
     pushAll(fallbackImages);
   }
 
+  const firstVisual =
+    merged.find((u) => !isColorVideoUrl(u)) ||
+    getColorVideoPosterUrl(merged[0]) ||
+    merged[0] ||
+    '';
+
   return {
     images: merged,
-    thumbnail: merged[0] || '',
+    thumbnail: firstVisual,
   };
 };
 
@@ -832,14 +922,16 @@ export const extractProductInventoryFields = (product) => {
 
 export const buildCartLineId = (
   productKey,
-  { colorId = '', colorName = '', size = 'ONE SIZE' } = {}
+  { colorId = '', colorName = '', size = 'ONE SIZE', selectedAccessories = [] } = {}
 ) => {
   const baseKey = String(productKey || 'item').trim();
   const cleanSize = normalizeSizeName(size || 'ONE SIZE') || 'ONE SIZE';
   const colorKey = String(colorId || normalizeColorName(colorName) || '')
     .trim()
     .toLowerCase();
-  return colorKey ? `${baseKey}::${colorKey}::${cleanSize}` : `${baseKey}-${cleanSize}`;
+  const baseLine = colorKey ? `${baseKey}::${colorKey}::${cleanSize}` : `${baseKey}-${cleanSize}`;
+  const accSig = getAccessorySelectionSignature(selectedAccessories);
+  return accSig ? `${baseLine}::acc=${accSig}` : baseLine;
 };
 
 export const buildCartItemFromVariantStatus = (product, status, size, overrides = {}) => {
@@ -850,13 +942,27 @@ export const buildCartItemFromVariantStatus = (product, status, size, overrides 
   const colorHex = status?.colorHex || '';
   const variantId = status?.variantId || '';
   const sku = status?.sku || '';
+  const colorImagesList = Array.isArray(status?.colorImages) ? status.colorImages : [];
   const colorImage =
-    Array.isArray(status?.colorImages) && status.colorImages.length > 0
-      ? status.colorImages[0]
-      : '';
+    colorImagesList.find((u) => !isColorVideoUrl(u)) ||
+    getColorVideoPosterUrl(colorImagesList[0]) ||
+    '';
+  const selectedAccessories = Array.isArray(overrides.selectedAccessories)
+    ? overrides.selectedAccessories
+        .filter((a) => a && (a.key === 'zipper' || a.key === 'ogKit'))
+        .map((a) => ({
+          key: a.key,
+          label: a.label || (a.key === 'zipper' ? 'Zipper' : 'OG Kit'),
+          price: Math.max(0, Math.round(Number(a.price) || 0)),
+        }))
+    : [];
+  const accessoriesTotal =
+    overrides.accessoriesTotal !== undefined
+      ? Math.max(0, Math.round(Number(overrides.accessoriesTotal) || 0))
+      : selectedAccessories.reduce((sum, a) => sum + a.price, 0);
 
   return {
-    id: buildCartLineId(productKey, { colorId, colorName, size: resolvedSize }),
+    id: buildCartLineId(productKey, { colorId, colorName, size: resolvedSize, selectedAccessories }),
     productId: product?._id || product?.productId || product?.id || product?.handle,
     handle: product?.handle || product?.id || product?._id,
     title: product?.title || 'Product',
@@ -876,6 +982,9 @@ export const buildCartItemFromVariantStatus = (product, status, size, overrides 
     availableStock: status?.availableStock ?? 0,
     maxStock: status?.availableStock ?? 0,
     inventoryMode: status?.inventoryMode || product?.inventoryMode || 'legacy',
+    basePrice: overrides.basePrice !== undefined ? overrides.basePrice : product?.price,
+    accessoriesTotal,
+    selectedAccessories,
     price: overrides.price ?? product?.price,
     comparePrice: overrides.comparePrice ?? product?.comparePrice,
     image:

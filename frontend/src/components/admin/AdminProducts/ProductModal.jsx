@@ -27,6 +27,12 @@ import {
   deriveProductImagesFromColors,
 } from '@/lib/inventoryUtils';
 import ColorVariantInventoryEditor from './ColorVariantInventoryEditor';
+import {
+  isShadesProduct,
+  normalizeOptionalAccessories,
+  SHADES_ACCESSORY_CATALOG,
+  SHADES_ACCESSORY_DEFAULTS,
+} from '@/lib/shadesAccessories';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -804,6 +810,74 @@ export default function ProductModal({
   const isObjectCategory = useMemo(() => {
     return String(formData?.category || '').toUpperCase().includes('OBJECT');
   }, [formData?.category]);
+
+  const isShadesCategory = useMemo(
+    () => isShadesProduct(formData),
+    [formData?.category, formData?.subCategory, formData?.fit, formData?.swipeCategory, formData?.isObject]
+  );
+
+  const normalizedAccessories = useMemo(
+    () => normalizeOptionalAccessories(formData?.optionalAccessories, { isShades: true }),
+    [formData?.optionalAccessories]
+  );
+
+  const handleToggleOptionalAccessory = (key) => {
+    setFormData((prev) => {
+      const current = normalizeOptionalAccessories(prev?.optionalAccessories, { isShades: true });
+      const currentEntry = current[key] || SHADES_ACCESSORY_DEFAULTS[key];
+      return {
+        ...prev,
+        optionalAccessories: {
+          ...current,
+          [key]: {
+            ...currentEntry,
+            enabled: !currentEntry.enabled,
+          },
+        },
+      };
+    });
+  };
+
+  const handleAccessoryPriceChange = (key, rawValue) => {
+    setFormData((prev) => {
+      const current = normalizeOptionalAccessories(prev?.optionalAccessories, { isShades: true });
+      const currentEntry = current[key] || SHADES_ACCESSORY_DEFAULTS[key];
+      const nextPrice =
+        rawValue === ''
+          ? ''
+          : Math.max(0, Math.round(Number(rawValue) || 0));
+      return {
+        ...prev,
+        optionalAccessories: {
+          ...current,
+          [key]: {
+            ...currentEntry,
+            price: nextPrice,
+          },
+        },
+      };
+    });
+  };
+
+  const handleAccessoryPriceBlur = (key) => {
+    setFormData((prev) => {
+      const rawAcc = prev?.optionalAccessories?.[key];
+      if (rawAcc && rawAcc.price !== '' && rawAcc.price !== undefined && rawAcc.price !== null) {
+        return prev;
+      }
+      const current = normalizeOptionalAccessories(prev?.optionalAccessories, { isShades: true });
+      return {
+        ...prev,
+        optionalAccessories: {
+          ...current,
+          [key]: {
+            ...current[key],
+            price: SHADES_ACCESSORY_DEFAULTS[key].price,
+          },
+        },
+      };
+    });
+  };
 
   // Dynamically extract available subcategories for the selected main category
   const availableSubcategories = useMemo(() => {
@@ -2089,6 +2163,91 @@ export default function ProductModal({
               )}
             </div>
           </div>
+
+          {/* SHADES CATEGORY ONLY: OPTIONAL ACCESSORIES */}
+          {isShadesCategory && (
+            <div className="product-modal__accessories-box" id="product-optional-accessories-section">
+              <div className="product-modal__accessories-header">
+                <div className="product-modal__accessories-title-group">
+                  <label className="admin-form-label" style={{ marginBottom: 0 }}>
+                    OPTIONAL ACCESSORIES
+                  </label>
+                  <span className="product-modal__accessories-badge">SHADES ONLY</span>
+                </div>
+                <span className="product-modal__accessories-status">
+                  {SHADES_ACCESSORY_CATALOG.filter((c) => normalizedAccessories[c.key]?.enabled).length > 0
+                    ? `${SHADES_ACCESSORY_CATALOG.filter((c) => normalizedAccessories[c.key]?.enabled).length} enabled`
+                    : 'All disabled (default)'}
+                </span>
+              </div>
+
+              <p className="product-modal__accessories-hint">
+                Configure optional paid add-ons for sunglasses. Customers are never forced to choose an accessory; enabled options appear under &ldquo;COMPLETE YOUR LOOK&rdquo; on the product page.
+              </p>
+
+              <div className="product-modal__accessories-grid">
+                {SHADES_ACCESSORY_CATALOG.map((acc) => {
+                  const rawEntry = formData?.optionalAccessories?.[acc.key];
+                  const isEnabled = Boolean(normalizedAccessories[acc.key]?.enabled);
+                  const displayPrice =
+                    rawEntry && rawEntry.price === ''
+                      ? ''
+                      : normalizedAccessories[acc.key]?.price ?? acc.defaultPrice;
+
+                  return (
+                    <div
+                      key={acc.key}
+                      className={`product-modal__accessory-card ${
+                        isEnabled ? 'product-modal__accessory-card--enabled' : ''
+                      }`}
+                      data-accessory-card={acc.key}
+                    >
+                      <label className="product-modal__accessory-toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={isEnabled}
+                          onChange={() => handleToggleOptionalAccessory(acc.key)}
+                          data-accessory-toggle={acc.key}
+                        />
+                        <div className="product-modal__accessory-toggle-text">
+                          <strong>{acc.label}</strong>
+                          <span>
+                            {isEnabled
+                              ? `Visible to customers (+₹${Number(displayPrice || 0).toLocaleString('en-IN')})`
+                              : `Disabled (Default price ₹${acc.defaultPrice})`}
+                          </span>
+                        </div>
+                      </label>
+
+                      <div className="product-modal__accessory-price-row">
+                        <label
+                          htmlFor={`accessory-price-${acc.key}`}
+                          className="product-modal__accessory-price-label"
+                        >
+                          Additional Price (₹)
+                        </label>
+                        <div className="product-modal__accessory-price-input-wrap">
+                          <span className="product-modal__accessory-currency">₹</span>
+                          <input
+                            id={`accessory-price-${acc.key}`}
+                            type="number"
+                            min="0"
+                            step="1"
+                            className="admin-form-input product-modal__accessory-price-input"
+                            value={displayPrice}
+                            onChange={(e) => handleAccessoryPriceChange(acc.key, e.target.value)}
+                            onBlur={() => handleAccessoryPriceBlur(acc.key)}
+                            placeholder={String(acc.defaultPrice)}
+                            data-accessory-price={acc.key}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* PRODUCT SCHEDULING (OPTIONAL) */}
           <div className="product-modal__scheduling-box" id="product-scheduling-section">

@@ -13,6 +13,11 @@ import {
   generateVariantSku,
   computeInventorySummary,
   deriveProductImagesFromColors,
+  getColorVariantMedia,
+  buildColorMediaItem,
+  isColorVideoUrl,
+  isColorGifUrl,
+  getColorVideoPosterUrl,
 } from '@/lib/inventoryUtils';
 
 const QUICK_COLOR_PRESETS = [
@@ -45,6 +50,9 @@ export default function ColorVariantInventoryEditor({
   const [colorUploadNotices, setColorUploadNotices] = useState({});
   const [pendingColorRemove, setPendingColorRemove] = useState(null);
   const [pendingSizeRemove, setPendingSizeRemove] = useState(null);
+  const [dragMediaState, setDragMediaState] = useState(null);
+  const [dragOverTarget, setDragOverTarget] = useState(null);
+  const [dropZoneActiveColorId, setDropZoneActiveColorId] = useState('');
 
   const localPreviewUrlsRef = useRef(new Map());
   const fingerprintByColorUrlRef = useRef(new Map());
@@ -615,14 +623,31 @@ export default function ColorVariantInventoryEditor({
     if (onInventoryError) onInventoryError('');
   };
 
-  const handleUploadColorImages = async (colorId, pickedFiles) => {
+  const syncColorMediaArray = (color, nextMediaList) => {
+    const clean = (Array.isArray(nextMediaList) ? nextMediaList : []).map((item, idx) => ({
+      ...item,
+      isPrimary: idx === 0,
+      order: idx,
+    }));
+    return {
+      ...color,
+      media: clean,
+      images: clean.map((m) => m.url),
+    };
+  };
+
+  const handleUploadColorImages = async (
+    colorId,
+    pickedFiles,
+    { allowGif = true, allowVideo = true } = {}
+  ) => {
     if (!pickedFiles || pickedFiles.length === 0) return;
     if (activeUploadLockRef.current) return;
 
     activeUploadLockRef.current = true;
     setUploadingColorId(colorId);
     setUploadProgressMap((prev) => ({ ...prev, [colorId]: 5 }));
-    setUploadLabelMap((prev) => ({ ...prev, [colorId]: 'Checking selected images...' }));
+    setUploadLabelMap((prev) => ({ ...prev, [colorId]: 'Checking selected media...' }));
     setColorUploadErrors((prev) => ({ ...prev, [colorId]: [] }));
     setColorUploadNotices((prev) => ({ ...prev, [colorId]: null }));
     if (onInventoryError) onInventoryError('');
@@ -638,8 +663,8 @@ export default function ColorVariantInventoryEditor({
       const fpSet = getColorFpSet();
       const { uploadedEntries, errors } = await uploadMediaFilesBatch({
         files: pickedFiles,
-        allowGif: false,
-        allowVideo: false,
+        allowGif,
+        allowVideo,
         isDuplicateFingerprint: (fp) => fpSet.has(fp),
         onProgress: (pct) =>
           setUploadProgressMap((prev) => ({ ...prev, [colorId]: Math.max(5, pct) })),
@@ -650,11 +675,23 @@ export default function ColorVariantInventoryEditor({
         },
       });
 
-      const uploadedUrls = [];
+      const uploadedMediaItems = [];
       for (const item of uploadedEntries) {
-        const assetUrl = String(item?.asset?.url || '').trim();
+        const asset = item?.asset || {};
+        const assetUrl = String(asset.url || '').trim();
         if (!assetUrl) continue;
-        uploadedUrls.push(assetUrl);
+
+        const mediaItem = buildColorMediaItem(
+          {
+            url: assetUrl,
+            mediaType: asset.mediaType || asset.mediaCategory || '',
+            format: asset.format || '',
+            publicId: asset.publicId || '',
+            resourceType: asset.resourceType || '',
+          },
+          0
+        );
+        if (mediaItem) uploadedMediaItems.push(mediaItem);
 
         if (item.fingerprint) {
           fpSet.add(item.fingerprint);
@@ -670,27 +707,31 @@ export default function ColorVariantInventoryEditor({
         }
       }
 
-      if (uploadedUrls.length > 0) {
+      if (uploadedMediaItems.length > 0) {
         syncFormColorVariants((curr) =>
           curr.map((c) => {
             if (c.colorId !== colorId) return c;
-            const existing = Array.isArray(c.images) ? c.images : [];
-            const nextImgs = [...existing];
-            uploadedUrls.forEach((u) => {
-              if (!nextImgs.includes(u)) nextImgs.push(u);
+            const existingMedia = getColorVariantMedia(c);
+            const seenUrls = new Set(existingMedia.map((m) => m.url));
+            const mergedMedia = [...existingMedia];
+            uploadedMediaItems.forEach((mItem) => {
+              if (!seenUrls.has(mItem.url)) {
+                seenUrls.add(mItem.url);
+                mergedMedia.push(mItem);
+              }
             });
-            return { ...c, images: nextImgs };
+            return syncColorMediaArray(c, mergedMedia);
           })
         );
       }
 
       setColorUploadErrors((prev) => ({ ...prev, [colorId]: errors }));
-      if (errors.length > 0 && uploadedUrls.length > 0) {
+      if (errors.length > 0 && uploadedMediaItems.length > 0) {
         setColorUploadNotices((prev) => ({
           ...prev,
           [colorId]: {
             type: 'warning',
-            text: `${uploadedUrls.length} uploaded, ${errors.length} could not be added.`,
+            text: `${uploadedMediaItems.length} uploaded, ${errors.length} could not be added.`,
           },
         }));
       } else if (errors.length > 0) {
@@ -698,20 +739,20 @@ export default function ColorVariantInventoryEditor({
           ...prev,
           [colorId]: {
             type: 'error',
-            text: 'Image upload failed. Please check the message below.',
+            text: 'Media upload failed. Please check the message below.',
           },
         }));
-      } else if (uploadedUrls.length > 0) {
+      } else if (uploadedMediaItems.length > 0) {
         setColorUploadNotices((prev) => ({
           ...prev,
           [colorId]: {
             type: 'success',
-            text: `✓ ${uploadedUrls.length} image${uploadedUrls.length > 1 ? 's' : ''} uploaded`,
+            text: `✓ ${uploadedMediaItems.length} media file${uploadedMediaItems.length > 1 ? 's' : ''} uploaded`,
           },
         }));
       }
     } catch (err) {
-      const msg = err?.message || 'Failed to upload color images.';
+      const msg = err?.message || 'Failed to upload color media.';
       setColorUploadErrors((prev) => ({ ...prev, [colorId]: [msg] }));
       setColorUploadNotices((prev) => ({
         ...prev,
@@ -739,12 +780,23 @@ export default function ColorVariantInventoryEditor({
     const rawUrl = String(urlDrafts[colorId] || '').trim();
     if (!rawUrl) return;
     if (onInventoryError) onInventoryError('');
+    setColorUploadErrors((prev) => ({ ...prev, [colorId]: [] }));
+
+    if (/^(javascript|vbscript|data:text):/i.test(rawUrl) || /\.(webm|avi|mkv|wmv|flv|ogv|mov|m4v)(?:\?|#|$)/i.test(rawUrl)) {
+      const errMsg = 'Unsupported URL format. Use JPG, PNG, WebP, GIF, or MP4 links.';
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: [errMsg] }));
+      return;
+    }
+
+    const newItem = buildColorMediaItem(rawUrl, 0);
+    if (!newItem) return;
+
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
-        const existing = Array.isArray(c.images) ? c.images : [];
-        if (existing.includes(rawUrl)) return c;
-        return { ...c, images: [...existing, rawUrl] };
+        const existingMedia = getColorVariantMedia(c);
+        if (existingMedia.some((m) => m.url === newItem.url)) return c;
+        return syncColorMediaArray(c, [...existingMedia, newItem]);
       })
     );
     setUrlDrafts((prev) => ({ ...prev, [colorId]: '' }));
@@ -755,7 +807,7 @@ export default function ColorVariantInventoryEditor({
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
-        const existing = Array.isArray(c.images) ? [...c.images] : [];
+        const existing = [...getColorVariantMedia(c)];
         if (
           fromIndex < 0 ||
           fromIndex >= existing.length ||
@@ -767,7 +819,7 @@ export default function ColorVariantInventoryEditor({
         }
         const [moved] = existing.splice(fromIndex, 1);
         existing.splice(toIndex, 0, moved);
-        return { ...c, images: existing };
+        return syncColorMediaArray(c, existing);
       })
     );
   };
@@ -776,11 +828,10 @@ export default function ColorVariantInventoryEditor({
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
-        const existing = Array.isArray(c.images) ? c.images : [];
-        return {
-          ...c,
-          images: [imgUrl, ...existing.filter((u) => u !== imgUrl)],
-        };
+        const existing = getColorVariantMedia(c);
+        const promoted = existing.find((m) => m.url === imgUrl);
+        if (!promoted) return c;
+        return syncColorMediaArray(c, [promoted, ...existing.filter((m) => m.url !== imgUrl)]);
       })
     );
   };
@@ -796,14 +847,15 @@ export default function ColorVariantInventoryEditor({
     syncFormColorVariants((curr) => {
       const nextColors = curr.map((c) => {
         if (c.colorId !== colorId) return c;
-        return {
-          ...c,
-          images: (c.images || []).filter((u) => u !== imgUrl),
-        };
+        const existing = getColorVariantMedia(c);
+        return syncColorMediaArray(
+          c,
+          existing.filter((m) => m.url !== imgUrl)
+        );
       });
 
       const stillUsedAnywhere = nextColors.some(
-        (c) => Array.isArray(c.images) && c.images.includes(imgUrl)
+        (c) => getColorVariantMedia(c).some((m) => m.url === imgUrl)
       );
       if (!stillUsedAnywhere) {
         const localUrl = localPreviewUrlsRef.current.get(imgUrl);
@@ -933,14 +985,19 @@ export default function ColorVariantInventoryEditor({
           const hasDupName = cleanNameKey && duplicateColorNameSet.has(cleanNameKey);
           const hexValid = Boolean(normalizeHexColor(color.hex));
           const colorReserved = cSummary.totalReservedStock;
-          const colorImages = Array.isArray(color.images) ? color.images : [];
+          const colorMedia = getColorVariantMedia(color);
+          const colorImgCount = colorMedia.filter((m) => m.type === 'image').length;
+          const colorGifCount = colorMedia.filter((m) => m.type === 'gif').length;
+          const colorVideoCount = colorMedia.filter((m) => m.type === 'video').length;
           const sizeRows = Array.isArray(color.sizeVariants) ? color.sizeVariants : [];
           const isColorUploading = uploadingColorId === color.colorId;
           const colorPct = uploadProgressMap[color.colorId] || 0;
-          const colorUploadLabel = uploadLabelMap[color.colorId] || 'Uploading images...';
+          const colorUploadLabel = uploadLabelMap[color.colorId] || 'Uploading media...';
           const perColorErrors = colorUploadErrors[color.colorId] || [];
           const perColorNotice = colorUploadNotices[color.colorId] || null;
-          const inputId = `color-image-input-${color.colorId}`;
+          const imageInputId = `color-image-input-${color.colorId}`;
+          const gifInputId = `color-gif-input-${color.colorId}`;
+          const mp4InputId = `color-mp4-input-${color.colorId}`;
 
           return (
             <section
@@ -1078,27 +1135,61 @@ export default function ColorVariantInventoryEditor({
                 </div>
               </div>
 
-              {/* Dedicated Color-Specific Image Upload & Gallery Order */}
-              <div className="color-variant-card__images-box">
+              {/* Dedicated Color-Specific Media Gallery (Images + Animated GIF + MP4 Video) */}
+              <div
+                className={`color-variant-card__images-box ${
+                  dropZoneActiveColorId === color.colorId ? 'color-variant-card__images-box--drop-active' : ''
+                }`}
+                onDragOver={(e) => {
+                  if (e.dataTransfer?.types?.includes('Files')) {
+                    e.preventDefault();
+                    setDropZoneActiveColorId(color.colorId);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dropZoneActiveColorId === color.colorId) {
+                    setDropZoneActiveColorId('');
+                  }
+                }}
+                onDrop={(e) => {
+                  if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                    e.preventDefault();
+                    setDropZoneActiveColorId('');
+                    handleUploadColorImages(color.colorId, Array.from(e.dataTransfer.files), {
+                      allowGif: true,
+                      allowVideo: true,
+                    });
+                  }
+                }}
+              >
                 <div className="color-variant-card__images-header">
                   <div className="color-variant-card__images-title-row">
                     <span className="color-variant-card__section-label">
-                      UPLOAD {colorLabel.toUpperCase()} IMAGES
+                      {colorLabel.toUpperCase()} MEDIA GALLERY
                     </span>
                     <span className="color-variant-card__count-pill">
-                      {colorImages.length} {colorImages.length === 1 ? 'image' : 'images'}
+                      {colorMedia.length === 0
+                        ? '0 items'
+                        : [
+                            colorImgCount > 0 ? `${colorImgCount} img` : '',
+                            colorGifCount > 0 ? `${colorGifCount} GIF` : '',
+                            colorVideoCount > 0 ? `${colorVideoCount} MP4` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                     </span>
                   </div>
 
                   <div className="color-variant-card__images-actions">
                     <label
-                      htmlFor={inputId}
+                      htmlFor={imageInputId}
+                      data-testid={`color-upload-images-btn-${color.colorId}`}
                       className={`color-variant-card__upload-btn ${
                         isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
                       }`}
                     >
                       <input
-                        id={inputId}
+                        id={imageInputId}
                         type="file"
                         accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
                         multiple
@@ -1110,13 +1201,74 @@ export default function ColorVariantInventoryEditor({
                             e.target.value = '';
                           } catch {}
                           if (picked.length > 0) {
-                            handleUploadColorImages(color.colorId, picked);
+                            handleUploadColorImages(color.colorId, picked, {
+                              allowGif: true,
+                              allowVideo: true,
+                            });
                           }
                         }}
                       />
-                      {isColorUploading
-                        ? `Uploading (${colorPct}%)...`
-                        : `Upload ${colorLabel} Images`}
+                      {isColorUploading ? `Uploading (${colorPct}%)...` : '+ Upload Images'}
+                    </label>
+
+                    <label
+                      htmlFor={gifInputId}
+                      data-testid={`color-upload-gif-btn-${color.colorId}`}
+                      className={`color-variant-card__upload-btn color-variant-card__upload-btn--secondary ${
+                        isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
+                      }`}
+                    >
+                      <input
+                        id={gifInputId}
+                        type="file"
+                        accept="image/gif,.gif"
+                        multiple
+                        className="color-variant-card__file-input"
+                        disabled={Boolean(uploadingColorId)}
+                        onChange={(e) => {
+                          const picked = e.target.files ? Array.from(e.target.files) : [];
+                          try {
+                            e.target.value = '';
+                          } catch {}
+                          if (picked.length > 0) {
+                            handleUploadColorImages(color.colorId, picked, {
+                              allowGif: true,
+                              allowVideo: false,
+                            });
+                          }
+                        }}
+                      />
+                      + Upload GIF
+                    </label>
+
+                    <label
+                      htmlFor={mp4InputId}
+                      data-testid={`color-upload-mp4-btn-${color.colorId}`}
+                      className={`color-variant-card__upload-btn color-variant-card__upload-btn--secondary ${
+                        isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
+                      }`}
+                    >
+                      <input
+                        id={mp4InputId}
+                        type="file"
+                        accept="video/mp4,video/quicktime,.mp4,.mov"
+                        multiple
+                        className="color-variant-card__file-input"
+                        disabled={Boolean(uploadingColorId)}
+                        onChange={(e) => {
+                          const picked = e.target.files ? Array.from(e.target.files) : [];
+                          try {
+                            e.target.value = '';
+                          } catch {}
+                          if (picked.length > 0) {
+                            handleUploadColorImages(color.colorId, picked, {
+                              allowGif: false,
+                              allowVideo: true,
+                            });
+                          }
+                        }}
+                      />
+                      + Upload MP4
                     </label>
 
                     <button
@@ -1129,13 +1281,13 @@ export default function ColorVariantInventoryEditor({
                         }))
                       }
                     >
-                      {urlInputOpenMap[color.colorId] ? 'Hide Link Input' : '+ Add Image Link'}
+                      {urlInputOpenMap[color.colorId] ? 'Hide Link Input' : '+ Add Media Link'}
                     </button>
                   </div>
                 </div>
 
                 <p className="color-variant-card__helper-text">
-                  Upload images that show this product in <strong>{colorLabel}</strong>. These images will appear when customers select <strong>{colorLabel}</strong> on your website.
+                  Upload photos (JPG, PNG, WebP, HEIC), animated GIFs, or MP4/MOV videos for <strong>{colorLabel}</strong>. Drag thumbnails or use arrows to reorder. Only this color&apos;s media appears when customers choose <strong>{colorLabel}</strong>.
                 </p>
 
                 {isColorUploading && (
@@ -1155,7 +1307,7 @@ export default function ColorVariantInventoryEditor({
                     <input
                       type="text"
                       className="admin-form-input color-variant-card__url-input"
-                      placeholder={`Paste image URL for ${colorLabel}...`}
+                      placeholder={`Paste image, GIF, or MP4 URL for ${colorLabel}...`}
                       value={urlDrafts[color.colorId] || ''}
                       onChange={(e) =>
                         setUrlDrafts((prev) => ({ ...prev, [color.colorId]: e.target.value }))
@@ -1196,18 +1348,82 @@ export default function ColorVariantInventoryEditor({
                   </div>
                 )}
 
-                {colorImages.length > 0 ? (
+                {colorMedia.length > 0 ? (
                   <div className="color-variant-card__thumb-strip">
-                    {colorImages.map((imgUrl, idx) => {
+                    {colorMedia.map((mediaItem, idx) => {
+                      const imgUrl = mediaItem.url;
+                      const isVideoItem = mediaItem.type === 'video' || isColorVideoUrl(imgUrl);
+                      const isGifItem = !isVideoItem && (mediaItem.type === 'gif' || isColorGifUrl(imgUrl));
+                      const localBlob = localPreviewUrlsRef.current.get(imgUrl);
                       const previewSrc =
-                        localPreviewUrlsRef.current.get(imgUrl) || optimizeImageUrl(imgUrl, 240);
+                        localBlob || (isVideoItem || isGifItem ? imgUrl : optimizeImageUrl(imgUrl, 240));
+                      const posterSrc = isVideoItem ? getColorVideoPosterUrl(imgUrl) : '';
+                      const isDragOver =
+                        dragOverTarget?.colorId === color.colorId && dragOverTarget?.index === idx;
+
                       return (
-                        <div key={`${color.colorId}-${imgUrl}`} className="color-variant-card__thumb-item">
-                          <img
-                            src={previewSrc}
-                            alt={`${colorLabel} photo ${idx + 1}`}
-                            className="color-variant-card__thumb-img"
-                          />
+                        <div
+                          key={`${color.colorId}-${imgUrl}`}
+                          draggable
+                          onDragStart={() => setDragMediaState({ colorId: color.colorId, index: idx })}
+                          onDragOver={(e) => {
+                            if (dragMediaState && dragMediaState.colorId === color.colorId) {
+                              e.preventDefault();
+                              if (
+                                dragOverTarget?.colorId !== color.colorId ||
+                                dragOverTarget?.index !== idx
+                              ) {
+                                setDragOverTarget({ colorId: color.colorId, index: idx });
+                              }
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (dragMediaState && dragMediaState.colorId === color.colorId) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (dragMediaState.index !== idx) {
+                                handleMoveColorImage(color.colorId, dragMediaState.index, idx);
+                              }
+                              setDragMediaState(null);
+                              setDragOverTarget(null);
+                            }
+                          }}
+                          onDragEnd={() => {
+                            setDragMediaState(null);
+                            setDragOverTarget(null);
+                          }}
+                          className={`color-variant-card__thumb-item ${
+                            isDragOver ? 'color-variant-card__thumb-item--drag-over' : ''
+                          }`}
+                          data-color-media-type={mediaItem.type}
+                        >
+                          <div className="color-variant-card__thumb-preview-wrap">
+                            {isVideoItem ? (
+                              <video
+                                src={previewSrc}
+                                poster={posterSrc || undefined}
+                                muted
+                                loop
+                                playsInline
+                                preload="metadata"
+                                className="color-variant-card__thumb-img"
+                                aria-label={`${colorLabel} video ${idx + 1}`}
+                              />
+                            ) : (
+                              <img
+                                src={previewSrc}
+                                alt={`${colorLabel} ${isGifItem ? 'GIF' : 'photo'} ${idx + 1}`}
+                                className="color-variant-card__thumb-img"
+                              />
+                            )}
+                            <span
+                              className={`color-variant-card__media-type-badge color-variant-card__media-type-badge--${
+                                isVideoItem ? 'video' : isGifItem ? 'gif' : 'image'
+                              }`}
+                            >
+                              {isVideoItem ? 'MP4' : isGifItem ? 'GIF' : 'IMG'}
+                            </span>
+                          </div>
                           <div className="color-variant-card__thumb-actions">
                             {idx === 0 ? (
                               <span className="color-variant-card__primary-tag">#1 Main</span>
@@ -1216,7 +1432,7 @@ export default function ColorVariantInventoryEditor({
                                 type="button"
                                 className="color-variant-card__mini-btn"
                                 onClick={() => handlePromoteColorImage(color.colorId, imgUrl)}
-                                title={`Make this the main image for ${colorLabel}`}
+                                title={`Make this the main item for ${colorLabel}`}
                               >
                                 #1
                               </button>
@@ -1227,18 +1443,18 @@ export default function ColorVariantInventoryEditor({
                                 className="color-variant-card__mini-btn"
                                 disabled={idx === 0}
                                 onClick={() => handleMoveColorImage(color.colorId, idx, idx - 1)}
-                                title="Move image left"
-                                aria-label="Move image left"
+                                title="Move item left"
+                                aria-label="Move item left"
                               >
                                 ←
                               </button>
                               <button
                                 type="button"
                                 className="color-variant-card__mini-btn"
-                                disabled={idx === colorImages.length - 1}
+                                disabled={idx === colorMedia.length - 1}
                                 onClick={() => handleMoveColorImage(color.colorId, idx, idx + 1)}
-                                title="Move image right"
-                                aria-label="Move image right"
+                                title="Move item right"
+                                aria-label="Move item right"
                               >
                                 →
                               </button>
@@ -1246,8 +1462,8 @@ export default function ColorVariantInventoryEditor({
                                 type="button"
                                 className="color-variant-card__mini-btn color-variant-card__mini-btn--del"
                                 onClick={() => handleRemoveColorImage(color.colorId, imgUrl)}
-                                aria-label={`Remove ${colorLabel} image #${idx + 1}`}
-                                title="Remove image"
+                                aria-label={`Remove ${colorLabel} ${isVideoItem ? 'video' : isGifItem ? 'GIF' : 'image'} #${idx + 1}`}
+                                title="Remove media"
                               >
                                 ×
                               </button>
@@ -1259,7 +1475,7 @@ export default function ColorVariantInventoryEditor({
                   </div>
                 ) : (
                   <p className="color-variant-card__fallback-hint">
-                    No photos added for {colorLabel} yet. Tap &ldquo;Upload {colorLabel} Images&rdquo; to select photos from your Photos library or Files.
+                    No media added for {colorLabel} yet. Tap Upload Images, Upload GIF, or Upload MP4 from Photos or Files.
                   </p>
                 )}
               </div>

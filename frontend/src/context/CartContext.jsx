@@ -11,6 +11,10 @@ import {
   normalizeColorName,
   buildCartLineId,
 } from '@/lib/inventoryUtils';
+import {
+  getAccessorySelectionSignature,
+  resolveSelectedAccessoriesFromEnabled,
+} from '@/lib/shadesAccessories';
 
 const CartContext = createContext(null);
 
@@ -23,7 +27,8 @@ export function buildCouponItemsSignature(items = []) {
       const ref = String(item.productId || item.handle || item.id || item.title || '').trim();
       const qty = Math.max(1, Number(item.quantity) || 1);
       const price = parseNumericPrice(item.price ?? item.salePrice, 0);
-      return `${ref}:${qty}:${price}`;
+      const accSig = getAccessorySelectionSignature(item.selectedAccessories || []);
+      return `${ref}:${qty}:${price}${accSig ? `:${accSig}` : ''}`;
     })
     .join('|');
 }
@@ -42,6 +47,9 @@ function formatCouponValidationItems(items = []) {
     isObject: Boolean(item.isObject),
     quantity: Math.max(1, Number(item.quantity) || 1),
     price: parseNumericPrice(item.price ?? item.salePrice, 0),
+    selectedAccessories: Array.isArray(item.selectedAccessories)
+      ? item.selectedAccessories.map((a) => ({ key: typeof a === 'string' ? a : a?.key || '' })).filter((a) => a.key)
+      : [],
   }));
 }
 
@@ -300,8 +308,34 @@ export function CartProvider({ children }) {
           );
         }
 
+        const prevAccs = Array.isArray(cartItem.selectedAccessories) ? cartItem.selectedAccessories : [];
+        let accUpdate = {};
+        if (prevAccs.length > 0) {
+          const resolvedAcc = resolveSelectedAccessoriesFromEnabled(freshProd, prevAccs);
+          const baseUnit =
+            cartItem.basePrice !== undefined && cartItem.basePrice !== null
+              ? parseNumericPrice(cartItem.basePrice, freshProd.price)
+              : Math.max(
+                  0,
+                  parseNumericPrice(cartItem.price, freshProd.price) -
+                    Math.max(0, Number(cartItem.accessoriesTotal) || 0)
+                );
+          if (resolvedAcc.selectedAccessories.length < prevAccs.length) {
+            issues.push(
+              `One or more optional accessories for "${cartItem.title}" are no longer available and were removed.`
+            );
+          }
+          accUpdate = {
+            basePrice: baseUnit,
+            selectedAccessories: resolvedAcc.selectedAccessories,
+            accessoriesTotal: resolvedAcc.accessoriesTotal,
+            price: baseUnit + resolvedAcc.accessoriesTotal,
+          };
+        }
+
         return {
           ...cartItem,
+          ...accUpdate,
           productId: freshProd._id || cartItem.productId,
           ...(isColorProd && status.colorId
             ? {
@@ -357,10 +391,13 @@ export function CartProvider({ children }) {
       item.colorName || (item.color && item.color !== 'Standard' ? item.color : '')
     );
     const baseKey = item.productId || item.handle || item.id || 'item';
+    const itemAccList = Array.isArray(item.selectedAccessories) ? item.selectedAccessories : [];
+    const itemAccSig = getAccessorySelectionSignature(itemAccList);
     const compositeId = buildCartLineId(baseKey, {
       colorId: itemColorId,
       colorName: itemColorName,
       size: normalizedSize,
+      selectedAccessories: itemAccList,
     });
     const incomingHandle = String(item.handle || '').trim().toLowerCase();
     const incomingPid = String(item.productId || '').trim();
@@ -368,7 +405,7 @@ export function CartProvider({ children }) {
       ? `${itemColorName} / Size ${normalizedSize}`
       : `Size ${normalizedSize}`;
 
-    const matchesTargetLine = (entry) => {
+    const matchesSameVariant = (entry) => {
       const entrySize = normalizeSizeName(entry.size || 'ONE SIZE') || 'ONE SIZE';
       if (entrySize !== normalizedSize) return false;
 
@@ -392,6 +429,11 @@ export function CartProvider({ children }) {
       if (incomingPid && entryPid && incomingPid === entryPid) return true;
       return false;
     };
+
+    const matchesTargetLine = (entry) => {
+      if (!matchesSameVariant(entry)) return false;
+      return getAccessorySelectionSignature(entry.selectedAccessories || []) === itemAccSig;
+    };
     const addQty = Math.max(1, Math.floor(Number(item.quantity || quantity || 1)));
     const rawMax =
       item.availableStock !== undefined && item.availableStock !== null
@@ -408,8 +450,9 @@ export function CartProvider({ children }) {
       return { ok: false, message: msg };
     }
 
-    const existingNow = cartItems.find(matchesTargetLine);
-    const existingQtyNow = existingNow ? Math.max(0, Number(existingNow.quantity) || 0) : 0;
+    const existingQtyNow = cartItems
+      .filter(matchesSameVariant)
+      .reduce((sum, entry) => sum + Math.max(0, Number(entry.quantity) || 0), 0);
     if (maxAvail !== null && existingQtyNow >= maxAvail) {
       const msg = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (${variantLabel}). Maximum stock already in cart.`;
       setStockNotice({ type: 'warning', message: msg });
@@ -468,6 +511,12 @@ export function CartProvider({ children }) {
           handle: item.handle || item.productId || item.id,
           productId: item.productId || item.id,
           price: cleanPrice,
+          basePrice:
+            item.basePrice !== undefined && item.basePrice !== null
+              ? parseNumericPrice(item.basePrice, cleanPrice)
+              : cleanPrice,
+          accessoriesTotal: Number(item.accessoriesTotal) || 0,
+          selectedAccessories: itemAccList,
           comparePrice: cleanComparePrice,
           ...(maxAvail !== null ? { availableStock: maxAvail, maxStock: maxAvail } : {}),
           quantity: Math.max(1, initialQty),
@@ -560,6 +609,12 @@ export function CartProvider({ children }) {
           size: item.size || 'ONE SIZE',
           quantity: item.quantity || 1,
           price: parseNumericPrice(item.price, 1299),
+          basePrice:
+            item.basePrice !== undefined && item.basePrice !== null
+              ? parseNumericPrice(item.basePrice, parseNumericPrice(item.price, 1299))
+              : undefined,
+          accessoriesTotal: Number(item.accessoriesTotal) || 0,
+          selectedAccessories: Array.isArray(item.selectedAccessories) ? item.selectedAccessories : [],
           image: item.image,
           url: `${origin}/products/${item.handle || item.productId || item.id}`,
         }))

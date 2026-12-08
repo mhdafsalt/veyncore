@@ -41,7 +41,12 @@ import {
   generateStableVariantId,
   generateVariantSku,
   deriveProductImagesFromColors,
+  getColorVariantMedia,
 } from '@/lib/inventoryUtils';
+import {
+  isShadesProduct,
+  normalizeOptionalAccessories,
+} from '@/lib/shadesAccessories';
 import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
   istDateTimeToUtcIso,
@@ -500,6 +505,7 @@ export default function AdminDashboard() {
       inStock: false,
       measurements: null,
       sizeChartImage: '',
+      optionalAccessories: normalizeOptionalAccessories({}, { isShades: false }),
       publishStatus: 'published',
       scheduledDate: '',
       scheduledTime: '',
@@ -553,26 +559,28 @@ export default function AdminDashboard() {
       product.sizeVariants.length > 0;
 
     const savedColorVariants = isColorMode
-      ? (product.colorVariants || []).map((c) => ({
-          colorId: String(c?.colorId || generateStableVariantId('col')).trim(),
-          name: normalizeColorName(c?.name),
-          hex: normalizeHexColor(c?.hex) || '#111827',
-          skuPrefix: String(c?.skuPrefix || '').trim().toUpperCase(),
-          images: Array.isArray(c?.images)
-            ? c.images.map((u) => String(u || '').trim()).filter(Boolean)
-            : [],
-          isActive: c?.isActive !== false,
-          sizeVariants: Array.isArray(c?.sizeVariants)
-            ? c.sizeVariants.map((sv) => ({
-                variantId: String(sv?.variantId || generateStableVariantId('var')).trim(),
-                size: String(sv?.size || '').trim().toUpperCase(),
-                sku: normalizeSku(sv?.sku),
-                stock: Math.max(0, Math.floor(Number(sv?.stock) || 0)),
-                reservedStock: Math.max(0, Math.floor(Number(sv?.reservedStock) || 0)),
-                isActive: sv?.isActive !== false,
-              }))
-            : [],
-        }))
+      ? (product.colorVariants || []).map((c) => {
+          const normalizedMedia = getColorVariantMedia(c);
+          return {
+            colorId: String(c?.colorId || generateStableVariantId('col')).trim(),
+            name: normalizeColorName(c?.name),
+            hex: normalizeHexColor(c?.hex) || '#111827',
+            skuPrefix: String(c?.skuPrefix || '').trim().toUpperCase(),
+            images: normalizedMedia.map((m) => m.url),
+            media: normalizedMedia,
+            isActive: c?.isActive !== false,
+            sizeVariants: Array.isArray(c?.sizeVariants)
+              ? c.sizeVariants.map((sv) => ({
+                  variantId: String(sv?.variantId || generateStableVariantId('var')).trim(),
+                  size: String(sv?.size || '').trim().toUpperCase(),
+                  sku: normalizeSku(sv?.sku),
+                  stock: Math.max(0, Math.floor(Number(sv?.stock) || 0)),
+                  reservedStock: Math.max(0, Math.floor(Number(sv?.reservedStock) || 0)),
+                  isActive: sv?.isActive !== false,
+                }))
+              : [],
+          };
+        })
       : [];
 
     const savedVariants = isSizeMode
@@ -647,6 +655,9 @@ export default function AdminDashboard() {
       inStock: invSummary.inStock,
       measurements: validMeasurements,
       sizeChartImage: product.sizeChartImage ?? '',
+      optionalAccessories: normalizeOptionalAccessories(product.optionalAccessories, {
+        isShades: isShadesProduct(product),
+      }),
       publishStatus: resolvedPublishStatus,
       scheduledDate: istInputs.date,
       scheduledTime: istInputs.time,
@@ -712,6 +723,7 @@ export default function AdminDashboard() {
       let availableNum = 0;
       let cleanedSizeVariants = [];
       let cleanedColorVariants = [];
+      let derivedColorThumbnail = '';
       if (isColorInventoryMode) {
         const rawColors = Array.isArray(productFormData.colorVariants)
           ? productFormData.colorVariants
@@ -725,9 +737,8 @@ export default function AdminDashboard() {
         cleanedColorVariants = rawColors.map((c) => {
           const cleanColorName = normalizeColorName(c?.name);
           const cleanHex = normalizeHexColor(c?.hex) || '#111827';
-          const cleanColorImages = Array.isArray(c?.images)
-            ? c.images.map((u) => String(u || '').trim()).filter(Boolean)
-            : [];
+          const cleanColorMedia = getColorVariantMedia(c);
+          const cleanColorImages = cleanColorMedia.map((m) => m.url);
           const rawSizes = Array.isArray(c?.sizeVariants) ? c.sizeVariants : [];
           const cleanSizeRows = rawSizes.map((sv) => {
             const sz = String(sv?.size || '').trim().toUpperCase();
@@ -770,6 +781,7 @@ export default function AdminDashboard() {
             hex: cleanHex,
             skuPrefix: String(c?.skuPrefix || '').trim().toUpperCase(),
             images: cleanColorImages,
+            media: cleanColorMedia,
             isActive: c?.isActive !== false,
             sizeVariants: cleanSizeRows,
           };
@@ -777,9 +789,10 @@ export default function AdminDashboard() {
 
         const derivedColorMedia = deriveProductImagesFromColors(cleanedColorVariants, cleanedImages);
         cleanedImages = derivedColorMedia.images;
+        derivedColorThumbnail = derivedColorMedia.thumbnail;
         if (cleanedImages.length === 0) {
           showToast(
-            'Please upload at least one image inside one of your product colors.',
+            'Please upload at least one image, GIF, or MP4 inside one of your product colors.',
             'error'
           );
           setIsSaving(false);
@@ -851,7 +864,7 @@ export default function AdminDashboard() {
         comparePrice: productFormData.comparePrice ? Number(productFormData.comparePrice) : null,
         badge: productFormData.badge ?? '',
         images: cleanedImages,
-        thumbnail: cleanedImages[0],
+        thumbnail: derivedColorThumbnail || cleanedImages[0],
         productGif: trimmedMediaUrl,
         productMediaType: trimmedMediaUrl
           ? getProductMediaType(trimmedMediaUrl, productFormData.productMediaType)
@@ -884,6 +897,9 @@ export default function AdminDashboard() {
         inStock: availableNum > 0,
         measurements: isObject ? null : (productFormData.measurements || null),
         sizeChartImage: isObject ? '' : (productFormData.sizeChartImage ?? ''),
+        optionalAccessories: normalizeOptionalAccessories(productFormData.optionalAccessories, {
+          isShades: isShadesProduct(productFormData),
+        }),
         publishStatus: desiredPublishStatus,
         ...(desiredPublishStatus === 'scheduled'
           ? {

@@ -28,8 +28,15 @@ import {
   getSizeInventoryStatus,
   buildCartLineId,
   buildCartItemFromVariantStatus,
+  getColorVariantMedia,
+  getColorVideoPosterUrl,
 } from '@/lib/inventoryUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import {
+  isShadesProduct,
+  getEnabledShadesAccessories,
+  resolveSelectedAccessoriesFromEnabled,
+} from '@/lib/shadesAccessories';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -341,7 +348,16 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     return [...baseStaticImages, ...extraMediaUrls];
   }, [baseStaticImages, configuredMediaItems, failedMediaUrls]);
 
-  const videoPosterUrl = baseStaticImages[0] || '/images/products/artic-blue-wide.jpg';
+  const firstVisualStatic = baseStaticImages.find(
+    (u) => !isMp4Url(u) && configuredMediaTypeByUrl.get(u) !== 'mp4'
+  );
+  const videoPosterUrl =
+    firstVisualStatic ||
+    (typeof productThumbnail === 'string' && productThumbnail.trim() && !isMp4Url(productThumbnail)
+      ? productThumbnail.trim()
+      : '') ||
+    getColorVideoPosterUrl(baseStaticImages[0] || configuredGifUrl || '') ||
+    '/images/products/artic-blue-wide.jpg';
   const safeImageIndex = currentImageIndex >= images.length ? 0 : currentImageIndex;
   const activeMediaUrl = images[safeImageIndex];
   const isActiveVideo = Boolean(
@@ -714,7 +730,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
             </button>
 
             {/* Counter Pill */}
-            <div className="product-gallery__counter">
+            <div className={`product-gallery__counter ${isActiveVideo ? 'product-gallery__counter--video' : ''}`}>
               {safeImageIndex + 1}/{images.length}
             </div>
 
@@ -741,12 +757,13 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                     key={activeMediaUrl}
                     ref={galleryVideoRef}
                     src={activeMediaUrl}
-                    poster={videoPosterUrl}
+                    poster={getColorVideoPosterUrl(activeMediaUrl) || videoPosterUrl}
+                    controls
                     autoPlay
                     loop
                     muted
                     playsInline
-                    preload="auto"
+                    preload="metadata"
                     disablePictureInPicture
                     aria-label={`${productTitle} - MP4 Product Video`}
                     className="product-gallery__main-video"
@@ -911,8 +928,9 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                     imgUrl &&
                     (isGifUrl(imgUrl) || configuredMediaTypeByUrl.has(imgUrl))
                 );
+                const cloudinaryThumbPoster = isThumbVideo ? getColorVideoPosterUrl(imgUrl) : '';
                 const thumbSrc = isThumbVideo
-                  ? optimizeImageUrl(videoPosterUrl, 240)
+                  ? cloudinaryThumbPoster || ''
                   : isThumbGif
                   ? imgUrl
                   : optimizeImageUrl(imgUrl, 240);
@@ -937,36 +955,54 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                         : `Select photo ${idx + 1}`
                     }
                   >
-                    <img
-                      src={thumbSrc}
-                      alt={
-                        isThumbVideo
-                          ? `${productTitle} Video Thumbnail`
-                          : isThumbGif
-                          ? `${productTitle} GIF Thumbnail`
-                          : `Thumbnail ${idx + 1}`
-                      }
-                      className="product-gallery__thumb-image"
-                      style={{
-                        display: 'block',
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        objectPosition: 'center top',
-                      }}
-                      loading={idx < 5 ? 'eager' : 'lazy'}
-                      decoding="async"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        if (isThumbGif && configuredMediaTypeByUrl.has(imgUrl)) {
-                          setFailedMediaUrls((prev) =>
-                            prev.includes(imgUrl) ? prev : [...prev, imgUrl]
-                          );
-                        } else {
-                          e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                    {isThumbVideo && !thumbSrc ? (
+                      <video
+                        src={imgUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="product-gallery__thumb-image"
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          objectPosition: 'center top',
+                        }}
+                        aria-label={`${productTitle} Video Thumbnail`}
+                      />
+                    ) : (
+                      <img
+                        src={thumbSrc}
+                        alt={
+                          isThumbVideo
+                            ? `${productTitle} Video Thumbnail`
+                            : isThumbGif
+                            ? `${productTitle} GIF Thumbnail`
+                            : `Thumbnail ${idx + 1}`
                         }
-                      }}
-                    />
+                        className="product-gallery__thumb-image"
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          objectPosition: 'center top',
+                        }}
+                        loading={idx < 5 ? 'eager' : 'lazy'}
+                        decoding="async"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          if (isThumbGif && configuredMediaTypeByUrl.has(imgUrl)) {
+                            setFailedMediaUrls((prev) =>
+                              prev.includes(imgUrl) ? prev : [...prev, imgUrl]
+                            );
+                          } else {
+                            e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                          }
+                        }}
+                      />
+                    )}
                     {isThumbVideo && (
                       <span className="product-gallery__thumb-gif-badge" aria-hidden="true">
                         ▶ MP4
@@ -1254,6 +1290,30 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const [isSizeModalOpen, setIsSizeModalOpen] = useState(false);
   const [sizeUnit, setSizeUnit] = useState('inches'); // 'inches' | 'cm'
   const [addedAnimation, setAddedAnimation] = useState(false);
+  const [selectedAccessoryKeys, setSelectedAccessoryKeys] = useState([]);
+
+  useEffect(() => {
+    setSelectedAccessoryKeys([]);
+  }, [product?._id, product?.handle]);
+
+  const isShades = useMemo(() => isShadesProduct(product), [product]);
+  const enabledShadesAccessories = useMemo(
+    () => getEnabledShadesAccessories(product),
+    [product]
+  );
+
+  const { selectedAccessories, accessoriesTotal } = useMemo(
+    () => resolveSelectedAccessoriesFromEnabled(product, selectedAccessoryKeys),
+    [product, selectedAccessoryKeys]
+  );
+
+  const finalUnitPrice = effectivePrice + accessoriesTotal;
+
+  const handleToggleAccessory = (accKey) => {
+    setSelectedAccessoryKeys((prev) =>
+      prev.includes(accKey) ? prev.filter((k) => k !== accKey) : [...prev, accKey]
+    );
+  };
 
   // Accordions state
   const [isBrandStoryOpen, setIsBrandStoryOpen] = useState(false);
@@ -1510,6 +1570,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       colorId: selectedColorObj?.colorId || '',
       colorName: selectedColorObj?.name || '',
       size: selectedSize,
+      selectedAccessories,
     });
     const existingCartItem = (cartItems || []).find((c) => c.id === compositeId);
     const alreadyInCart = existingCartItem ? Number(existingCartItem.quantity) || 0 : 0;
@@ -1528,12 +1589,15 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       setStockFeedback('');
     }
 
-    const numPrice = effectivePrice;
+    const numPrice = finalUnitPrice;
     const numCompare = effectiveComparePrice;
 
     const addResult = addItem(
       buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
         price: numPrice,
+        basePrice: effectivePrice,
+        accessoriesTotal,
+        selectedAccessories,
         comparePrice: numCompare,
         image: colorAwarePrimaryImage,
         quantity: Math.min(quantity, avail),
@@ -1565,7 +1629,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     }
     setStockFeedback('');
 
-    const numPrice = effectivePrice;
+    const numPrice = finalUnitPrice;
     const productUrl = typeof window !== 'undefined' ? window.location.href : '';
 
     if (openCheckout) {
@@ -1573,6 +1637,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         [
           buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
             price: numPrice,
+            basePrice: effectivePrice,
+            accessoriesTotal,
+            selectedAccessories,
             comparePrice: effectiveComparePrice,
             image: colorAwarePrimaryImage || product?.thumbnail || '/images/hero/hero-card-3.jpg',
             quantity: quantity || 1,
@@ -1586,9 +1653,20 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   // Build Direct WhatsApp Order Link (legacy fallback)
   const buildDirectWhatsAppLink = () => {
-    const numPrice = effectivePrice;
+    const numPrice = finalUnitPrice;
     const itemTotal = numPrice * quantity;
     const productUrl = typeof window !== 'undefined' ? window.location.href : '';
+
+    const accLines =
+      selectedAccessories.length > 0
+        ? [
+            `  Base Price: Rs. ${effectivePrice.toLocaleString('en-IN')}.00 INR`,
+            ...selectedAccessories.map(
+              (acc) => `  + ${acc.label}: Rs. ${acc.price.toLocaleString('en-IN')}.00 INR`
+            ),
+            `  Unit Price (with Accessories): Rs. ${numPrice.toLocaleString('en-IN')}.00 INR`,
+          ]
+        : [`  Price: Rs. ${numPrice.toLocaleString('en-IN')}.00 INR`];
 
     const lines = [
       '*New Order Request - VEYNCORE*',
@@ -1597,7 +1675,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       `• *${product?.title || 'Product'}*`,
       `  Size: ${selectedSize}`,
       `  Quantity: ${quantity}`,
-      `  Price: Rs. ${numPrice.toLocaleString('en-IN')}.00 INR`,
+      ...accLines,
       productUrl ? `  Product Link: ${productUrl}` : '',
       '--------------------------------',
       `*Total Amount:* Rs. ${itemTotal.toLocaleString('en-IN')}.00 INR`,
@@ -1690,25 +1768,40 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     return '/images/products/artic-blue-wide.jpg';
   }, [product?.images, product?.thumbnail]);
 
+  const selectedColorMedia = useMemo(
+    () => (selectedColorObj ? getColorVariantMedia(selectedColorObj) : EMPTY_ARRAY),
+    [selectedColorObj]
+  );
   const hasColorSpecificImages = Boolean(
-    hasColorVariants &&
-      selectedColorObj &&
-      Array.isArray(selectedColorObj.images) &&
-      selectedColorObj.images.length > 0
+    hasColorVariants && selectedColorObj && selectedColorMedia.length > 0
   );
   const colorAwarePrimaryImage = hasColorSpecificImages
-    ? selectedColorObj.images[0]
+    ? selectedColorMedia.find((m) => m.type !== 'video')?.url ||
+      getColorVideoPosterUrl(selectedColorMedia[0]?.url) ||
+      primaryProductImage
     : primaryProductImage;
   const galleryProductKey = `${product?._id || product?.handle || product?.id || ''}::${selectedColorObj?.colorId || 'default'}`;
-  const galleryProductImages = hasColorSpecificImages
-    ? selectedColorObj.images
-    : product?.images || EMPTY_ARRAY;
+  const galleryProductImages = useMemo(
+    () =>
+      hasColorSpecificImages
+        ? selectedColorMedia.map((m) => m.url)
+        : product?.images || EMPTY_ARRAY,
+    [hasColorSpecificImages, selectedColorMedia, product?.images]
+  );
   const galleryProductThumbnail = hasColorSpecificImages
-    ? selectedColorObj.images[0]
+    ? colorAwarePrimaryImage
     : product?.thumbnail;
-  const galleryProductMedia = hasColorSpecificImages
-    ? EMPTY_ARRAY
-    : product?.productMedia || EMPTY_ARRAY;
+  const galleryProductMedia = useMemo(() => {
+    if (!hasColorSpecificImages) {
+      return product?.productMedia || EMPTY_ARRAY;
+    }
+    return selectedColorMedia
+      .filter((m) => m.type === 'gif' || m.type === 'video')
+      .map((m) => ({
+        url: m.url,
+        mediaType: m.type === 'video' ? 'mp4' : 'gif',
+      }));
+  }, [hasColorSpecificImages, selectedColorMedia, product?.productMedia]);
 
   const currentUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
   const shareText = encodeURIComponent(`Check out ${product.title} on VEYNCORE`);
@@ -1758,15 +1851,15 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
               {/* Pricing Row */}
               <div className="product-details__pricing">
-                <span className="product-details__sale-price">
-                  {formatPrice(formatINR(effectivePrice))}
+                <span className="product-details__sale-price" data-testid="pdp-display-price">
+                  {formatPrice(formatINR(finalUnitPrice))}
                 </span>
-                {(effectiveComparePrice > effectivePrice || product.comparePrice) && (
+                {accessoriesTotal === 0 && (effectiveComparePrice > effectivePrice || product.comparePrice) && (
                   <span className="product-details__compare-price">
                     {formatPrice(formatINR(effectiveComparePrice || product.comparePrice))}
                   </span>
                 )}
-                {effectiveDiscount && (
+                {accessoriesTotal === 0 && effectiveDiscount && (
                   <span className="product-details__discount-badge">
                     {effectiveDiscount}
                   </span>
@@ -1947,6 +2040,66 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 </div>
               </div>
 
+              {/* SHADES ONLY: Optional Accessories Add-ons */}
+              {isShades && enabledShadesAccessories.length > 0 && (
+                <div className="product-accessories" data-testid="shades-accessories-section">
+                  <div className="product-accessories__header">
+                    <h2 className="product-accessories__title">COMPLETE YOUR LOOK</h2>
+                    <p className="product-accessories__subtitle">
+                      Add optional accessories to your sunglasses
+                    </p>
+                  </div>
+
+                  <div className="product-accessories__list" role="group" aria-label="Optional accessories">
+                    {enabledShadesAccessories.map((acc) => {
+                      const isChecked = selectedAccessoryKeys.includes(acc.key);
+                      return (
+                        <label
+                          key={acc.key}
+                          className={`product-accessories__option ${
+                            isChecked ? 'product-accessories__option--selected' : ''
+                          }`}
+                          data-testid={`accessory-option-${acc.key}`}
+                        >
+                          <span className="product-accessories__option-left">
+                            <input
+                              type="checkbox"
+                              className="product-accessories__checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleAccessory(acc.key)}
+                              data-testid={`accessory-checkbox-${acc.key}`}
+                            />
+                            <span className="product-accessories__option-name">{acc.label}</span>
+                          </span>
+                          <span className="product-accessories__option-price">
+                            +₹{acc.price.toLocaleString('en-IN')}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="product-accessories__breakdown" data-testid="shades-price-breakdown">
+                    <div className="product-accessories__breakdown-row">
+                      <span>Base Price</span>
+                      <span>₹{effectivePrice.toLocaleString('en-IN')}</span>
+                    </div>
+                    {selectedAccessories.map((acc) => (
+                      <div key={acc.key} className="product-accessories__breakdown-row product-accessories__breakdown-row--addon">
+                        <span>{acc.label}</span>
+                        <span>+₹{acc.price.toLocaleString('en-IN')}</span>
+                      </div>
+                    ))}
+                    <div className="product-accessories__breakdown-row product-accessories__breakdown-row--total">
+                      <span>{quantity > 1 ? `Final Price (×${quantity})` : 'Final Price'}</span>
+                      <span data-testid="shades-final-price">
+                        ₹{(finalUnitPrice * quantity).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {(isAllSoldOut || isSelectedColorSoldOut) && (
                 <div className="product-soldout-banner" role="status">
                   {isAllSoldOut
@@ -1985,7 +2138,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       Added to Cart!
                     </span>
                   ) : (
-                    <span>Add to Cart &bull; {product.salePrice}</span>
+                    <span>Add to Cart &bull; {formatPrice(formatINR(finalUnitPrice))}</span>
                   )}
                 </button>
 

@@ -14,6 +14,7 @@ import {
   normalizeSizeName,
   normalizeSku,
 } from '../utils/inventoryUtils.js';
+import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
 
 /**
  * Clean Indian phone number to 10 digits
@@ -860,6 +861,27 @@ export const createOrder = async (req, res) => {
         unitPrice = 0;
       }
 
+      const basePrice = Math.max(0, Number(unitPrice) || 0);
+      const accessoryCheck = resolveSelectedAccessoriesForProduct(
+        matchedDbProduct,
+        item.selectedAccessories || item.accessories || [],
+        { strict: true }
+      );
+      if (!accessoryCheck.ok) {
+        return res.status(400).json({
+          success: false,
+          code: accessoryCheck.code,
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          accessoryKey: accessoryCheck.accessoryKey,
+          message: accessoryCheck.message,
+        });
+      }
+      const selectedAccessories = accessoryCheck.selectedAccessories;
+      const accessoriesTotal = accessoryCheck.accessoriesTotal;
+      unitPrice = basePrice + accessoriesTotal;
+
       const itemTotal = unitPrice * qty;
       calculatedSubtotal += itemTotal;
 
@@ -905,6 +927,9 @@ export const createOrder = async (req, res) => {
         size: variantStatus.size,
         quantity: qty,
         unitPrice,
+        basePrice,
+        accessoriesTotal,
+        selectedAccessories,
         itemTotal,
         url: item.url || '',
         thumbnail: resolvedThumbnail,

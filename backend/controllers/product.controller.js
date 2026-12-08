@@ -26,8 +26,30 @@ import {
   sanitizeColorVariants,
   sanitizePublicProductInventory,
   deriveProductImagesFromColors,
+  normalizeColorMediaList,
   validateNonNegativeInteger,
 } from '../utils/inventoryUtils.js';
+import {
+  isShadesProduct,
+  normalizeOptionalAccessories,
+} from '../utils/shadesAccessories.js';
+
+const collectColorMediaAssets = (colorVariants = []) => {
+  const assets = [];
+  const seen = new Set();
+  for (const c of Array.isArray(colorVariants) ? colorVariants : []) {
+    const res = normalizeColorMediaList(c);
+    for (const item of res.media || []) {
+      if (!item?.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      assets.push({
+        url: item.url,
+        mediaType: item.type === 'video' ? 'mp4' : item.type === 'gif' ? 'gif' : '',
+      });
+    }
+  }
+  return assets;
+};
 
 const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) => {
   const hasColorVariantsInPayload = payload.colorVariants !== undefined;
@@ -409,6 +431,7 @@ const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null, oldMe
           { images: cleanUrl },
           { thumbnail: cleanUrl },
           { 'colorVariants.images': cleanUrl },
+          { 'colorVariants.media.url': cleanUrl },
         ],
       };
       if (excludeProductId) {
@@ -593,16 +616,15 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    // 5. Featured & NewArrival
+    const isNewArrivalsQuery = newArrival === 'true';
+
+    // 5. Featured filter
     if (featured === 'true') {
       andConditions.push({ featured: true });
     }
 
-    if (newArrival === 'true') {
-      andConditions.push({
-        $or: [{ newArrival: true }, { badge: new RegExp('new', 'i') }],
-      });
-    }
+    // Note: For newArrival === 'true', eligibility uses buildPublicProductVisibilityFilter
+    // ordered strictly by original creation timestamp (latest 12) rather than manual newArrival flags.
 
     // 6. Safe Search across title, handle, subCategory, fit, and swipeCategory
     if (search && String(search).trim()) {
@@ -627,22 +649,69 @@ export const getProducts = async (req, res) => {
 
     const filter = andConditions.length > 0 ? { $and: andConditions } : {};
 
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const requestedLimit = parseInt(limit, 10);
+    const MAX_NEW_ARRIVALS = 12;
+
+    if (isNewArrivalsQuery) {
+      const effectiveNewLimit = Math.min(
+        MAX_NEW_ARRIVALS,
+        Math.max(1, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : MAX_NEW_ARRIVALS)
+      );
+      const skip = (pageNum - 1) * effectiveNewLimit;
+      if (skip >= MAX_NEW_ARRIVALS) {
+        res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.set('Pragma', 'no-cache');
+        res.set('Expires', '0');
+        return res.status(200).json({
+          success: true,
+          count: 0,
+          data: [],
+        });
+      }
+      const boundedLimit = Math.min(effectiveNewLimit, MAX_NEW_ARRIVALS - skip);
+      const products = await Product.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(boundedLimit)
+        .lean();
+
+      const cleanedProducts = products
+        .filter((p) => isProductPubliclyVisible(p, now))
+        .map((p) =>
+          sanitizePublicProductInventory({
+            ...p,
+            details: sanitizeProductDetails(p.details),
+            shipping: sanitizeProductShipping(p.shipping),
+            selectStory: sanitizeProductSelectStory(p.selectStory, p),
+          })
+        );
+
+      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.set('Pragma', 'no-cache');
+      res.set('Expires', '0');
+      return res.status(200).json({
+        success: true,
+        count: cleanedProducts.length,
+        data: cleanedProducts,
+      });
+    }
+
     let query = Product.find(filter);
 
     // 5. Indexed Sorting
     if (sort === 'price-low') {
-      query = query.sort({ price: 1 });
+      query = query.sort({ price: 1, _id: -1 });
     } else if (sort === 'price-high') {
-      query = query.sort({ price: -1 });
+      query = query.sort({ price: -1, _id: -1 });
     } else if (sort === 'newest') {
-      query = query.sort({ createdAt: -1 });
+      query = query.sort({ createdAt: -1, _id: -1 });
     } else {
-      query = query.sort({ sortOrder: 1, createdAt: -1 });
+      query = query.sort({ sortOrder: 1, createdAt: -1, _id: -1 });
     }
 
     // 6. Pagination & High-performance Lean Query Execution
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 100));
+    const limitNum = Math.min(100, Math.max(1, requestedLimit || 100));
     const skip = (pageNum - 1) * limitNum;
 
     const products = await query.skip(skip).limit(limitNum).lean();
@@ -956,6 +1025,9 @@ export const publishProductNow = async (req, res) => {
 export const createProduct = async (req, res) => {
   try {
     const data = req.body;
+    delete data._id;
+    delete data.createdAt;
+    delete data.updatedAt;
 
     if (!data.title || !data.price) {
       return res.status(400).json({
@@ -1010,7 +1082,7 @@ export const createProduct = async (req, res) => {
       data.hasColorVariants === true ||
       (Array.isArray(data.colorVariants) && data.colorVariants.length > 0 && data.inventoryMode !== 'size' && data.inventoryMode !== 'legacy');
 
-    if (hasExplicitMediaInput) {
+    if (hasExplicitMediaInput && !isColorCreate) {
       const classified = normalizeProductMediaClassification({
         images: data.images,
         thumbnail: data.thumbnail,
@@ -1019,7 +1091,7 @@ export const createProduct = async (req, res) => {
         productMedia: data.productMedia,
       });
 
-      if (!isColorCreate && classified.images.length === 0) {
+      if (classified.images.length === 0) {
         return res.status(400).json({
           success: false,
           message:
@@ -1032,11 +1104,19 @@ export const createProduct = async (req, res) => {
       data.productGif = classified.productGif;
       data.productMediaType = classified.productMediaType;
       data.productMedia = classified.productMedia;
+    } else if (isColorCreate) {
+      data.productGif = rawPrimaryGif || '';
+      data.productMediaType = '';
+      data.productMedia = Array.isArray(data.productMedia) ? data.productMedia : [];
     }
 
     if (data.category === 'VEYN-OBJECTS') {
       data.isObject = true;
     }
+
+    data.optionalAccessories = normalizeOptionalAccessories(data.optionalAccessories, {
+      isShades: isShadesProduct(data),
+    });
 
     const inventoryCheck = resolveProductInventoryUpdates(data, null);
     if (inventoryCheck.error) {
@@ -1127,7 +1207,11 @@ export const createProduct = async (req, res) => {
 export const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates = { ...req.body };
+    // Never allow product edits to mutate original creation timestamp or immutable identity
+    delete updates._id;
+    delete updates.createdAt;
+    delete updates.updatedAt;
 
     if (updates.title) {
       updates.title = String(updates.title).toUpperCase().trim();
@@ -1187,7 +1271,7 @@ export const updateProduct = async (req, res) => {
         updates.inventoryMode !== 'legacy') ||
       (existingBeforeUpdate.inventoryMode === 'color_size' && updates.inventoryMode === undefined);
 
-    if (hasExplicitImageUpdates) {
+    if (hasExplicitImageUpdates && !isColorUpdate) {
       const classified = normalizeProductMediaClassification({
         images: updates.images !== undefined ? updates.images : previousStaticImages,
         thumbnail: updates.thumbnail !== undefined ? updates.thumbnail : '',
@@ -1207,7 +1291,7 @@ export const updateProduct = async (req, res) => {
             : existingBeforeUpdate.productMedia || [],
       });
 
-      if (!isColorUpdate && classified.images.length === 0) {
+      if (classified.images.length === 0) {
         return res.status(400).json({
           success: false,
           message:
@@ -1220,6 +1304,21 @@ export const updateProduct = async (req, res) => {
       updates.productGif = classified.productGif;
       updates.productMediaType = classified.productMediaType;
       updates.productMedia = classified.productMedia;
+    }
+
+    const previousColorAssets = collectColorMediaAssets(existingBeforeUpdate.colorVariants);
+
+    const effectiveCategoryCheck = {
+      ...existingBeforeUpdate,
+      ...updates,
+    };
+    const effectiveIsShades = isShadesProduct(effectiveCategoryCheck);
+    if (updates.optionalAccessories !== undefined) {
+      updates.optionalAccessories = normalizeOptionalAccessories(updates.optionalAccessories, {
+        isShades: effectiveIsShades,
+      });
+    } else if (!effectiveIsShades) {
+      updates.optionalAccessories = normalizeOptionalAccessories({}, { isShades: false });
     }
 
     delete updates.reservedStock;
@@ -1349,11 +1448,19 @@ export const updateProduct = async (req, res) => {
       });
     }
 
-    if (hasExplicitImageUpdates && previousStaticImages.length > 0) {
-      const retainedStaticSet = new Set(Array.isArray(product.images) ? product.images : []);
+    if ((hasExplicitImageUpdates || updates.colorVariants !== undefined) && (previousStaticImages.length > 0 || previousColorAssets.length > 0)) {
+      const retainedStaticSet = new Set([
+        ...(Array.isArray(product.images) ? product.images : []),
+        ...collectColorMediaAssets(product.colorVariants).map((a) => a.url),
+      ]);
       for (const prevImgUrl of previousStaticImages) {
         if (prevImgUrl && !retainedStaticSet.has(prevImgUrl)) {
           await cleanupOrphanedGifAsset(prevImgUrl, product._id, '');
+        }
+      }
+      for (const prevColorAsset of previousColorAssets) {
+        if (prevColorAsset?.url && !retainedStaticSet.has(prevColorAsset.url)) {
+          await cleanupOrphanedGifAsset(prevColorAsset.url, product._id, prevColorAsset.mediaType);
         }
       }
     }
@@ -1426,6 +1533,9 @@ export const deleteProduct = async (req, res) => {
           await cleanupOrphanedGifAsset(extraItem.url, product._id, extraItem.mediaType || '');
         }
       }
+    }
+    for (const colorAsset of collectColorMediaAssets(product.colorVariants)) {
+      await cleanupOrphanedGifAsset(colorAsset.url, product._id, colorAsset.mediaType);
     }
 
     return res.status(200).json({

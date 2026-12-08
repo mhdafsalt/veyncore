@@ -148,6 +148,7 @@ export async function fetchProducts(url, options = {}) {
 
         const res = await fetch(targetUrl, {
           signal: attemptController.signal,
+          ...(forceRefresh ? { cache: 'no-store' } : {}),
           headers: {
             Accept: 'application/json',
           },

@@ -200,6 +200,120 @@ export const sanitizeSizeVariants = (
  * - Non-negative integer stock & reservedStock preservation (stock >= reservedStock)
  * - Blocks deleting any color or color-size variant that has active reservations (reservedStock > 0)
  */
+const extractCloudinaryPublicIdFromUrl = (url = '') => {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const m = s.match(/^https?:\/\/res\.cloudinary\.com\/[^/]+\/(?:image|video)\/upload\/(?:[^/]+,[^/]+\/)?(?:v\d+\/)?(.+?)\.[a-z0-9]{2,5}(?:\?.*)?$/i);
+  return m ? decodeURIComponent(m[1]) : '';
+};
+
+const getVideoPosterImageUrl = (url = '') => {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const m = s.match(/^((?:https?:)?\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+,[^/]+\/)?(.+?)\.(mp4|mov|webm)(?:\?.*)?$/i);
+  if (!m) return '';
+  return `${m[1]}so_0,w_800,c_limit,f_jpg/${m[2]}.jpg`;
+};
+
+const UNSUPPORTED_COLOR_MEDIA_EXT_RE = /\.(webm|avi|mkv|wmv|flv|ogv|mov|m4v)(?:\?|#|$)/i;
+
+export const isColorVideoMediaUrl = (url = '') => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return false;
+  if (/^data:video\/mp4\b/i.test(s)) return true;
+  if (/\.mp4(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=mp4\b/i.test(s)) return true;
+  if (s.includes('/video/upload/') && !/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
+  return false;
+};
+
+export const isColorGifMediaUrl = (url = '') => {
+  const s = String(url || '').trim().toLowerCase();
+  if (!s) return false;
+  if (isColorVideoMediaUrl(s)) return false;
+  if (/^data:image\/gif\b/i.test(s)) return true;
+  if (/\.gif(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=gif\b/i.test(s)) return true;
+  if (/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
+  return false;
+};
+
+export const inferColorMediaEntry = (rawEntry, idx = 0) => {
+  const isObj = rawEntry && typeof rawEntry === 'object';
+  const rawUrl = isObj ? rawEntry.url || rawEntry.secure_url || '' : rawEntry;
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!url) return null;
+
+  if (/^(javascript|vbscript):/i.test(url)) {
+    return { error: 'Unsafe media URL scheme is not allowed.' };
+  }
+
+  if (UNSUPPORTED_COLOR_MEDIA_EXT_RE.test(url)) {
+    return {
+      error: `Unsupported media file format in color gallery ("${url.split('/').pop()}"). Use JPG, PNG, WebP, GIF, or MP4.`,
+    };
+  }
+
+  const rawType = isObj ? String(rawEntry.type || rawEntry.mediaType || '').trim().toLowerCase() : '';
+  const rawResource = isObj ? String(rawEntry.resourceType || rawEntry.resource_type || '').trim().toLowerCase() : '';
+  const isVideo = isColorVideoMediaUrl(url) || rawType === 'video' || rawType === 'mp4' || rawResource === 'video';
+  const isGif = !isVideo && (isColorGifMediaUrl(url) || rawType === 'gif');
+  const type = isVideo ? 'video' : isGif ? 'gif' : 'image';
+  const resourceType = isVideo ? 'video' : 'image';
+
+  let format = isObj ? String(rawEntry.format || '').trim().toLowerCase() : '';
+  if (!format) {
+    if (isVideo) format = 'mp4';
+    else if (isGif) format = 'gif';
+    else {
+      const extMatch = url.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i);
+      format = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+    }
+  }
+
+  const publicId =
+    (isObj && typeof rawEntry.publicId === 'string' && rawEntry.publicId.trim()) ||
+    extractCloudinaryPublicIdFromUrl(url);
+
+  return {
+    item: {
+      url,
+      type,
+      format,
+      publicId,
+      resourceType,
+      isPrimary: idx === 0,
+      order: idx,
+    },
+  };
+};
+
+export const normalizeColorMediaList = (rawColor = {}) => {
+  const hasExplicitMedia = Array.isArray(rawColor?.media) && rawColor.media.length > 0;
+  const sources = hasExplicitMedia
+    ? [...rawColor.media, ...(Array.isArray(rawColor?.images) ? rawColor.images : [])]
+    : Array.isArray(rawColor?.images)
+    ? rawColor.images
+    : [];
+
+  const media = [];
+  const seenUrls = new Set();
+  for (const entry of sources) {
+    const inferred = inferColorMediaEntry(entry, media.length);
+    if (!inferred) continue;
+    if (inferred.error) {
+      return { error: inferred.error, media: [] };
+    }
+    if (seenUrls.has(inferred.item.url)) continue;
+    seenUrls.add(inferred.item.url);
+    media.push({
+      ...inferred.item,
+      isPrimary: media.length === 0,
+      order: media.length,
+    });
+  }
+
+  return { error: null, media };
+};
+
 export const sanitizeColorVariants = (
   rawColorVariants,
   existingColorVariants = [],
@@ -391,14 +505,14 @@ export const sanitizeColorVariants = (
       }
     }
 
-    const cleanImages = [];
-    const seenImgs = new Set();
-    for (const img of Array.isArray(rawColor.images) ? rawColor.images : []) {
-      const trimmed = typeof img === 'string' ? img.trim() : '';
-      if (!trimmed || seenImgs.has(trimmed)) continue;
-      seenImgs.add(trimmed);
-      cleanImages.push(trimmed);
+    const mediaResult = normalizeColorMediaList(rawColor);
+    if (mediaResult.error) {
+      errors.push(`Color "${name}": ${mediaResult.error}`);
+      continue;
     }
+
+    const cleanMedia = mediaResult.media;
+    const cleanImages = cleanMedia.map((m) => m.url);
 
     colorVariants.push({
       colorId,
@@ -406,6 +520,7 @@ export const sanitizeColorVariants = (
       hex: normalizedHex,
       skuPrefix: toSkuSegment(rawColor.skuPrefix || name, '').slice(0, 12),
       images: cleanImages,
+      media: cleanMedia,
       isActive,
       sizeVariants,
     });
@@ -447,16 +562,9 @@ export const sanitizeColorVariants = (
  */
 export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages = []) => {
   const list = Array.isArray(colorVariants) ? colorVariants : [];
-  const cleanUrls = (arr) => {
-    const out = [];
-    const seen = new Set();
-    for (const raw of Array.isArray(arr) ? arr : []) {
-      const s = typeof raw === 'string' ? raw.trim() : '';
-      if (!s || seen.has(s)) continue;
-      seen.add(s);
-      out.push(s);
-    }
-    return out;
+  const cleanUrls = (c) => {
+    const res = normalizeColorMediaList(c);
+    return (res.media || []).map((m) => m.url);
   };
 
   const activeColors = list.filter((c) => c && c.isActive !== false);
@@ -473,41 +581,47 @@ export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages
     });
 
   const leadColor =
-    activeColors.find((c) => colorHasAvailableStock(c) && cleanUrls(c.images).length > 0) ||
-    activeColors.find((c) => cleanUrls(c.images).length > 0) ||
-    list.find((c) => c && cleanUrls(c.images).length > 0) ||
+    activeColors.find((c) => colorHasAvailableStock(c) && cleanUrls(c).length > 0) ||
+    activeColors.find((c) => cleanUrls(c).length > 0) ||
+    list.find((c) => c && cleanUrls(c).length > 0) ||
     null;
 
   const merged = [];
   const seen = new Set();
   const pushAll = (urls) => {
-    for (const u of cleanUrls(urls)) {
-      if (!seen.has(u)) {
-        seen.add(u);
-        merged.push(u);
-      }
+    for (const raw of Array.isArray(urls) ? urls : []) {
+      const u = typeof raw === 'string' ? raw.trim() : '';
+      if (!u || seen.has(u)) continue;
+      seen.add(u);
+      merged.push(u);
     }
   };
 
   if (leadColor) {
-    pushAll(leadColor.images);
+    pushAll(cleanUrls(leadColor));
   }
   for (const c of activeColors) {
     if (c === leadColor) continue;
-    pushAll(c.images);
+    pushAll(cleanUrls(c));
   }
   for (const c of list) {
     if (!c || c === leadColor || c.isActive !== false) continue;
-    pushAll(c.images);
+    pushAll(cleanUrls(c));
   }
 
   if (merged.length === 0) {
     pushAll(fallbackImages);
   }
 
+  const firstVisual =
+    merged.find((u) => !isColorVideoMediaUrl(u)) ||
+    getVideoPosterImageUrl(merged[0]) ||
+    merged[0] ||
+    '';
+
   return {
     images: merged,
-    thumbnail: merged[0] || '',
+    thumbnail: firstVisual,
   };
 };
 
@@ -627,12 +741,14 @@ export const computeInventorySummary = (product) => {
         return item;
       });
 
+      const normalizedColorMedia = normalizeColorMediaList(c).media || [];
       return {
         colorId: String(c?.colorId || ''),
         name: normalizeColorName(c?.name),
         hex: normalizeHexColor(c?.hex) || '#111827',
         skuPrefix: String(c?.skuPrefix || ''),
-        images: Array.isArray(c?.images) ? c.images.filter(Boolean) : [],
+        images: normalizedColorMedia.map((m) => m.url),
+        media: normalizedColorMedia,
         isActive: isColorActive,
         totalPhysicalStock: colorPhysical,
         totalReservedStock: colorReserved,
@@ -1057,6 +1173,7 @@ export const sanitizePublicProductInventory = (product) => {
         name: c.name,
         hex: c.hex,
         images: c.images,
+        media: Array.isArray(c.media) ? c.media : normalizeColorMediaList(c).media,
         isActive: true,
         availableStock: c.totalAvailableStock,
         inStock: c.inStock,
