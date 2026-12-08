@@ -3,6 +3,7 @@ import path from 'path';
 import os from 'os';
 import Media from '../models/media.model.js';
 import Product from '../models/product.model.js';
+import Coupon from '../models/coupon.model.js';
 import {
   isCloudinaryConfigured,
   uploadBufferToCloudinary,
@@ -660,7 +661,10 @@ export const handleCleanupOrphanedUploads = async (req, res) => {
           { 'colorVariants.images': targetUrl },
         ],
       });
-      if (refCount > 0) continue;
+      const couponRefCount = refCount > 0
+        ? 0
+        : await Coupon.countDocuments({ 'customOfferDesign.promoImage': targetUrl });
+      if (refCount > 0 || couponRefCount > 0) continue;
 
       const media = await Media.findOne({ $or: [{ url: targetUrl }, { fullUrl: targetUrl }] });
       if (media) {

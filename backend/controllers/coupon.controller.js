@@ -27,6 +27,114 @@ const isFloatingOfferIndexConflict = (err) =>
   (err.keyPattern?.showAsFloatingOffer ||
     String(err.message || '').includes('showAsFloatingOffer'));
 
+const VALID_CUSTOM_TEMPLATE_IDS = new Set([
+  '',
+  'onam',
+  'christmas',
+  'eid',
+  'new_year',
+  'welcome',
+  'premium_sale',
+  'luxury_gift',
+  'custom',
+]);
+
+const VALID_FONT_STYLES = new Set([
+  '',
+  'editorial-serif',
+  'modern-sans',
+  'bold-display',
+  'minimal-classic',
+]);
+
+const VALID_LAYOUT_STYLES = new Set([
+  '',
+  'hero-badge',
+  'ticket-ribbon',
+  'minimal-split',
+]);
+
+const EMPTY_CUSTOM_OFFER_DESIGN = Object.freeze({
+  templateId: '',
+  bgColor: '',
+  accentColor: '',
+  textColor: '',
+  fontStyle: '',
+  layoutStyle: '',
+  promoImage: '',
+});
+
+const sanitizeHexColorToken = (raw) => {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^#[0-9a-fA-F]{6}$/.test(val)) return val.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(val)) {
+    const r = val[1];
+    const g = val[2];
+    const b = val[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return null;
+};
+
+const sanitizePromoImageUrl = (raw) => {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (val.length > 1000) return null;
+  // Block HTML/CSS/script characters and dangerous URI schemes
+  if (/[<>"'`]/.test(val) || /^(javascript|data|vbscript):/i.test(val)) {
+    return null;
+  }
+  if (/^https?:\/\//i.test(val)) return val;
+  if (/^\/(images|uploads)\//i.test(val)) return val;
+  return null;
+};
+
+const sanitizeCustomOfferDesign = (rawDesign, fallbackTemplate = '') => {
+  const src = rawDesign && typeof rawDesign === 'object' ? rawDesign : {};
+  const rawTemplateId = String(src.templateId ?? fallbackTemplate ?? '').trim().slice(0, 40);
+  // Map legacy aliases gracefully if encountered while validating modern template IDs
+  const templateId = VALID_CUSTOM_TEMPLATE_IDS.has(rawTemplateId)
+    ? rawTemplateId
+    : rawTemplateId === 'festive'
+      ? 'luxury_gift'
+      : '';
+
+  const bgColor = sanitizeHexColorToken(src.bgColor);
+  if (bgColor === null) return { error: 'Invalid Background Color format. Use a hex color like #0B3B24.' };
+  const accentColor = sanitizeHexColorToken(src.accentColor);
+  if (accentColor === null) return { error: 'Invalid Accent Color format. Use a hex color like #D4AF37.' };
+  const textColor = sanitizeHexColorToken(src.textColor);
+  if (textColor === null) return { error: 'Invalid Text Color format. Use a hex color like #FFFFFF.' };
+
+  const fontStyle = String(src.fontStyle || '').trim();
+  if (!VALID_FONT_STYLES.has(fontStyle)) {
+    return { error: 'Invalid promotional font style preset.' };
+  }
+
+  const layoutStyle = String(src.layoutStyle || '').trim();
+  if (!VALID_LAYOUT_STYLES.has(layoutStyle)) {
+    return { error: 'Invalid promotional layout style preset.' };
+  }
+
+  const promoImage = sanitizePromoImageUrl(src.promoImage);
+  if (promoImage === null) {
+    return { error: 'Promotional image URL must be a valid HTTP(S) or /images/ or /uploads/ image path.' };
+  }
+
+  return {
+    design: {
+      templateId,
+      bgColor,
+      accentColor,
+      textColor,
+      fontStyle,
+      layoutStyle,
+      promoImage,
+    },
+  };
+};
+
 /**
  * Atomically clears any previous showAsFloatingOffer=true document before persisting
  * the newly selected coupon. Uses a MongoDB transaction when supported, falling back
@@ -349,6 +457,7 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     customOfferTitle: '',
     customOfferDescription: '',
     customOfferTemplate: '',
+    customOfferDesign: { ...EMPTY_CUSTOM_OFFER_DESIGN },
   };
 
   if (couponType === 'category') {
@@ -407,7 +516,7 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   } else if (couponType === 'custom') {
     const customOfferTitle = String(body.customOfferTitle || '').trim();
     const customOfferDescription = String(body.customOfferDescription || '').trim();
-    const customOfferTemplate = String(body.customOfferTemplate || '').trim().slice(0, 40);
+    const rawTemplate = String(body.customOfferTemplate || '').trim().slice(0, 40);
     if (!customOfferTitle) {
       return { error: 'Custom Offer Title is required for Custom / Occasion-Based coupons.' };
     }
@@ -420,11 +529,17 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     if (customOfferDescription.length > 240) {
       return { error: 'Promotional description cannot exceed 240 characters.' };
     }
+    const designResult = sanitizeCustomOfferDesign(body.customOfferDesign, rawTemplate);
+    if (designResult.error) {
+      return { error: designResult.error };
+    }
+    const effectiveTemplateKey = designResult.design.templateId || rawTemplate;
     targetFields = {
       ...targetFields,
       customOfferTitle,
       customOfferDescription,
-      customOfferTemplate,
+      customOfferTemplate: effectiveTemplateKey,
+      customOfferDesign: designResult.design,
     };
   }
 
@@ -701,6 +816,17 @@ export const getFloatingOfferCoupon = async (req, res) => {
           customOfferTitle: couponType === 'custom' ? String(coupon.customOfferTitle || '').trim() : '',
           customOfferDescription: couponType === 'custom' ? String(coupon.customOfferDescription || '').trim() : '',
           customOfferTemplate: couponType === 'custom' ? String(coupon.customOfferTemplate || '').trim() : '',
+          customOfferDesign: couponType === 'custom'
+            ? {
+                templateId: String(coupon.customOfferDesign?.templateId || coupon.customOfferTemplate || '').trim(),
+                bgColor: String(coupon.customOfferDesign?.bgColor || '').trim(),
+                accentColor: String(coupon.customOfferDesign?.accentColor || '').trim(),
+                textColor: String(coupon.customOfferDesign?.textColor || '').trim(),
+                fontStyle: String(coupon.customOfferDesign?.fontStyle || '').trim(),
+                layoutStyle: String(coupon.customOfferDesign?.layoutStyle || '').trim(),
+                promoImage: String(coupon.customOfferDesign?.promoImage || '').trim(),
+              }
+            : null,
           discountType: coupon.discountType,
           discountValue: discVal,
           minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),

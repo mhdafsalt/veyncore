@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import {
+  buildOfferDisplayProps,
+  resolveEffectiveOfferDesign,
+} from '@/lib/couponTemplates';
+import PromotionalOfferCard from './PromotionalOfferCard';
 import './FloatingOfferWidget.css';
 
 const VERTICAL_POS_STORAGE_KEY = 'veyncore_floating_offer_vertical_pct';
@@ -397,11 +401,29 @@ export default function FloatingOfferWidget() {
   }
 
   const { coupon, product, category } = offerState.data;
+  const offerDesign = resolveEffectiveOfferDesign(coupon);
+  const displayProps = buildOfferDisplayProps(coupon, category);
+  const optimizedProduct = product
+    ? {
+        ...product,
+        thumbnail: product.thumbnail
+          ? optimizeImageUrl(product.thumbnail, 480)
+          : '',
+      }
+    : null;
   const discountLabel =
     coupon.discountType === 'percentage'
       ? `${coupon.discountValue}% OFF`
       : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
   const tabLabel = `GET ${discountLabel}`;
+
+  const tabThemeStyle = !offerDesign.isLegacyMonochrome
+    ? {
+        '--vc-tab-bg': offerDesign.bgColor,
+        '--vc-tab-text': offerDesign.textColor,
+        '--vc-tab-accent': offerDesign.accentColor,
+      }
+    : undefined;
 
   const handleTabClick = (e) => {
     if (suppressClickRef.current) {
@@ -454,9 +476,15 @@ export default function FloatingOfferWidget() {
         ref={tabRef}
         className={`vc-offer-tab vc-offer-tab--right ${
           isDragging ? 'vc-offer-tab--dragging' : ''
-        } ${isMinimized ? 'vc-offer-tab--minimized' : ''}`}
-        style={topPx !== null ? { top: `${topPx}px`, transform: 'none' } : undefined}
+        } ${isMinimized ? 'vc-offer-tab--minimized' : ''} ${
+          !offerDesign.isLegacyMonochrome ? 'vc-offer-tab--themed' : ''
+        }`}
+        style={{
+          ...(topPx !== null ? { top: `${topPx}px`, transform: 'none' } : {}),
+          ...(tabThemeStyle || {}),
+        }}
         data-testid="floating-offer-tab"
+        data-template-id={offerDesign.templateId}
       >
         <div className="vc-offer-tab__panel">
           <button
@@ -543,207 +571,29 @@ export default function FloatingOfferWidget() {
           onClick={() => setIsModalOpen(false)}
           role="presentation"
         >
-          <div className="vc-offer-modal-shell" onClick={(e) => e.stopPropagation()}>
-            <div
-              className={`vc-offer-modal ${
-                product?.url ? 'vc-offer-modal--with-cta' : 'vc-offer-modal--no-cta'
-              }`}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="vc-offer-modal-heading"
-            >
-              <button
-                type="button"
-                className="vc-offer-modal__close"
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Close offer popup"
-              >
-                ×
-              </button>
-
-              <div className="vc-offer-modal__inner">
-                <div className="vc-offer-modal__logo-wrap">
-                  <img
-                    src="/images/veyncoreLogo_black.svg"
-                    alt="VEYNCORE"
-                    className="vc-offer-modal__logo"
-                  />
-                </div>
-
-                {/* Dashed Divider with Centered 4-Point Star */}
-                <div className="vc-offer-ticket-divider" aria-hidden="true">
-                  <span className="vc-offer-ticket-divider__line" />
-                  <svg className="vc-offer-ticket-divider__star" width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 0C12.35 9.2 14.8 11.65 24 12C14.8 12.35 12.35 14.8 12 24C11.65 14.8 9.2 12.35 0 12C9.2 11.65 11.65 9.2 12 0Z" />
-                  </svg>
-                  <span className="vc-offer-ticket-divider__line" />
-                </div>
-
-                {/* Headline above Hero Discount */}
-                <p className="vc-offer-modal__eyebrow">
-                  {coupon.couponType === 'custom' && coupon.customOfferTitle
-                    ? coupon.customOfferTitle
-                    : 'YOUR EXCLUSIVE OFFER'}
-                </p>
-
-                {/* Hero Discount Typography matching ticket layout */}
-                <h2 id="vc-offer-modal-heading" className="vc-offer-modal__heading">
-                  <span className="vc-offer-modal__heading-prefix">GET </span>
-                  {coupon.discountType === 'percentage' ? (
-                    <span className="vc-offer-modal__hero-num">
-                      <span className="vc-offer-modal__hero-val">{coupon.discountValue}</span>
-                      <span className="vc-offer-modal__hero-unit">
-                        <span className="vc-offer-modal__hero-pct">%</span>
-                        <span className="vc-offer-modal__hero-off"> OFF</span>
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="vc-offer-modal__hero-num vc-offer-modal__hero-num--fixed">
-                      <span className="vc-offer-modal__hero-val">
-                        ₹{Number(coupon.discountValue || 0).toLocaleString('en-IN')}
-                      </span>
-                      <span className="vc-offer-modal__hero-off"> OFF</span>
-                    </span>
-                  )}
-                </h2>
-
-                {/* Custom / Occasion-Based Promotional Description */}
-                {coupon.couponType === 'custom' && coupon.customOfferDescription && (
-                  <p
-                    className="vc-offer-modal__description"
-                    data-testid="floating-offer-description"
-                  >
-                    {coupon.customOfferDescription}
-                  </p>
-                )}
-
-                {/* Associated Product Card (ONLY shown when couponType === 'product' & valid product exists) */}
-                {product && (
-                  <div className="vc-offer-modal__product">
-                    <div className="vc-offer-modal__product-media">
-                      <img
-                        src={optimizeImageUrl(
-                          product.thumbnail || '/images/products/artic-blue-wide.jpg',
-                          480
-                        )}
-                        alt={product.title}
-                        className="vc-offer-modal__product-img"
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = '/images/products/artic-blue-wide.jpg';
-                        }}
-                      />
-                    </div>
-                    <div className="vc-offer-modal__product-info">
-                      <span className="vc-offer-modal__product-cat">
-                        {product.category}
-                        {product.subCategory ? ` • ${product.subCategory}` : ''}
-                      </span>
-                      <h3 className="vc-offer-modal__product-title">{product.title}</h3>
-                      {product.price > 0 && (
-                        <span className="vc-offer-modal__product-price">
-                          ₹{Number(product.price).toLocaleString('en-IN')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Lower Ticket Perforated Divider aligned with Side Notches */}
-                <div className="vc-offer-ticket-divider vc-offer-ticket-divider--bottom" aria-hidden="true">
-                  <span className="vc-offer-ticket-divider__line" />
-                  <svg className="vc-offer-ticket-divider__star" width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 0C12.35 9.2 14.8 11.65 24 12C14.8 12.35 12.35 14.8 12 24C11.65 14.8 9.2 12.35 0 12C9.2 11.65 11.65 9.2 12 0Z" />
-                  </svg>
-                  <span className="vc-offer-ticket-divider__line" />
-                </div>
-
-                {/* Coupon Code (Centered) + Copy Icon Control in Bottom Ticket Stub */}
-                <span className="vc-offer-modal__coupon-label">COUPON CODE</span>
-                <div className="vc-offer-modal__coupon-box">
-                  <code className="vc-offer-modal__coupon-code">{coupon.code}</code>
-                  <button
-                    type="button"
-                    className={`vc-offer-modal__copy-btn ${
-                      copied ? 'vc-offer-modal__copy-btn--copied' : ''
-                    }`}
-                    onClick={handleCopyCoupon}
-                    aria-label={copied ? `Copied coupon code ${coupon.code}` : `Copy coupon code ${coupon.code}`}
-                    title={copied ? 'Copied!' : 'Copy coupon code'}
-                  >
-                    {copied ? (
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    ) : (
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-
-                {/* Non-product Eligibility Pills when applicable */}
-                {((coupon.couponType === 'category' && category?.name) ||
-                  coupon.minOrderValue > 0 ||
-                  coupon.maxDiscountAmount > 0) && (
-                  <div className="vc-offer-modal__conditions">
-                    {coupon.couponType === 'category' && category?.name && (
-                      <span className="vc-offer-modal__condition-pill">
-                        CATEGORY: {category.mainCategory} • {category.name}
-                      </span>
-                    )}
-                    {coupon.minOrderValue > 0 && (
-                      <span className="vc-offer-modal__condition-pill vc-offer-modal__condition-pill--warn">
-                        MIN. CART VALUE: ₹{Number(coupon.minOrderValue).toLocaleString('en-IN')}
-                      </span>
-                    )}
-                    {coupon.maxDiscountAmount > 0 && (
-                      <span className="vc-offer-modal__condition-pill">
-                        UP TO{' '}
-                        {Number(coupon.maxDiscountAmount) <= 100
-                          ? `${Number(coupon.maxDiscountAmount)}%`
-                          : `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`}{' '}
-                        OFF
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* VIEW PRODUCT CTA ONLY when a valid associated product exists */}
-                {product?.url && (
-                  <Link
-                    href={product.url}
-                    prefetch={true}
-                    className="vc-offer-modal__cta"
-                    onClick={() => setIsModalOpen(false)}
-                  >
-                    VIEW PRODUCT
-                  </Link>
-                )}
-              </div>
-            </div>
+          <div
+            className="vc-offer-modal-shell"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={displayProps.eyebrowText || 'Promotional Offer'}
+            data-testid="floating-offer-modal"
+          >
+            <PromotionalOfferCard
+              coupon={coupon}
+              product={optimizedProduct}
+              category={category}
+              copied={copied}
+              onCopy={handleCopyCoupon}
+              onClose={() => setIsModalOpen(false)}
+              onProductCtaClick={() => setIsModalOpen(false)}
+              eyebrowText={displayProps.eyebrowText}
+              heroMainText={displayProps.heroMainText}
+              heroUnitText={displayProps.heroUnitText}
+              descriptionText={displayProps.descriptionText}
+              conditionPills={displayProps.conditionPills}
+              expiryLabel={displayProps.expiryLabel}
+            />
           </div>
         </div>
       )}

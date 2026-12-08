@@ -2,39 +2,23 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { computeInventorySummary } from '@/lib/inventoryUtils';
+import {
+  PROMOTIONAL_TEMPLATES,
+  FONT_STYLE_OPTIONS,
+  LAYOUT_STYLE_OPTIONS,
+  getTemplateById,
+  buildOfferDisplayProps,
+  normalizeHex,
+} from '@/lib/couponTemplates';
+import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
+import PromotionalOfferCard from '@/components/FloatingOffer/PromotionalOfferCard';
 
-export const CUSTOM_OFFER_TEMPLATES = [
-  {
-    id: 'onam',
-    label: 'Onam Special',
-    title: 'ONAM OFFER',
-    description: 'Celebrate Onam with exclusive offers from VEYNCORE.',
-  },
-  {
-    id: 'christmas',
-    label: 'Christmas Special',
-    title: 'CHRISTMAS SALE',
-    description: 'Celebrate the season with special offers.',
-  },
-  {
-    id: 'eid',
-    label: 'Eid Special',
-    title: 'EID SPECIAL OFFER',
-    description: 'Discover something special for Eid.',
-  },
-  {
-    id: 'new_year',
-    label: 'New Year Special',
-    title: 'NEW YEAR SALE',
-    description: 'Start the new year with exclusive deals.',
-  },
-  {
-    id: 'welcome',
-    label: 'Welcome Offer',
-    title: 'WELCOME OFFER',
-    description: 'A special welcome offer for our customers.',
-  },
-];
+export const CUSTOM_OFFER_TEMPLATES = PROMOTIONAL_TEMPLATES.filter((t) => t.id !== 'custom').map((t) => ({
+  id: t.id,
+  label: t.name,
+  title: t.defaultTitle,
+  description: t.defaultDescription,
+}));
 
 const toDateTimeLocalString = (dateInput) => {
   if (!dateInput) return '';
@@ -103,10 +87,24 @@ export default function CouponModal({
   const [productSearch, setProductSearch] = useState('');
   const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
 
-  // Custom / Occasion-Based state
-  const [customOfferTemplate, setCustomOfferTemplate] = useState('custom');
-  const [customOfferTitle, setCustomOfferTitle] = useState('');
-  const [customOfferDescription, setCustomOfferDescription] = useState('');
+  // Custom / Occasion-Based & Visual Design Studio state
+  const [customOfferTemplate, setCustomOfferTemplate] = useState('onam');
+  const [customOfferTitle, setCustomOfferTitle] = useState('ONAM SPECIAL OFFER');
+  const [customOfferDescription, setCustomOfferDescription] = useState(
+    'Celebrate the spirit of Onam with exclusive offers from VEYNCORE.'
+  );
+  const [designBgColor, setDesignBgColor] = useState('');
+  const [designAccentColor, setDesignAccentColor] = useState('');
+  const [designTextColor, setDesignTextColor] = useState('');
+  const [designFontStyle, setDesignFontStyle] = useState('');
+  const [designLayoutStyle, setDesignLayoutStyle] = useState('');
+  const [designPromoImage, setDesignPromoImage] = useState('');
+  const [showDesignCustomizer, setShowDesignCustomizer] = useState(false);
+  const [isUploadingPromoImg, setIsUploadingPromoImg] = useState(false);
+  const [promoUploadStatus, setPromoUploadStatus] = useState('');
+  const [promoUploadError, setPromoUploadError] = useState('');
+  const [previewViewport, setPreviewViewport] = useState('desktop');
+  const promoFileInputRef = useRef(null);
   const lastInitKeyRef = useRef('');
 
   // Common & Cart Value fields
@@ -239,9 +237,16 @@ export default function CouponModal({
         setSelectedCategoryKey(matchedCat ? matchedCat.key : '');
         setSelectedProduct(null);
         setProductSearch('');
-        setCustomOfferTemplate('custom');
+        setCustomOfferTemplate('onam');
         setCustomOfferTitle('');
         setCustomOfferDescription('');
+        setDesignBgColor('');
+        setDesignAccentColor('');
+        setDesignTextColor('');
+        setDesignFontStyle('');
+        setDesignLayoutStyle('');
+        setDesignPromoImage('');
+        setShowDesignCustomizer(false);
       } else if (cType === 'product') {
         const targetId = String(couponData.targetProductId?._id || couponData.targetProductId || '');
         const matchedProd =
@@ -252,22 +257,47 @@ export default function CouponModal({
         setProductSearch(matchedProd ? matchedProd.title : couponData.targetProductTitle || '');
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
-        setCustomOfferTemplate('custom');
+        setCustomOfferTemplate('onam');
         setCustomOfferTitle('');
         setCustomOfferDescription('');
+        setDesignBgColor('');
+        setDesignAccentColor('');
+        setDesignTextColor('');
+        setDesignFontStyle('');
+        setDesignLayoutStyle('');
+        setDesignPromoImage('');
+        setShowDesignCustomizer(false);
       } else if (cType === 'custom') {
         const loadedTitle = String(couponData.customOfferTitle || '');
         const loadedDesc = String(couponData.customOfferDescription || '');
-        const storedTpl = String(couponData.customOfferTemplate || '').trim();
-        const inferredTpl =
-          CUSTOM_OFFER_TEMPLATES.find((t) => t.id === storedTpl)?.id ||
-          CUSTOM_OFFER_TEMPLATES.find(
-            (t) => t.title.toUpperCase() === loadedTitle.trim().toUpperCase()
+        const rawDesign = couponData.customOfferDesign || {};
+        const storedTpl = String(rawDesign.templateId || couponData.customOfferTemplate || '').trim();
+        const resolvedTpl =
+          getTemplateById(storedTpl)?.id ||
+          PROMOTIONAL_TEMPLATES.find(
+            (t) => t.defaultTitle.toUpperCase() === loadedTitle.trim().toUpperCase()
           )?.id ||
           'custom';
-        setCustomOfferTemplate(inferredTpl);
+        const loadedBg = normalizeHex(rawDesign.bgColor, '');
+        const loadedAccent = normalizeHex(rawDesign.accentColor, '');
+        const loadedText = normalizeHex(rawDesign.textColor, '');
+        const loadedFont = String(rawDesign.fontStyle || '');
+        const loadedLayout = String(rawDesign.layoutStyle || '');
+        const loadedImg = String(rawDesign.promoImage || '').trim();
+
+        setCustomOfferTemplate(resolvedTpl);
         setCustomOfferTitle(loadedTitle);
         setCustomOfferDescription(loadedDesc);
+        setDesignBgColor(loadedBg);
+        setDesignAccentColor(loadedAccent);
+        setDesignTextColor(loadedText);
+        setDesignFontStyle(loadedFont);
+        setDesignLayoutStyle(loadedLayout);
+        setDesignPromoImage(loadedImg);
+        setShowDesignCustomizer(
+          resolvedTpl === 'custom' ||
+            Boolean(loadedBg || loadedAccent || loadedText || loadedFont || loadedLayout || loadedImg)
+        );
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
         setSelectedProduct(null);
@@ -277,10 +307,19 @@ export default function CouponModal({
         setSelectedCategoryKey('');
         setSelectedProduct(null);
         setProductSearch('');
-        setCustomOfferTemplate('custom');
+        setCustomOfferTemplate('onam');
         setCustomOfferTitle('');
         setCustomOfferDescription('');
+        setDesignBgColor('');
+        setDesignAccentColor('');
+        setDesignTextColor('');
+        setDesignFontStyle('');
+        setDesignLayoutStyle('');
+        setDesignPromoImage('');
+        setShowDesignCustomizer(false);
       }
+      setPromoUploadStatus('');
+      setPromoUploadError('');
 
       setMinOrderValue(
         couponData.minOrderValue && Number(couponData.minOrderValue) > 0
@@ -305,9 +344,19 @@ export default function CouponModal({
       setSelectedCategoryKey('');
       setSelectedProduct(null);
       setProductSearch('');
-      setCustomOfferTemplate('custom');
-      setCustomOfferTitle('');
-      setCustomOfferDescription('');
+      const defaultOnam = getTemplateById('onam');
+      setCustomOfferTemplate('onam');
+      setCustomOfferTitle(defaultOnam.defaultTitle);
+      setCustomOfferDescription(defaultOnam.defaultDescription);
+      setDesignBgColor('');
+      setDesignAccentColor('');
+      setDesignTextColor('');
+      setDesignFontStyle('');
+      setDesignLayoutStyle('');
+      setDesignPromoImage('');
+      setShowDesignCustomizer(false);
+      setPromoUploadStatus('');
+      setPromoUploadError('');
       setMinOrderValue('');
       setMaxDiscountAmount('');
       setStartDate('');
@@ -330,35 +379,150 @@ export default function CouponModal({
       setProductSearch('');
     }
     if (nextType !== 'custom') {
-      setCustomOfferTemplate('custom');
+      setCustomOfferTemplate('onam');
       setCustomOfferTitle('');
       setCustomOfferDescription('');
+      setDesignBgColor('');
+      setDesignAccentColor('');
+      setDesignTextColor('');
+      setDesignFontStyle('');
+      setDesignLayoutStyle('');
+      setDesignPromoImage('');
+      setShowDesignCustomizer(false);
+    } else if (!customOfferTitle.trim()) {
+      const activeTpl = getTemplateById(customOfferTemplate) || getTemplateById('onam');
+      setCustomOfferTemplate(activeTpl.id);
+      setCustomOfferTitle(activeTpl.defaultTitle);
+      setCustomOfferDescription(activeTpl.defaultDescription);
     }
   };
 
   const handleSelectOfferTemplate = (templateId) => {
     setValidationError('');
-    if (templateId === 'custom') {
-      const currentMatchesPreset = CUSTOM_OFFER_TEMPLATES.some(
+    const tpl = getTemplateById(templateId) || getTemplateById('custom');
+    if (!tpl) return;
+
+    const prevWasPreset = customOfferTemplate && customOfferTemplate !== 'custom';
+    setCustomOfferTemplate(tpl.id);
+
+    // Reset token overrides when switching occasion templates so each template's complete identity shines immediately
+    setDesignBgColor('');
+    setDesignAccentColor('');
+    setDesignTextColor('');
+    setDesignFontStyle('');
+    setDesignLayoutStyle('');
+
+    if (tpl.id === 'custom') {
+      setShowDesignCustomizer(true);
+      const matchesAnyPreset = PROMOTIONAL_TEMPLATES.some(
         (t) =>
-          t.id === customOfferTemplate &&
-          t.title === customOfferTitle.trim() &&
-          t.description === customOfferDescription.trim()
+          t.id !== 'custom' &&
+          t.defaultTitle === customOfferTitle.trim() &&
+          t.defaultDescription === customOfferDescription.trim()
       );
-      setCustomOfferTemplate('custom');
-      if (currentMatchesPreset) {
-        setCustomOfferTitle('');
-        setCustomOfferDescription('');
+      if (!customOfferTitle.trim() || matchesAnyPreset || prevWasPreset) {
+        setCustomOfferTitle(tpl.defaultTitle);
+        setCustomOfferDescription(tpl.defaultDescription);
       }
       return;
     }
 
-    const tpl = CUSTOM_OFFER_TEMPLATES.find((t) => t.id === templateId);
-    if (!tpl) return;
-    setCustomOfferTemplate(tpl.id);
-    setCustomOfferTitle(tpl.title);
-    setCustomOfferDescription(tpl.description);
+    setShowDesignCustomizer(Boolean(designPromoImage));
+    setCustomOfferTitle(tpl.defaultTitle);
+    setCustomOfferDescription(tpl.defaultDescription);
   };
+
+  const handleResetDesignOverrides = () => {
+    setDesignBgColor('');
+    setDesignAccentColor('');
+    setDesignTextColor('');
+    setDesignFontStyle('');
+    setDesignLayoutStyle('');
+  };
+
+  const handlePromoImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (e.target) e.target.value = '';
+    if (!file) return;
+
+    setPromoUploadError('');
+    setPromoUploadStatus('Preparing image...');
+    setIsUploadingPromoImg(true);
+
+    try {
+      const res = await uploadMediaFilesBatch({
+        files: [file],
+        allowGif: false,
+        allowVideo: false,
+        onStatusLabel: (label) => setPromoUploadStatus(label),
+      });
+
+      if (res.uploadedEntries?.[0]?.asset?.url) {
+        setDesignPromoImage(res.uploadedEntries[0].asset.url);
+        setPromoUploadStatus('Promotional image uploaded.');
+      } else {
+        setPromoUploadError(
+          res.errors?.[0] || 'Could not upload image. Please use PNG, JPG, WebP, or HEIC photo.'
+        );
+        setPromoUploadStatus('');
+      }
+    } catch (err) {
+      setPromoUploadError(err?.message || 'Image upload failed.');
+      setPromoUploadStatus('');
+    } finally {
+      setIsUploadingPromoImg(false);
+    }
+  };
+
+  // Build synchronized live preview coupon object matching backend & storefront structure
+  const activeTemplateObj = getTemplateById(customOfferTemplate) || getTemplateById('custom');
+  const livePreviewCoupon = useMemo(() => {
+    const cleanNum = Number(discountValue);
+    return {
+      _id: couponData?._id || 'preview',
+      code: String(code || 'VEYNCORE20').trim().toUpperCase() || 'VEYNCORE20',
+      couponType: 'custom',
+      customOfferTitle: String(customOfferTitle || '').trim() || activeTemplateObj.defaultTitle,
+      customOfferDescription:
+        String(customOfferDescription || '').trim() || activeTemplateObj.defaultDescription,
+      customOfferTemplate: activeTemplateObj.id,
+      customOfferDesign: {
+        templateId: activeTemplateObj.id,
+        bgColor: normalizeHex(designBgColor, ''),
+        accentColor: normalizeHex(designAccentColor, ''),
+        textColor: normalizeHex(designTextColor, ''),
+        fontStyle: designFontStyle || '',
+        layoutStyle: designLayoutStyle || '',
+        promoImage: String(designPromoImage || '').trim(),
+      },
+      discountType,
+      discountValue: !isNaN(cleanNum) && cleanNum > 0 ? cleanNum : 20,
+      minOrderValue: Number(minOrderValue) > 0 ? Number(minOrderValue) : 0,
+      maxDiscountAmount: Number(maxDiscountAmount) > 0 ? Number(maxDiscountAmount) : null,
+      expiryDate: expiryDate ? new Date(expiryDate).toISOString() : null,
+    };
+  }, [
+    couponData?._id,
+    code,
+    customOfferTitle,
+    customOfferDescription,
+    activeTemplateObj,
+    designBgColor,
+    designAccentColor,
+    designTextColor,
+    designFontStyle,
+    designLayoutStyle,
+    designPromoImage,
+    discountType,
+    discountValue,
+    minOrderValue,
+    maxDiscountAmount,
+    expiryDate,
+  ]);
+  const livePreviewDisplayProps = useMemo(
+    () => buildOfferDisplayProps(livePreviewCoupon, null),
+    [livePreviewCoupon]
+  );
 
   if (!isOpen) return null;
 
@@ -405,6 +569,15 @@ export default function CouponModal({
       customOfferTitle: '',
       customOfferDescription: '',
       customOfferTemplate: '',
+      customOfferDesign: {
+        templateId: '',
+        bgColor: '',
+        accentColor: '',
+        textColor: '',
+        fontStyle: '',
+        layoutStyle: '',
+        promoImage: '',
+      },
       minOrderValue: 0,
       maxDiscountAmount: null,
       startDate: startDate ? new Date(startDate).toISOString() : null,
@@ -453,6 +626,15 @@ export default function CouponModal({
       payload.customOfferTitle = cleanCustomTitle;
       payload.customOfferDescription = cleanCustomDesc;
       payload.customOfferTemplate = String(customOfferTemplate || 'custom');
+      payload.customOfferDesign = {
+        templateId: String(customOfferTemplate || 'custom'),
+        bgColor: normalizeHex(designBgColor, ''),
+        accentColor: normalizeHex(designAccentColor, ''),
+        textColor: normalizeHex(designTextColor, ''),
+        fontStyle: designFontStyle || '',
+        layoutStyle: designLayoutStyle || '',
+        promoImage: String(designPromoImage || '').trim(),
+      };
     }
 
     // Min Order Value: required > 0 for cart_value, optional >= 0 for category/product
@@ -495,7 +677,9 @@ export default function CouponModal({
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
       <div
-        className="admin-modal admin-modal--lg admin-coupon-modal"
+        className={`admin-modal admin-modal--lg admin-coupon-modal ${
+          couponType === 'custom' ? 'admin-coupon-modal--designer' : ''
+        }`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -507,7 +691,7 @@ export default function CouponModal({
               {isEdit ? 'EDIT COUPON' : 'ADD COUPON'}
             </h3>
             <p className="admin-modal__subtitle admin-coupon-modal__subtitle">
-              Configure a Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based discount code.
+              Configure a Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based campaign.
             </p>
           </div>
           <button
@@ -521,12 +705,17 @@ export default function CouponModal({
         </div>
 
         <form onSubmit={handleSubmit} className="admin-coupon-modal-form" noValidate>
-          <div className="admin-coupon-modal-body">
-            {validationError && (
-              <div className="admin-coupon-error-banner" role="alert">
-                <span>{validationError}</span>
-              </div>
-            )}
+          <div
+            className={`admin-coupon-modal-body ${
+              couponType === 'custom' ? 'admin-coupon-modal-body--designer' : ''
+            }`}
+          >
+            <div className="admin-coupon-form-column">
+              {validationError && (
+                <div className="admin-coupon-error-banner" role="alert">
+                  <span>{validationError}</span>
+                </div>
+              )}
 
             {/* Code + Status + Coupon Type */}
             <div className="admin-form-grid">
@@ -731,16 +920,20 @@ export default function CouponModal({
               </div>
             )}
 
-            {/* DYNAMIC TYPE 4: CUSTOM / OCCASION-BASED */}
+            {/* DYNAMIC TYPE 4: CUSTOM / OCCASION-BASED DESIGN STUDIO */}
             {couponType === 'custom' && (
               <div className="admin-coupon-target-box" data-testid="custom-coupon-section">
                 <div className="admin-form-group" style={{ marginBottom: 0 }}>
-                  <label className="admin-form-label">Choose an Offer Template</label>
+                  <label className="admin-form-label">Choose a Promotional Design</label>
                   <p className="admin-coupon-template-hint">
-                    Pick a ready-made occasion template to pre-fill the title and description, or start from scratch. You can edit any field below.
+                    Select a festive or editorial visual identity. Its colors, typography, artwork, and layout apply directly to the Homepage Floating Coupon.
                   </p>
-                  <div className="admin-coupon-template-grid" role="radiogroup" aria-label="Choose an Offer Template">
-                    {CUSTOM_OFFER_TEMPLATES.map((tpl) => {
+                  <div
+                    className="admin-coupon-design-grid"
+                    role="radiogroup"
+                    aria-label="Choose a Promotional Design"
+                  >
+                    {PROMOTIONAL_TEMPLATES.map((tpl) => {
                       const active = customOfferTemplate === tpl.id;
                       return (
                         <button
@@ -749,27 +942,51 @@ export default function CouponModal({
                           role="radio"
                           aria-checked={active}
                           data-template-id={tpl.id}
-                          className={`admin-coupon-template-btn ${active ? 'admin-coupon-template-btn--active' : ''}`}
+                          className={`admin-coupon-design-card ${
+                            active ? 'admin-coupon-design-card--active' : ''
+                          }`}
                           onClick={() => handleSelectOfferTemplate(tpl.id)}
                         >
-                          <span className="admin-coupon-template-btn__name">{tpl.label}</span>
-                          <span className="admin-coupon-template-btn__sub">{tpl.title}</span>
+                          <div
+                            className="admin-coupon-design-card__swatch-preview"
+                            style={{
+                              background: `linear-gradient(135deg, ${tpl.bgColor} 0%, ${tpl.bgSecondary} 100%)`,
+                              color: tpl.textColor,
+                              borderColor: tpl.accentColor,
+                            }}
+                          >
+                            <span
+                              className="admin-coupon-design-card__cat-pill"
+                              style={{
+                                backgroundColor: tpl.accentColor,
+                                color: tpl.buttonText,
+                              }}
+                            >
+                              {tpl.category}
+                            </span>
+                            <span
+                              className="admin-coupon-design-card__mini-hero"
+                              style={{ color: tpl.accentColor }}
+                            >
+                              % OFF
+                            </span>
+                          </div>
+                          <div className="admin-coupon-design-card__body">
+                            <span className="admin-coupon-design-card__name">{tpl.name}</span>
+                            <span className="admin-coupon-design-card__tagline">{tpl.tagline}</span>
+                            <div className="admin-coupon-design-card__dots">
+                              {tpl.swatches.map((sw, idx) => (
+                                <span
+                                  key={`${tpl.id}-sw-${idx}`}
+                                  className="admin-coupon-design-card__dot"
+                                  style={{ backgroundColor: sw }}
+                                />
+                              ))}
+                            </div>
+                          </div>
                         </button>
                       );
                     })}
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={customOfferTemplate === 'custom'}
-                      data-template-id="custom"
-                      className={`admin-coupon-template-btn admin-coupon-template-btn--scratch ${
-                        customOfferTemplate === 'custom' ? 'admin-coupon-template-btn--active' : ''
-                      }`}
-                      onClick={() => handleSelectOfferTemplate('custom')}
-                    >
-                      <span className="admin-coupon-template-btn__name">Custom Template / Start From Scratch</span>
-                      <span className="admin-coupon-template-btn__sub">Write your own occasion title</span>
-                    </button>
                   </div>
                 </div>
 
@@ -782,20 +999,21 @@ export default function CouponModal({
                     type="text"
                     maxLength={80}
                     className="admin-form-input"
-                    placeholder="Enter offer title (e.g. ONAM OFFER)"
+                    placeholder="Enter offer title (e.g. ONAM SPECIAL OFFER)"
                     value={customOfferTitle}
                     onChange={(e) => setCustomOfferTitle(e.target.value)}
                     required
                     autoComplete="off"
                   />
-                  <small className="admin-coupon-field-help">
-                    Shown as the headline in the customer-facing Homepage Floating Coupon (2–80 characters). Coupon Code above is what shoppers apply at checkout.
-                  </small>
                 </div>
 
                 <div className="admin-form-group" style={{ marginBottom: 0 }}>
                   <div className="admin-coupon-desc-label-row">
-                    <label className="admin-form-label" htmlFor="coupon-custom-description-input" style={{ marginBottom: 0 }}>
+                    <label
+                      className="admin-form-label"
+                      htmlFor="coupon-custom-description-input"
+                      style={{ marginBottom: 0 }}
+                    >
                       Promotional Description
                     </label>
                     <span className="admin-coupon-char-count">
@@ -807,13 +1025,220 @@ export default function CouponModal({
                     rows={2}
                     maxLength={240}
                     className="admin-form-input admin-coupon-description-textarea"
-                    placeholder="e.g. Celebrate Onam with exclusive offers from VEYNCORE."
+                    placeholder="e.g. Celebrate the spirit of Onam with exclusive offers from VEYNCORE."
                     value={customOfferDescription}
                     onChange={(e) => setCustomOfferDescription(e.target.value)}
                   />
-                  <small className="admin-coupon-field-help">
-                    Short message displayed underneath the Offer Title in the Floating Coupon banner.
-                  </small>
+                </div>
+
+                {/* Customization Studio: Colors, Typography, Layout & Promotional Image */}
+                <div className="admin-coupon-customizer-wrap">
+                  <div className="admin-coupon-customizer-header">
+                    <button
+                      type="button"
+                      className="admin-coupon-customizer-toggle"
+                      data-testid="toggle-design-customizer"
+                      onClick={() => setShowDesignCustomizer((prev) => !prev)}
+                      aria-expanded={showDesignCustomizer}
+                    >
+                      <span>
+                        {customOfferTemplate === 'custom'
+                          ? 'Custom Brand Design Settings'
+                          : 'Customize Colors, Typography & Image'}
+                      </span>
+                      <span className="admin-coupon-customizer-chevron">
+                        {showDesignCustomizer ? '▲' : '▼'}
+                      </span>
+                    </button>
+                    {(designBgColor ||
+                      designAccentColor ||
+                      designTextColor ||
+                      designFontStyle ||
+                      designLayoutStyle) && (
+                      <button
+                        type="button"
+                        className="admin-coupon-reset-design-btn"
+                        onClick={handleResetDesignOverrides}
+                      >
+                        Reset Theme
+                      </button>
+                    )}
+                  </div>
+
+                  {showDesignCustomizer && (
+                    <div
+                      className="admin-coupon-customizer-panel"
+                      data-testid="coupon-design-customizer-panel"
+                    >
+                      <div className="admin-coupon-color-grid">
+                        <div className="admin-coupon-color-field">
+                          <label className="admin-form-label" htmlFor="coupon-bg-color-input">
+                            Background Color
+                          </label>
+                          <div className="admin-coupon-color-input-row">
+                            <input
+                              id="coupon-bg-color-input"
+                              type="color"
+                              className="admin-coupon-color-swatch-input"
+                              value={normalizeHex(designBgColor, activeTemplateObj.bgColor)}
+                              onChange={(e) => setDesignBgColor(e.target.value.toUpperCase())}
+                            />
+                            <span className="admin-coupon-color-hex">
+                              {normalizeHex(designBgColor, activeTemplateObj.bgColor)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="admin-coupon-color-field">
+                          <label className="admin-form-label" htmlFor="coupon-accent-color-input">
+                            Accent Color
+                          </label>
+                          <div className="admin-coupon-color-input-row">
+                            <input
+                              id="coupon-accent-color-input"
+                              type="color"
+                              className="admin-coupon-color-swatch-input"
+                              value={normalizeHex(designAccentColor, activeTemplateObj.accentColor)}
+                              onChange={(e) => setDesignAccentColor(e.target.value.toUpperCase())}
+                            />
+                            <span className="admin-coupon-color-hex">
+                              {normalizeHex(designAccentColor, activeTemplateObj.accentColor)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="admin-coupon-color-field">
+                          <label className="admin-form-label" htmlFor="coupon-text-color-input">
+                            Text Color
+                          </label>
+                          <div className="admin-coupon-color-input-row">
+                            <input
+                              id="coupon-text-color-input"
+                              type="color"
+                              className="admin-coupon-color-swatch-input"
+                              value={normalizeHex(designTextColor, activeTemplateObj.textColor)}
+                              onChange={(e) => setDesignTextColor(e.target.value.toUpperCase())}
+                            />
+                            <span className="admin-coupon-color-hex">
+                              {normalizeHex(designTextColor, activeTemplateObj.textColor)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="admin-form-grid">
+                        <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                          <label className="admin-form-label" htmlFor="coupon-font-preset-select">
+                            Typography Preset
+                          </label>
+                          <select
+                            id="coupon-font-preset-select"
+                            className="admin-form-select"
+                            value={designFontStyle || activeTemplateObj.fontStyle}
+                            onChange={(e) => setDesignFontStyle(e.target.value)}
+                          >
+                            {FONT_STYLE_OPTIONS.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.label} — {f.description}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                          <label className="admin-form-label" htmlFor="coupon-layout-preset-select">
+                            Discount Presentation Style
+                          </label>
+                          <select
+                            id="coupon-layout-preset-select"
+                            className="admin-form-select"
+                            value={designLayoutStyle || activeTemplateObj.layoutStyle}
+                            onChange={(e) => setDesignLayoutStyle(e.target.value)}
+                          >
+                            {LAYOUT_STYLE_OPTIONS.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {l.label} — {l.description}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Optional Promotional Image Upload (Desktop, Android & iPhone Photo Library compatible) */}
+                      <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                        <label className="admin-form-label">
+                          Optional Promotional Background Image
+                        </label>
+                        <input
+                          ref={promoFileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/heic,image/heif,image/*"
+                          className="admin-coupon-hidden-file-input"
+                          data-testid="promo-image-file-input"
+                          onChange={handlePromoImageUpload}
+                        />
+                        {designPromoImage ? (
+                          <div className="admin-coupon-promo-img-card">
+                            <img
+                              src={designPromoImage}
+                              alt="Uploaded promotional backdrop"
+                              className="admin-coupon-promo-img-thumb"
+                            />
+                            <div className="admin-coupon-promo-img-actions">
+                              <span className="admin-coupon-promo-img-status">
+                                Promotional image applied cleanly behind card
+                              </span>
+                              <div className="admin-coupon-promo-img-btns">
+                                <button
+                                  type="button"
+                                  className="admin-btn admin-btn--outline admin-btn--sm"
+                                  onClick={() => promoFileInputRef.current?.click()}
+                                  disabled={isUploadingPromoImg}
+                                >
+                                  Replace Image
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn admin-btn--outline admin-btn--sm admin-coupon-remove-img-btn"
+                                  data-testid="remove-promo-image-btn"
+                                  onClick={() => {
+                                    setDesignPromoImage('');
+                                    setPromoUploadStatus('');
+                                    setPromoUploadError('');
+                                  }}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="admin-coupon-promo-upload-row">
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn--outline admin-btn--sm"
+                              data-testid="upload-promo-image-btn"
+                              disabled={isUploadingPromoImg}
+                              onClick={() => promoFileInputRef.current?.click()}
+                            >
+                              {isUploadingPromoImg ? 'Uploading Image...' : '+ Upload Promotional Image'}
+                            </button>
+                            <span className="admin-coupon-field-help" style={{ marginTop: 0 }}>
+                              PNG, JPG, WebP, or iPhone HEIC/HEIF.
+                            </span>
+                          </div>
+                        )}
+                        {promoUploadStatus && !promoUploadError && (
+                          <small className="admin-coupon-field-help">{promoUploadStatus}</small>
+                        )}
+                        {promoUploadError && (
+                          <small className="admin-coupon-upload-error" role="alert">
+                            {promoUploadError}
+                          </small>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -972,6 +1397,69 @@ export default function CouponModal({
                 );
               })()}
             </div>
+            </div>
+
+            {/* LIVE STOREFRONT PREVIEW STUDIO (Custom / Occasion-Based) */}
+            {couponType === 'custom' && (
+              <aside
+                className="admin-coupon-preview-column"
+                data-testid="admin-coupon-live-preview"
+                aria-label="Homepage Floating Coupon Live Preview"
+              >
+                <div className="admin-coupon-preview-header">
+                  <div>
+                    <span className="admin-coupon-preview-kicker">LIVE STOREFRONT PREVIEW</span>
+                    <h4 className="admin-coupon-preview-title">
+                      {activeTemplateObj.name}
+                    </h4>
+                  </div>
+                  <div className="admin-coupon-preview-viewport-tabs" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={previewViewport === 'desktop'}
+                      data-testid="coupon-preview-desktop-btn"
+                      className={`admin-coupon-preview-tab ${
+                        previewViewport === 'desktop' ? 'is-active' : ''
+                      }`}
+                      onClick={() => setPreviewViewport('desktop')}
+                    >
+                      Desktop
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={previewViewport === 'mobile'}
+                      data-testid="coupon-preview-mobile-btn"
+                      className={`admin-coupon-preview-tab ${
+                        previewViewport === 'mobile' ? 'is-active' : ''
+                      }`}
+                      onClick={() => setPreviewViewport('mobile')}
+                    >
+                      Mobile
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className={`admin-coupon-preview-stage admin-coupon-preview-stage--${previewViewport}`}
+                >
+                  <PromotionalOfferCard
+                    coupon={livePreviewCoupon}
+                    previewMode={previewViewport}
+                    eyebrowText={livePreviewDisplayProps.eyebrowText}
+                    heroMainText={livePreviewDisplayProps.heroMainText}
+                    heroUnitText={livePreviewDisplayProps.heroUnitText}
+                    descriptionText={livePreviewDisplayProps.descriptionText}
+                    conditionPills={livePreviewDisplayProps.conditionPills}
+                    expiryLabel={livePreviewDisplayProps.expiryLabel}
+                  />
+                </div>
+                <p className="admin-coupon-preview-caption">
+                  Exact component shown on the customer Homepage when Floating Offer is enabled.
+                </p>
+              </aside>
+            )}
           </div>
 
           <div className="admin-modal__footer">
@@ -979,14 +1467,14 @@ export default function CouponModal({
               type="button"
               className="admin-btn admin-btn--outline"
               onClick={onClose}
-              disabled={isSaving}
+              disabled={isSaving || isUploadingPromoImg}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="admin-btn admin-btn--black"
-              disabled={isSaving}
+              disabled={isSaving || isUploadingPromoImg}
             >
               {isSaving ? 'Saving...' : isEdit ? 'Update Coupon' : 'Save Coupon'}
             </button>

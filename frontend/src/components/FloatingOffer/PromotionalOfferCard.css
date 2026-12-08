@@ -1,0 +1,786 @@
+/* ==========================================================================
+   VEYNCORE PROMOTIONAL OFFER CARD — MULTI-TEMPLATE LUXURY DESIGN SYSTEM
+   Shared 1:1 between Storefront FloatingOfferWidget and Admin Live Previews.
+   ========================================================================== */
+
+.vc-promo-card {
+  position: relative;
+  width: 100%;
+  max-width: 416px;
+  background: linear-gradient(155deg, var(--vc-card-bg, #000000) 0%, var(--vc-card-bg-2, #1a1a1a) 100%);
+  color: var(--vc-card-text, #ffffff);
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.2));
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.36), 0 6px 18px rgba(0, 0, 0, 0.22);
+  transform-origin: center center;
+  animation: vcPromoModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vc-promo-card--preview {
+  animation: none;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+  margin: 0 auto;
+}
+
+.vc-promo-card--preview-mobile {
+  max-width: 332px;
+}
+
+.vc-promo-card--preview-desktop {
+  max-width: 412px;
+}
+
+.vc-promo-card--closing {
+  animation: vcPromoModalOut 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Legacy monochrome coupons preserve original VEYNCORE scalloped white ticket */
+.vc-promo-card--legacy {
+  max-width: 412px;
+  border-radius: 2px;
+  border: none;
+  background: #ffffff;
+  color: #000000;
+  filter: drop-shadow(0 28px 60px rgba(0, 0, 0, 0.32));
+  box-shadow: none;
+}
+
+.vc-promo-card--scalloped {
+  border-radius: 4px;
+  border: none;
+  -webkit-mask-image:
+    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 0 calc(100% - 108px), transparent 12px, #000 12.6px),
+    radial-gradient(circle at 100% calc(100% - 108px), transparent 12px, #000 12.6px);
+  -webkit-mask-size: 22px 100%, 22px 100%, 100% 100%, 100% 100%;
+  -webkit-mask-position: 0 0, 0 0, 0 0, 0 0;
+  -webkit-mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
+  -webkit-mask-composite: source-in, source-in, source-in;
+  mask-image:
+    radial-gradient(circle at 50% 0, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 50% 100%, transparent 5.5px, #000 6px),
+    radial-gradient(circle at 0 calc(100% - 108px), transparent 12px, #000 12.6px),
+    radial-gradient(circle at 100% calc(100% - 108px), transparent 12px, #000 12.6px);
+  mask-size: 22px 100%, 22px 100%, 100% 100%, 100% 100%;
+  mask-position: 0 0, 0 0, 0 0, 0 0;
+  mask-repeat: repeat-x, repeat-x, no-repeat, no-repeat;
+  mask-composite: intersect;
+}
+
+@keyframes vcPromoModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vcPromoModalOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+/* ---------------- Inner Content Layering ---------------- */
+.vc-promo-card__inner {
+  position: relative;
+  z-index: 3;
+  padding: 28px 26px 26px;
+}
+
+.vc-promo-card--scalloped .vc-promo-card__inner {
+  padding-top: 34px;
+  padding-bottom: 32px;
+}
+
+.vc-promo-card--legacy .vc-promo-card__inner {
+  padding: 36px 28px 34px;
+}
+
+/* ---------------- Decorative Background Layers ---------------- */
+.vc-promo-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.vc-promo-svg {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Onam */
+.vc-promo-kasavu-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--vc-card-accent, #facc15) 0 18px,
+    rgba(255, 251, 235, 0.35) 18px 22px
+  );
+  opacity: 0.78;
+}
+
+.vc-promo-kasavu-band--top {
+  top: 0;
+}
+
+.vc-promo-kasavu-band--bottom {
+  bottom: 0;
+}
+
+.vc-promo-card--scalloped .vc-promo-kasavu-band--top {
+  top: 12px;
+  height: 3px;
+}
+
+.vc-promo-card--scalloped .vc-promo-kasavu-band--bottom {
+  bottom: 12px;
+  height: 3px;
+}
+
+.vc-promo-svg--pookalam {
+  width: 240px;
+  height: 240px;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0.72;
+}
+
+.vc-promo-svg--corner-tl {
+  width: 84px;
+  height: 84px;
+  top: 4px;
+  left: 4px;
+}
+
+.vc-promo-svg--corner-tr {
+  width: 84px;
+  height: 84px;
+  top: 4px;
+  right: 4px;
+  opacity: 0.55;
+}
+
+/* Christmas */
+.vc-promo-svg--xmas-top {
+  width: 100%;
+  height: 70px;
+  top: 12px;
+  left: 0;
+}
+
+.vc-promo-svg--xmas-bottom-left {
+  width: 78px;
+  height: 78px;
+  bottom: 10px;
+  left: 4px;
+  opacity: 0.32;
+}
+
+.vc-promo-svg--xmas-bottom-right {
+  width: 118px;
+  height: 58px;
+  bottom: 14px;
+  right: 10px;
+}
+
+/* Eid */
+.vc-promo-eid-frame {
+  position: absolute;
+  inset: 12px;
+  border: 1px solid;
+  border-radius: 10px;
+}
+
+.vc-promo-svg--eid-crescent {
+  width: 82px;
+  height: 82px;
+  top: 18px;
+  left: 14px;
+  opacity: 0.9;
+}
+
+.vc-promo-svg--eid-lantern-left {
+  width: 34px;
+  height: 68px;
+  top: 0;
+  right: 78px;
+}
+
+.vc-promo-svg--eid-lantern-right {
+  width: 28px;
+  height: 54px;
+  top: 0;
+  right: 52px;
+}
+
+/* New Year */
+.vc-promo-svg--ny-burst-l {
+  width: 108px;
+  height: 108px;
+  top: 6px;
+  left: -10px;
+}
+
+.vc-promo-svg--ny-burst-r {
+  width: 92px;
+  height: 92px;
+  top: 14px;
+  right: -8px;
+}
+
+.vc-promo-svg--ny-confetti {
+  width: 100%;
+  height: 74px;
+  bottom: 6px;
+  left: 0;
+}
+
+/* Welcome & Custom Editorial Frame */
+.vc-promo-editorial-border {
+  position: absolute;
+  inset: 12px;
+  border: 1px solid;
+  border-radius: 8px;
+}
+
+.vc-promo-svg--welcome-crest {
+  width: 116px;
+  height: 34px;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Premium Special Sale */
+.vc-promo-svg--couture-arcs {
+  width: 360px;
+  height: 360px;
+  top: -32px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vc-promo-couture-frame {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid;
+  border-radius: 8px;
+}
+
+/* Luxury Gift Voucher */
+.vc-promo-voucher-double-frame {
+  position: absolute;
+  inset: 18px 12px;
+  border: 1.5px double;
+  border-radius: 6px;
+}
+
+.vc-promo-svg--gift-lanterns {
+  width: 100%;
+  height: 74px;
+  top: 10px;
+  left: 0;
+}
+
+.vc-promo-svg--gift-seal {
+  width: 58px;
+  height: 58px;
+  bottom: 24px;
+  right: 18px;
+}
+
+/* Custom Glow */
+.vc-promo-svg--custom-glow {
+  width: 180px;
+  height: 46px;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* ---------------- Optional Uploaded Promotional Image ---------------- */
+.vc-promo-card__media-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vc-promo-card__media-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.28;
+  display: block;
+}
+
+.vc-promo-card__media-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--vc-card-bg, #000000) 0%,
+    transparent 45%,
+    var(--vc-card-bg-2, #111111) 100%
+  );
+  opacity: 0.72;
+}
+
+/* ---------------- Close Button ---------------- */
+.vc-promo-card__close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 6;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--vc-card-text, #ffffff);
+  opacity: 0.72;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.vc-promo-card__close:hover {
+  opacity: 1;
+  background-color: rgba(128, 128, 128, 0.18);
+  transform: scale(1.06);
+}
+
+.vc-promo-card__close--static {
+  cursor: default;
+  font-size: 1.125rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* ---------------- Typography Presets ---------------- */
+.vc-promo-card--font-editorial-serif .vc-promo-card__eyebrow,
+.vc-promo-card--font-editorial-serif .vc-promo-card__wordmark {
+  font-family: Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.16em;
+}
+
+.vc-promo-card--font-editorial-serif .vc-promo-card__hero-main {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+}
+
+.vc-promo-card--font-bold-display .vc-promo-card__hero-main {
+  font-family: var(--font-geist-sans), 'Helvetica Neue', Arial, sans-serif;
+  font-weight: 900;
+  font-size: 3.15rem;
+  letter-spacing: -0.04em;
+}
+
+.vc-promo-card--font-minimal-classic .vc-promo-card__eyebrow,
+.vc-promo-card--font-minimal-classic .vc-promo-card__desc {
+  font-family: 'Baskerville', 'Garamond', Georgia, serif;
+}
+
+.vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
+  font-family: var(--font-geist-sans), -apple-system, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+/* ---------------- Brand Header & Dividers ---------------- */
+.vc-promo-card__brand-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.vc-promo-card__wordmark {
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--vc-card-text, #ffffff);
+  opacity: 0.92;
+}
+
+.vc-promo-card__legacy-logo {
+  height: 20px;
+  width: auto;
+  display: block;
+}
+
+.vc-promo-card__ribbon {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  background-color: var(--vc-card-accent, #d4af37);
+  color: var(--vc-btn-text, #111111);
+}
+
+.vc-promo-card__divider {
+  height: 1px;
+  background: transparent;
+  border-top: 1px dashed var(--vc-border-subtle, rgba(255, 255, 255, 0.24));
+  margin: 0 auto 14px;
+}
+
+.vc-promo-card--layout-minimal-split .vc-promo-card__divider {
+  border-top-style: solid;
+  max-width: 72%;
+}
+
+.vc-promo-card__divider--bottom {
+  margin: 16px auto 14px;
+}
+
+/* ---------------- Eyebrow & Hero Discount ---------------- */
+.vc-promo-card__eyebrow {
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--vc-card-accent, #d4af37);
+  margin: 0 0 8px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.vc-promo-card--legacy .vc-promo-card__eyebrow {
+  font-size: 0.6875rem;
+  color: #6b7280;
+  letter-spacing: 0.22em;
+}
+
+.vc-promo-card__hero-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.vc-promo-card--layout-hero-badge .vc-promo-card__hero {
+  padding: 8px 20px;
+  border-radius: 12px;
+  background: var(--vc-code-bg, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.2));
+}
+
+.vc-promo-card--legacy .vc-promo-card__hero {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.vc-promo-card__hero {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.vc-promo-card__hero-main {
+  font-size: 2.75rem;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  color: var(--vc-card-accent, #ffffff);
+}
+
+.vc-promo-card--legacy .vc-promo-card__hero-main,
+.vc-promo-card--tpl-welcome .vc-promo-card__hero-main,
+.vc-promo-card--tpl-premium_sale .vc-promo-card__hero-main {
+  color: var(--vc-card-text, #111111);
+}
+
+.vc-promo-card__hero-unit {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--vc-card-text, #ffffff);
+  opacity: 0.86;
+}
+
+.vc-promo-card--legacy .vc-promo-card__hero-unit {
+  color: #374151;
+}
+
+/* ---------------- Description ---------------- */
+.vc-promo-card__desc {
+  margin: 0 auto 6px;
+  max-width: 332px;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--vc-card-muted, rgba(255, 255, 255, 0.86));
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- Product Preview (Product Coupons) ---------------- */
+.vc-promo-card__product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--vc-code-bg, #f9fafb);
+  border: 1px solid var(--vc-border-subtle, #e5e7eb);
+  border-radius: 6px;
+  margin-top: 12px;
+}
+
+.vc-promo-card__product-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid var(--vc-border-subtle, #e5e7eb);
+  flex-shrink: 0;
+}
+
+.vc-promo-card__product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-promo-card__product-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.vc-promo-card__product-cat {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--vc-card-muted, #6b7280);
+  margin-bottom: 2px;
+}
+
+.vc-promo-card__product-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--vc-card-text, #111827);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.vc-promo-card__product-price {
+  margin-top: 3px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--vc-card-text, #374151);
+}
+
+/* ---------------- Coupon Code Ticket Box ---------------- */
+.vc-promo-card__code-section {
+  text-align: center;
+}
+
+.vc-promo-card__code-label {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--vc-card-muted, rgba(255, 255, 255, 0.78));
+  margin-bottom: 8px;
+}
+
+.vc-promo-card__code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1.5px dashed var(--vc-code-border, #1a1a1a);
+  background: var(--vc-code-bg, #fafafa);
+  border-radius: 6px;
+  padding: 7px 8px 7px 14px;
+}
+
+.vc-promo-card__code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--vc-card-text, #000000);
+  user-select: all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-promo-card__copy-btn {
+  border: none;
+  background: var(--vc-btn-bg, #000000);
+  color: var(--vc-btn-text, #ffffff);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 9px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+
+.vc-promo-card__copy-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.vc-promo-card__copy-btn.is-copied {
+  background: #15803d;
+  color: #ffffff;
+}
+
+/* ---------------- Conditions & Validity ---------------- */
+.vc-promo-card__conditions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.vc-promo-card__pill {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--vc-card-text, #111111);
+  background: var(--vc-pill-bg, rgba(255, 255, 255, 0.1));
+  border: 1px solid var(--vc-pill-border, rgba(255, 255, 255, 0.25));
+  padding: 3px 11px;
+  border-radius: 999px;
+  text-align: center;
+}
+
+.vc-promo-card__expiry {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--vc-card-muted, rgba(255, 255, 255, 0.75));
+}
+
+/* ---------------- CTA Link ---------------- */
+.vc-promo-card__cta {
+  margin-top: 16px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--vc-btn-bg, #000000);
+  color: var(--vc-btn-text, #ffffff);
+  text-decoration: none;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 13px 18px;
+  border-radius: 5px;
+  transition: filter 0.18s ease, transform 0.18s ease;
+}
+
+.vc-promo-card__cta:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+/* ---------------- Mobile Preview / Mobile Storefront ---------------- */
+@media (max-width: 640px) {
+  .vc-promo-card {
+    max-width: 100%;
+  }
+
+  .vc-promo-card__inner {
+    padding: 24px 18px 22px;
+  }
+
+  .vc-promo-card--scalloped .vc-promo-card__inner {
+    padding-top: 30px;
+    padding-bottom: 28px;
+  }
+
+  .vc-promo-card__hero-main,
+  .vc-promo-card--font-bold-display .vc-promo-card__hero-main {
+    font-size: 2.35rem;
+  }
+
+  .vc-promo-card__eyebrow {
+    font-size: 0.75rem;
+  }
+
+  .vc-promo-card__desc {
+    font-size: 0.8125rem;
+  }
+
+  .vc-promo-card__code-value {
+    font-size: 0.9rem;
+  }
+}
+
+/* Mobile live-preview explicit compactness even on Desktop Admin screens */
+.vc-promo-card--preview-mobile .vc-promo-card__inner {
+  padding: 22px 16px 20px;
+}
+
+.vc-promo-card--preview-mobile.vc-promo-card--scalloped .vc-promo-card__inner {
+  padding-top: 28px;
+  padding-bottom: 26px;
+}
+
+.vc-promo-card--preview-mobile .vc-promo-card__hero-main,
+.vc-promo-card--preview-mobile.vc-promo-card--font-bold-display .vc-promo-card__hero-main {
+  font-size: 2.2rem;
+}
+
+.vc-promo-card--preview-mobile .vc-promo-card__eyebrow {
+  font-size: 0.74rem;
+}
+
+/* ---------------- Reduced Motion Accessibility ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .vc-promo-card,
+  .vc-promo-card--closing,
+  .vc-promo-card__close,
+  .vc-promo-card__copy-btn,
+  .vc-promo-card__cta {
+    animation: none !important;
+    transition: none !important;
+  }
+}

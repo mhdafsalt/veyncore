@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import CouponModal from './CouponModal';
 import DeleteConfirmModal from '../AdminCommon/DeleteConfirmModal';
+import { getTemplateById } from '@/lib/couponTemplates';
 import './AdminCoupons.css';
 
 const formatCouponDate = (dateStr) => {
@@ -287,6 +288,16 @@ export default function AdminCoupons({
                           <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
                             {coupon.targetDisplay}
                           </span>
+                          {coupon.couponType === 'custom' && (() => {
+                            const tpl = getTemplateById(
+                              coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
+                            );
+                            return tpl ? (
+                              <span className="admin-coupon-template-badge">
+                                {tpl.name}
+                              </span>
+                            ) : null;
+                          })()}
                           {coupon.couponType === 'custom' && coupon.customOfferDescription && (
                             <span
                               className="admin-coupon-target-sub"

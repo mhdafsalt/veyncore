@@ -90,6 +90,49 @@ const couponSchema = new mongoose.Schema(
       default: '',
       maxlength: [40, 'Template key cannot exceed 40 characters'],
     },
+    // Structured safe visual design tokens for Custom / Occasion-Based floating promotions
+    customOfferDesign: {
+      templateId: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [40, 'Template ID cannot exceed 40 characters'],
+      },
+      bgColor: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [16, 'Background color token cannot exceed 16 characters'],
+      },
+      accentColor: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [16, 'Accent color token cannot exceed 16 characters'],
+      },
+      textColor: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [16, 'Text color token cannot exceed 16 characters'],
+      },
+      fontStyle: {
+        type: String,
+        enum: ['', 'editorial-serif', 'modern-sans', 'bold-display', 'minimal-classic'],
+        default: '',
+      },
+      layoutStyle: {
+        type: String,
+        enum: ['', 'hero-badge', 'ticket-ribbon', 'minimal-split'],
+        default: '',
+      },
+      promoImage: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [1000, 'Promotional image URL cannot exceed 1000 characters'],
+      },
+    },
     // Cart Value threshold (required > 0 for cart_value; optional minimum eligible amount for category/product/custom)
     minOrderValue: {
       type: Number,

@@ -1,0 +1,409 @@
+/**
+ * VEYNCORE Promotional Offer Design System Registry
+ * Shared by Admin Coupon Modal (template gallery, customizer, live previews)
+ * and Customer Homepage FloatingOfferWidget so previews match storefront 1:1.
+ */
+
+export const FONT_STYLE_OPTIONS = [
+  { id: 'editorial-serif', label: 'Editorial Serif', description: 'Refined heritage serif headings' },
+  { id: 'modern-sans', label: 'Modern Geometric Sans', description: 'Crisp contemporary luxury' },
+  { id: 'bold-display', label: 'Bold Campaign Display', description: 'High-impact oversized numbers' },
+  { id: 'minimal-classic', label: 'Minimal Classic', description: 'Understated architectural hierarchy' },
+];
+
+export const LAYOUT_STYLE_OPTIONS = [
+  { id: 'hero-badge', label: 'Hero Medallion', description: 'Framed occasion crest & central discount' },
+  { id: 'ticket-ribbon', label: 'Festive Voucher Ribbon', description: 'Ribbon header with perforated ticket' },
+  { id: 'minimal-split', label: 'Minimal Editorial Split', description: 'Bold magazine typography & hairline rules' },
+];
+
+export const PROMOTIONAL_TEMPLATES = [
+  {
+    id: 'onam',
+    name: 'Onam Special',
+    category: 'Festive',
+    tagline: 'Deep Kerala green, temple gold & Pookalam motifs',
+    defaultTitle: 'ONAM SPECIAL OFFER',
+    defaultDescription: 'Celebrate the spirit of Onam with exclusive offers from VEYNCORE.',
+    bgColor: '#0B3B24',
+    bgSecondary: '#14532D',
+    accentColor: '#FACC15',
+    textColor: '#FFFBEB',
+    mutedTextColor: '#D9F99D',
+    codeBg: 'rgba(255, 251, 235, 0.10)',
+    codeBorder: 'rgba(250, 204, 21, 0.55)',
+    buttonBg: '#FACC15',
+    buttonText: '#082919',
+    fontStyle: 'editorial-serif',
+    layoutStyle: 'hero-badge',
+    swatches: ['#0B3B24', '#FACC15', '#FFFBEB'],
+  },
+  {
+    id: 'christmas',
+    name: 'Christmas Special',
+    category: 'Holiday',
+    tagline: 'Crimson red, evergreen pine, snowflakes & gifts',
+    defaultTitle: 'CHRISTMAS SPECIAL SALE',
+    defaultDescription: 'Celebrate Christmas with exclusive seasonal offers from VEYNCORE.',
+    bgColor: '#8B1218',
+    bgSecondary: '#5A090E',
+    accentColor: '#FCD34D',
+    secondaryAccent: '#166534',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#FEE2E2',
+    codeBg: 'rgba(255, 255, 255, 0.12)',
+    codeBorder: 'rgba(252, 211, 77, 0.6)',
+    buttonBg: '#FFFFFF',
+    buttonText: '#7F1D1D',
+    fontStyle: 'editorial-serif',
+    layoutStyle: 'ticket-ribbon',
+    swatches: ['#8B1218', '#166534', '#FCD34D'],
+  },
+  {
+    id: 'eid',
+    name: 'Eid Special',
+    category: 'Festive',
+    tagline: 'Emerald green, crescent moon, lanterns & gold filigree',
+    defaultTitle: 'EID SPECIAL OFFER',
+    defaultDescription: 'Celebrate Eid with exclusive offers from VEYNCORE.',
+    bgColor: '#063B2C',
+    bgSecondary: '#03241A',
+    accentColor: '#E6C77A',
+    textColor: '#FAF6EE',
+    mutedTextColor: '#D1FAE5',
+    codeBg: 'rgba(230, 199, 122, 0.12)',
+    codeBorder: 'rgba(230, 199, 122, 0.55)',
+    buttonBg: '#E6C77A',
+    buttonText: '#04271D',
+    fontStyle: 'editorial-serif',
+    layoutStyle: 'hero-badge',
+    swatches: ['#063B2C', '#E6C77A', '#FAF6EE'],
+  },
+  {
+    id: 'new_year',
+    name: 'New Year Special',
+    category: 'Celebration',
+    tagline: 'Midnight black, metallic gold starbursts & champagne',
+    defaultTitle: 'NEW YEAR SALE',
+    defaultDescription: 'Start the New Year with exclusive offers from VEYNCORE.',
+    bgColor: '#0B0D14',
+    bgSecondary: '#161B29',
+    accentColor: '#F5D061',
+    secondaryAccent: '#CBD5E1',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#CBD5E1',
+    codeBg: 'rgba(245, 208, 97, 0.10)',
+    codeBorder: 'rgba(245, 208, 97, 0.55)',
+    buttonBg: '#F5D061',
+    buttonText: '#0B0D14',
+    fontStyle: 'bold-display',
+    layoutStyle: 'hero-badge',
+    swatches: ['#0B0D14', '#F5D061', '#CBD5E1'],
+  },
+  {
+    id: 'welcome',
+    name: 'Welcome Offer',
+    category: 'Onboarding',
+    tagline: 'Warm stone beige, jet ink & understated editorial frame',
+    defaultTitle: 'WELCOME TO VEYNCORE',
+    defaultDescription: 'Enjoy a special welcome offer on your first purchase.',
+    bgColor: '#EFE6D8',
+    bgSecondary: '#E5D8C4',
+    accentColor: '#7C6442',
+    textColor: '#111111',
+    mutedTextColor: '#4A4136',
+    codeBg: 'rgba(17, 17, 17, 0.05)',
+    codeBorder: 'rgba(17, 17, 17, 0.35)',
+    buttonBg: '#111111',
+    buttonText: '#FAF7F2',
+    fontStyle: 'minimal-classic',
+    layoutStyle: 'minimal-split',
+    swatches: ['#EFE6D8', '#111111', '#7C6442'],
+  },
+  {
+    id: 'premium_sale',
+    name: 'Premium Special Sale',
+    category: 'Seasonal',
+    tagline: 'Deep oxblood burgundy, stark white & couture display',
+    defaultTitle: 'SPECIAL SALE',
+    defaultDescription: 'Discover exclusive offers on selected VEYNCORE collections.',
+    bgColor: '#6D0D1A',
+    bgSecondary: '#480610',
+    accentColor: '#F4C7CC',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#FCE7EA',
+    codeBg: 'rgba(255, 255, 255, 0.11)',
+    codeBorder: 'rgba(244, 199, 204, 0.52)',
+    buttonBg: '#FFFFFF',
+    buttonText: '#6D0D1A',
+    fontStyle: 'bold-display',
+    layoutStyle: 'minimal-split',
+    swatches: ['#6D0D1A', '#FFFFFF', '#F4C7CC'],
+  },
+  {
+    id: 'luxury_gift',
+    name: 'Luxury Gift Voucher',
+    category: 'VIP / Gift',
+    tagline: 'Champagne cream, hanging lanterns & antique gold seal',
+    defaultTitle: 'EXCLUSIVE GIFT OFFER',
+    defaultDescription: 'A special offer, exclusively for VEYNCORE customers.',
+    bgColor: '#FAF5EB',
+    bgSecondary: '#EFE1C6',
+    accentColor: '#9E7830',
+    secondaryAccent: '#C9A456',
+    textColor: '#1F1912',
+    mutedTextColor: '#5C4D39',
+    codeBg: 'rgba(158, 120, 48, 0.09)',
+    codeBorder: 'rgba(158, 120, 48, 0.48)',
+    buttonBg: '#1F1912',
+    buttonText: '#FAF5EB',
+    fontStyle: 'editorial-serif',
+    layoutStyle: 'ticket-ribbon',
+    swatches: ['#FAF5EB', '#C9A456', '#1F1912'],
+  },
+  {
+    id: 'custom',
+    name: 'Custom Brand Promotion',
+    category: 'Custom',
+    tagline: 'Your own brand colors, typography, layout & banner image',
+    defaultTitle: 'SPECIAL VEYNCORE OFFER',
+    defaultDescription: 'Apply this exclusive limited-time promotional code at checkout.',
+    bgColor: '#111111',
+    bgSecondary: '#1F2937',
+    accentColor: '#D4AF37',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#D1D5DB',
+    codeBg: 'rgba(255, 255, 255, 0.09)',
+    codeBorder: 'rgba(212, 175, 55, 0.55)',
+    buttonBg: '#FFFFFF',
+    buttonText: '#111111',
+    fontStyle: 'modern-sans',
+    layoutStyle: 'hero-badge',
+    swatches: ['#111111', '#D4AF37', '#FFFFFF'],
+  },
+];
+
+export const TEMPLATE_MAP = Object.freeze(
+  PROMOTIONAL_TEMPLATES.reduce((acc, tpl) => {
+    acc[tpl.id] = tpl;
+    return acc;
+  }, {})
+);
+
+export const normalizeHex = (raw, fallback = '') => {
+  const val = String(raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(val)) return val.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(val)) {
+    return `#${val[1]}${val[1]}${val[2]}${val[2]}${val[3]}${val[3]}`.toUpperCase();
+  }
+  return fallback;
+};
+
+export const getHexLuminance = (hex) => {
+  const safe = normalizeHex(hex, '#000000').slice(1);
+  const r = parseInt(safe.slice(0, 2), 16) / 255;
+  const g = parseInt(safe.slice(2, 4), 16) / 255;
+  const b = parseInt(safe.slice(4, 6), 16) / 255;
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+};
+
+export const isLightSurface = (hex) => getHexLuminance(hex) > 0.42;
+
+export const getContrastText = (hex) => (isLightSurface(hex) ? '#111111' : '#FFFFFF');
+
+export const shiftHexBrightness = (hex, factor = -0.18) => {
+  const safe = normalizeHex(hex, '#111111').slice(1);
+  const adjust = (start) => {
+    const channel = parseInt(safe.slice(start, start + 2), 16);
+    const next =
+      factor >= 0
+        ? Math.round(channel + (255 - channel) * factor)
+        : Math.round(channel * (1 + factor));
+    return Math.max(0, Math.min(255, next)).toString(16).padStart(2, '0');
+  };
+  return `#${adjust(0)}${adjust(2)}${adjust(4)}`.toUpperCase();
+};
+
+export const hexToRgba = (hex, alpha = 1) => {
+  const safe = normalizeHex(hex, '#000000').slice(1);
+  const r = parseInt(safe.slice(0, 2), 16);
+  const g = parseInt(safe.slice(2, 4), 16);
+  const b = parseInt(safe.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+export const getTemplateById = (id) => {
+  const clean = String(id || '').trim();
+  if (TEMPLATE_MAP[clean]) return TEMPLATE_MAP[clean];
+  if (clean === 'festive') return TEMPLATE_MAP.luxury_gift;
+  return null;
+};
+
+/**
+ * Resolves the effective design tokens for a coupon (custom or legacy non-custom).
+ * Legacy Category/Product/Cart Value coupons preserve VEYNCORE's signature monochrome ticket.
+ */
+export const resolveEffectiveOfferDesign = (coupon) => {
+  const couponType = String(coupon?.couponType || '').trim();
+  if (couponType !== 'custom') {
+    return {
+      isLegacyMonochrome: true,
+      templateId: 'legacy',
+      templateName: 'Classic VEYNCORE',
+      bgColor: '#FFFFFF',
+      bgSecondary: '#F8F8F8',
+      accentColor: '#000000',
+      secondaryAccent: '#404040',
+      textColor: '#000000',
+      mutedTextColor: '#525252',
+      codeBg: '#FAFAFA',
+      codeBorder: '#1A1A1A',
+      buttonBg: '#000000',
+      buttonText: '#FFFFFF',
+      fontStyle: 'modern-sans',
+      layoutStyle: 'hero-badge',
+      promoImage: '',
+      isLight: true,
+    };
+  }
+
+  const rawDesign = coupon?.customOfferDesign || {};
+  const rawTemplateId = String(
+    rawDesign.templateId || coupon?.customOfferTemplate || ''
+  ).trim();
+  const matchedTemplate = getTemplateById(rawTemplateId) || TEMPLATE_MAP.welcome;
+
+  const bgColor = normalizeHex(rawDesign.bgColor, matchedTemplate.bgColor);
+  const isLight = isLightSurface(bgColor);
+  const defaultSecBg =
+    bgColor === matchedTemplate.bgColor
+      ? matchedTemplate.bgSecondary
+      : shiftHexBrightness(bgColor, isLight ? -0.07 : -0.25);
+
+  const accentColor = normalizeHex(rawDesign.accentColor, matchedTemplate.accentColor);
+  const textColor = normalizeHex(
+    rawDesign.textColor,
+    rawDesign.bgColor ? getContrastText(bgColor) : matchedTemplate.textColor
+  );
+
+  const fontStyle = FONT_STYLE_OPTIONS.some((f) => f.id === rawDesign.fontStyle)
+    ? rawDesign.fontStyle
+    : matchedTemplate.fontStyle;
+  const layoutStyle = LAYOUT_STYLE_OPTIONS.some((l) => l.id === rawDesign.layoutStyle)
+    ? rawDesign.layoutStyle
+    : matchedTemplate.layoutStyle;
+
+  const promoImage = String(rawDesign.promoImage || '').trim();
+
+  // Compute contrast-safe button & pill tokens when custom overrides are active
+  const hasBgOverride = Boolean(normalizeHex(rawDesign.bgColor, ''));
+  const hasAccentOverride = Boolean(normalizeHex(rawDesign.accentColor, ''));
+
+  const buttonBg = hasBgOverride || hasAccentOverride
+    ? accentColor
+    : matchedTemplate.buttonBg;
+  const buttonText = hasBgOverride || hasAccentOverride
+    ? getContrastText(accentColor)
+    : matchedTemplate.buttonText;
+
+  return {
+    isLegacyMonochrome: false,
+    templateId: matchedTemplate.id,
+    templateName: matchedTemplate.name,
+    bgColor,
+    bgSecondary: defaultSecBg,
+    accentColor,
+    secondaryAccent: matchedTemplate.secondaryAccent || accentColor,
+    textColor,
+    mutedTextColor: hasBgOverride || normalizeHex(rawDesign.textColor, '')
+      ? hexToRgba(textColor, 0.82)
+      : matchedTemplate.mutedTextColor,
+    codeBg: hasBgOverride
+      ? isLight
+        ? 'rgba(0, 0, 0, 0.06)'
+        : 'rgba(255, 255, 255, 0.11)'
+      : matchedTemplate.codeBg,
+    codeBorder: hasAccentOverride ? hexToRgba(accentColor, 0.65) : matchedTemplate.codeBorder,
+    buttonBg,
+    buttonText,
+    fontStyle,
+    layoutStyle,
+    promoImage,
+    isLight,
+  };
+};
+
+/**
+ * Formats display strings & eligibility pills identically for Storefront and Admin Preview.
+ */
+export const buildOfferDisplayProps = (coupon, category = null) => {
+  if (!coupon) {
+    return {
+      eyebrowText: 'SPECIAL OFFER',
+      heroMainText: '20',
+      heroUnitText: '% OFF',
+      descriptionText: '',
+      conditionPills: [],
+      expiryLabel: null,
+    };
+  }
+
+  const isCustom = coupon.couponType === 'custom';
+  const eyebrowText =
+    isCustom && String(coupon.customOfferTitle || '').trim()
+      ? String(coupon.customOfferTitle).trim()
+      : 'YOUR EXCLUSIVE OFFER';
+
+  const val = Math.max(0, Number(coupon.discountValue) || 0);
+  const heroMainText =
+    coupon.discountType === 'percentage'
+      ? `${val}`
+      : `₹${Math.round(val).toLocaleString('en-IN')}`;
+  const heroUnitText = coupon.discountType === 'percentage' ? '% OFF' : 'OFF';
+
+  const descriptionText =
+    isCustom && String(coupon.customOfferDescription || '').trim()
+      ? String(coupon.customOfferDescription).trim()
+      : '';
+
+  const conditionPills = [];
+  if (coupon.couponType === 'category' && category?.name) {
+    conditionPills.push(`CATEGORY: ${category.mainCategory} • ${category.name}`);
+  }
+  if (Number(coupon.minOrderValue) > 0) {
+    conditionPills.push(
+      `MIN. CART: ₹${Math.round(Number(coupon.minOrderValue)).toLocaleString('en-IN')}`
+    );
+  }
+  if (Number(coupon.maxDiscountAmount) > 0) {
+    const capVal = Math.round(Number(coupon.maxDiscountAmount));
+    conditionPills.push(
+      capVal <= 100
+        ? `UP TO ${capVal}% OFF`
+        : `MAX DISCOUNT: ₹${capVal.toLocaleString('en-IN')}`
+    );
+  }
+
+  let expiryLabel = null;
+  if (coupon.expiryDate) {
+    const dt = new Date(coupon.expiryDate);
+    if (!Number.isNaN(dt.getTime())) {
+      expiryLabel = `Valid until ${dt.toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })}`;
+    }
+  }
+
+  return {
+    eyebrowText,
+    heroMainText,
+    heroUnitText,
+    descriptionText,
+    conditionPills,
+    expiryLabel,
+  };
+};
+
