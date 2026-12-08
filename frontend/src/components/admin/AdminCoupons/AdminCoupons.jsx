@@ -108,7 +108,8 @@ export default function AdminCoupons({
       if (!q) return true;
       return (
         String(c.code || '').toLowerCase().includes(q) ||
-        String(c.targetDisplay || '').toLowerCase().includes(q)
+        String(c.targetDisplay || '').toLowerCase().includes(q) ||
+        String(c.customOfferDescription || '').toLowerCase().includes(q)
       );
     });
   }, [couponsWithStatus, filterStatus, filterType, searchQuery]);
@@ -146,7 +147,7 @@ export default function AdminCoupons({
         <div>
           <h1 className="admin-view__title">COUPON MANAGEMENT</h1>
           <p className="admin-view__subtitle">
-            Manage Category-Based, Product-Based, and Cart Value-Based discount codes.
+            Manage Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based discount codes.
           </p>
         </div>
         <div className="admin-view__actions">
@@ -282,9 +283,19 @@ export default function AdminCoupons({
                         </span>
                       </td>
                       <td>
-                        <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
-                          {coupon.targetDisplay}
-                        </span>
+                        <div className="admin-coupon-target-wrap">
+                          <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
+                            {coupon.targetDisplay}
+                          </span>
+                          {coupon.couponType === 'custom' && coupon.customOfferDescription && (
+                            <span
+                              className="admin-coupon-target-sub"
+                              title={coupon.customOfferDescription}
+                            >
+                              {coupon.customOfferDescription}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span className="admin-coupon-type-label">
@@ -361,7 +372,7 @@ export default function AdminCoupons({
                       <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '18px' }}>
                         {searchQuery
                           ? `No coupons match "${searchQuery}".`
-                          : 'Create Category-Based, Product-Based, or Cart Value-Based coupons.'}
+                          : 'Create Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based coupons.'}
                       </p>
                       <button
                         type="button"

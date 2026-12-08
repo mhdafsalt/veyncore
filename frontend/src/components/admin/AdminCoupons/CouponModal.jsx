@@ -1,7 +1,40 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { computeInventorySummary } from '@/lib/inventoryUtils';
+
+export const CUSTOM_OFFER_TEMPLATES = [
+  {
+    id: 'onam',
+    label: 'Onam Special',
+    title: 'ONAM OFFER',
+    description: 'Celebrate Onam with exclusive offers from VEYNCORE.',
+  },
+  {
+    id: 'christmas',
+    label: 'Christmas Special',
+    title: 'CHRISTMAS SALE',
+    description: 'Celebrate the season with special offers.',
+  },
+  {
+    id: 'eid',
+    label: 'Eid Special',
+    title: 'EID SPECIAL OFFER',
+    description: 'Discover something special for Eid.',
+  },
+  {
+    id: 'new_year',
+    label: 'New Year Special',
+    title: 'NEW YEAR SALE',
+    description: 'Start the new year with exclusive deals.',
+  },
+  {
+    id: 'welcome',
+    label: 'Welcome Offer',
+    title: 'WELCOME OFFER',
+    description: 'A special welcome offer for our customers.',
+  },
+];
 
 const toDateTimeLocalString = (dateInput) => {
   if (!dateInput) return '';
@@ -71,7 +104,10 @@ export default function CouponModal({
   const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
 
   // Custom / Occasion-Based state
+  const [customOfferTemplate, setCustomOfferTemplate] = useState('custom');
   const [customOfferTitle, setCustomOfferTitle] = useState('');
+  const [customOfferDescription, setCustomOfferDescription] = useState('');
+  const lastInitKeyRef = useRef('');
 
   // Common & Cart Value fields
   const [minOrderValue, setMinOrderValue] = useState('');
@@ -160,9 +196,19 @@ export default function CouponModal({
     });
   }, [liveProducts, productSearch]);
 
-  // Initialize form state when modal opens
+  // Initialize form state ONLY when modal opens or editing target changes (never wipe active typing)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lastInitKeyRef.current = '';
+      return;
+    }
+
+    const initKey = isEdit && couponData?._id ? `edit:${couponData._id}` : 'add';
+    if (lastInitKeyRef.current === initKey) {
+      return;
+    }
+    lastInitKeyRef.current = initKey;
+
     setValidationError('');
     setIsProductDropdownOpen(false);
 
@@ -193,7 +239,9 @@ export default function CouponModal({
         setSelectedCategoryKey(matchedCat ? matchedCat.key : '');
         setSelectedProduct(null);
         setProductSearch('');
+        setCustomOfferTemplate('custom');
         setCustomOfferTitle('');
+        setCustomOfferDescription('');
       } else if (cType === 'product') {
         const targetId = String(couponData.targetProductId?._id || couponData.targetProductId || '');
         const matchedProd =
@@ -204,9 +252,22 @@ export default function CouponModal({
         setProductSearch(matchedProd ? matchedProd.title : couponData.targetProductTitle || '');
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
+        setCustomOfferTemplate('custom');
         setCustomOfferTitle('');
+        setCustomOfferDescription('');
       } else if (cType === 'custom') {
-        setCustomOfferTitle(String(couponData.customOfferTitle || ''));
+        const loadedTitle = String(couponData.customOfferTitle || '');
+        const loadedDesc = String(couponData.customOfferDescription || '');
+        const storedTpl = String(couponData.customOfferTemplate || '').trim();
+        const inferredTpl =
+          CUSTOM_OFFER_TEMPLATES.find((t) => t.id === storedTpl)?.id ||
+          CUSTOM_OFFER_TEMPLATES.find(
+            (t) => t.title.toUpperCase() === loadedTitle.trim().toUpperCase()
+          )?.id ||
+          'custom';
+        setCustomOfferTemplate(inferredTpl);
+        setCustomOfferTitle(loadedTitle);
+        setCustomOfferDescription(loadedDesc);
         setTargetMainCategory('VEYN-SELECTS');
         setSelectedCategoryKey('');
         setSelectedProduct(null);
@@ -216,7 +277,9 @@ export default function CouponModal({
         setSelectedCategoryKey('');
         setSelectedProduct(null);
         setProductSearch('');
+        setCustomOfferTemplate('custom');
         setCustomOfferTitle('');
+        setCustomOfferDescription('');
       }
 
       setMinOrderValue(
@@ -242,7 +305,9 @@ export default function CouponModal({
       setSelectedCategoryKey('');
       setSelectedProduct(null);
       setProductSearch('');
+      setCustomOfferTemplate('custom');
       setCustomOfferTitle('');
+      setCustomOfferDescription('');
       setMinOrderValue('');
       setMaxDiscountAmount('');
       setStartDate('');
@@ -265,8 +330,34 @@ export default function CouponModal({
       setProductSearch('');
     }
     if (nextType !== 'custom') {
+      setCustomOfferTemplate('custom');
       setCustomOfferTitle('');
+      setCustomOfferDescription('');
     }
+  };
+
+  const handleSelectOfferTemplate = (templateId) => {
+    setValidationError('');
+    if (templateId === 'custom') {
+      const currentMatchesPreset = CUSTOM_OFFER_TEMPLATES.some(
+        (t) =>
+          t.id === customOfferTemplate &&
+          t.title === customOfferTitle.trim() &&
+          t.description === customOfferDescription.trim()
+      );
+      setCustomOfferTemplate('custom');
+      if (currentMatchesPreset) {
+        setCustomOfferTitle('');
+        setCustomOfferDescription('');
+      }
+      return;
+    }
+
+    const tpl = CUSTOM_OFFER_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    setCustomOfferTemplate(tpl.id);
+    setCustomOfferTitle(tpl.title);
+    setCustomOfferDescription(tpl.description);
   };
 
   if (!isOpen) return null;
@@ -312,6 +403,8 @@ export default function CouponModal({
       targetProductHandle: '',
       targetProductTitle: '',
       customOfferTitle: '',
+      customOfferDescription: '',
+      customOfferTemplate: '',
       minOrderValue: 0,
       maxDiscountAmount: null,
       startDate: startDate ? new Date(startDate).toISOString() : null,
@@ -340,19 +433,26 @@ export default function CouponModal({
       payload.targetProductTitle = selectedProduct.title || '';
     } else if (couponType === 'custom') {
       const cleanCustomTitle = String(customOfferTitle || '').trim();
+      const cleanCustomDesc = String(customOfferDescription || '').trim();
       if (!cleanCustomTitle) {
-        setValidationError('Custom Offer Title is required for Custom / Occasion-Based coupons.');
+        setValidationError('Offer Title is required for Custom / Occasion-Based coupons.');
         return;
       }
       if (cleanCustomTitle.length < 2) {
-        setValidationError('Custom Offer Title must be at least 2 characters.');
+        setValidationError('Offer Title must be at least 2 characters.');
         return;
       }
       if (cleanCustomTitle.length > 80) {
-        setValidationError('Custom Offer Title cannot exceed 80 characters.');
+        setValidationError('Offer Title cannot exceed 80 characters.');
+        return;
+      }
+      if (cleanCustomDesc.length > 240) {
+        setValidationError('Promotional Description cannot exceed 240 characters.');
         return;
       }
       payload.customOfferTitle = cleanCustomTitle;
+      payload.customOfferDescription = cleanCustomDesc;
+      payload.customOfferTemplate = String(customOfferTemplate || 'custom');
     }
 
     // Min Order Value: required > 0 for cart_value, optional >= 0 for category/product
@@ -633,10 +733,49 @@ export default function CouponModal({
 
             {/* DYNAMIC TYPE 4: CUSTOM / OCCASION-BASED */}
             {couponType === 'custom' && (
-              <div className="admin-coupon-target-box">
-                <div className="admin-form-group">
+              <div className="admin-coupon-target-box" data-testid="custom-coupon-section">
+                <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                  <label className="admin-form-label">Choose an Offer Template</label>
+                  <p className="admin-coupon-template-hint">
+                    Pick a ready-made occasion template to pre-fill the title and description, or start from scratch. You can edit any field below.
+                  </p>
+                  <div className="admin-coupon-template-grid" role="radiogroup" aria-label="Choose an Offer Template">
+                    {CUSTOM_OFFER_TEMPLATES.map((tpl) => {
+                      const active = customOfferTemplate === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-template-id={tpl.id}
+                          className={`admin-coupon-template-btn ${active ? 'admin-coupon-template-btn--active' : ''}`}
+                          onClick={() => handleSelectOfferTemplate(tpl.id)}
+                        >
+                          <span className="admin-coupon-template-btn__name">{tpl.label}</span>
+                          <span className="admin-coupon-template-btn__sub">{tpl.title}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={customOfferTemplate === 'custom'}
+                      data-template-id="custom"
+                      className={`admin-coupon-template-btn admin-coupon-template-btn--scratch ${
+                        customOfferTemplate === 'custom' ? 'admin-coupon-template-btn--active' : ''
+                      }`}
+                      onClick={() => handleSelectOfferTemplate('custom')}
+                    >
+                      <span className="admin-coupon-template-btn__name">Custom Template / Start From Scratch</span>
+                      <span className="admin-coupon-template-btn__sub">Write your own occasion title</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="admin-form-group" style={{ marginBottom: 0 }}>
                   <label className="admin-form-label" htmlFor="coupon-custom-title-input">
-                    Custom Offer Title *
+                    Offer Title *
                   </label>
                   <input
                     id="coupon-custom-title-input"
@@ -649,8 +788,31 @@ export default function CouponModal({
                     required
                     autoComplete="off"
                   />
-                  <small style={{ color: '#64748b', fontSize: '11.5px', marginTop: '4px', display: 'block' }}>
-                    Displayed as the promotional offer name (2–80 characters).
+                  <small className="admin-coupon-field-help">
+                    Shown as the headline in the customer-facing Homepage Floating Coupon (2–80 characters). Coupon Code above is what shoppers apply at checkout.
+                  </small>
+                </div>
+
+                <div className="admin-form-group" style={{ marginBottom: 0 }}>
+                  <div className="admin-coupon-desc-label-row">
+                    <label className="admin-form-label" htmlFor="coupon-custom-description-input" style={{ marginBottom: 0 }}>
+                      Promotional Description
+                    </label>
+                    <span className="admin-coupon-char-count">
+                      {customOfferDescription.length}/240
+                    </span>
+                  </div>
+                  <textarea
+                    id="coupon-custom-description-input"
+                    rows={2}
+                    maxLength={240}
+                    className="admin-form-input admin-coupon-description-textarea"
+                    placeholder="e.g. Celebrate Onam with exclusive offers from VEYNCORE."
+                    value={customOfferDescription}
+                    onChange={(e) => setCustomOfferDescription(e.target.value)}
+                  />
+                  <small className="admin-coupon-field-help">
+                    Short message displayed underneath the Offer Title in the Floating Coupon banner.
                   </small>
                 </div>
               </div>
@@ -760,11 +922,11 @@ export default function CouponModal({
               </div>
             </div>
 
-            {/* SHOW AS FLOATING OFFER (Single-Selection Option) */}
+            {/* FLOATING COUPON DISPLAY (Single-Selection Option) */}
             <div className="admin-coupon-floating-box">
               <div className="admin-coupon-floating-box__header">
                 <span className="admin-form-label" style={{ marginBottom: 0 }}>
-                  SHOW AS FLOATING OFFER
+                  FLOATING COUPON DISPLAY
                 </span>
                 <span className="admin-coupon-floating-box__badge">
                   SINGLE SELECTION
@@ -779,7 +941,7 @@ export default function CouponModal({
                   disabled={isSaving}
                   onChange={(e) => setShowAsFloatingOffer(e.target.checked)}
                 />
-                <span>Show this coupon as Floating Offer</span>
+                <span>Show this coupon on the Homepage Floating Coupon</span>
               </label>
 
               {(() => {

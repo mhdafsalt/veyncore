@@ -71,12 +71,24 @@ const couponSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // Custom / Occasion-Based offer title
+    // Custom / Occasion-Based offer title, description & optional template key
     customOfferTitle: {
       type: String,
       trim: true,
       default: '',
       maxlength: [80, 'Custom offer title cannot exceed 80 characters'],
+    },
+    customOfferDescription: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [240, 'Promotional description cannot exceed 240 characters'],
+    },
+    customOfferTemplate: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [40, 'Template key cannot exceed 40 characters'],
     },
     // Cart Value threshold (required > 0 for cart_value; optional minimum eligible amount for category/product/custom)
     minOrderValue: {
@@ -304,6 +316,7 @@ export function evaluateCouponAgainstVerifiedItems(
     ? couponDoc.couponType
     : 'cart_value';
   const customOfferTitle = String(couponDoc.customOfferTitle || '').trim();
+  const customOfferDescription = String(couponDoc.customOfferDescription || '').trim();
 
   if (couponDoc.status !== 'active') {
     return {
@@ -639,6 +652,7 @@ export function evaluateCouponAgainstVerifiedItems(
     code,
     couponType,
     customOfferTitle: couponType === 'custom' ? customOfferTitle : '',
+    customOfferDescription: couponType === 'custom' ? customOfferDescription : '',
     discountType: couponDoc.discountType,
     discountValue,
     minOrderValue,

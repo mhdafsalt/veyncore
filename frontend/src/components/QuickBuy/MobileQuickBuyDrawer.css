@@ -253,7 +253,7 @@
 }
 
 .mobile-quick-buy__color-section {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .mobile-quick-buy__color-list {
@@ -265,17 +265,23 @@
 .mobile-quick-buy__color-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  min-width: 68px;
+  padding: 0 14px;
   border-radius: 4px;
-  border: 1px solid #d1d5db;
+  border: 1.5px solid #111111;
   background-color: #ffffff;
   color: #111111;
-  font-size: 12px;
-  font-weight: 600;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   cursor: pointer;
+  box-sizing: border-box;
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mobile-quick-buy__color-pill--selected {
@@ -285,8 +291,24 @@
 }
 
 .mobile-quick-buy__color-pill--sold-out {
+  border-color: #d4d4d8;
+  background-color: #f4f4f5;
+  color: #71717a;
+  border-style: dashed;
   opacity: 0.55;
   text-decoration: line-through;
+}
+
+@media (max-width: 420px) {
+  .mobile-quick-buy__color-list {
+    gap: 6px;
+  }
+
+  .mobile-quick-buy__color-pill {
+    height: 42px;
+    font-size: 12.5px;
+    padding: 0 12px;
+  }
 }
 
 .mobile-quick-buy__color-dot {

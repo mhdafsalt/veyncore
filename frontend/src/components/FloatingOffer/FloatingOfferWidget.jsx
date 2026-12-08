@@ -13,7 +13,6 @@ const OFFER_VERSION_STORAGE_KEY = 'veyncore_floating_offer_version';
 const OFFER_SYNC_CHANNEL = 'veyncore_floating_offer_sync';
 export const FLOATING_OFFER_UPDATED_EVENT = 'veyncore:floating-offer-updated';
 
-const OFFER_CACHE_TTL_MS = 10 * 1000;
 let cachedOfferPayload = null;
 let cachedOfferTimestamp = 0;
 let inFlightOfferRequest = null;
@@ -41,9 +40,6 @@ export function broadcastFloatingOfferUpdated() {
 }
 
 async function fetchActiveFloatingOfferCoupon(forceRefresh = false) {
-  if (!forceRefresh && cachedOfferPayload && Date.now() - cachedOfferTimestamp < OFFER_CACHE_TTL_MS) {
-    return cachedOfferPayload;
-  }
   if (!forceRefresh && inFlightOfferRequest) {
     return inFlightOfferRequest;
   }
@@ -55,7 +51,13 @@ async function fetchActiveFloatingOfferCoupon(forceRefresh = false) {
     ];
     for (const url of urls) {
       try {
-        const res = await fetch(url, { cache: 'no-store' });
+        const res = await fetch(url, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache',
+            Pragma: 'no-cache',
+          },
+        });
         if (!res.ok) continue;
         const json = await res.json();
         if (json?.success) {
@@ -73,7 +75,9 @@ async function fetchActiveFloatingOfferCoupon(forceRefresh = false) {
         // Fallback to next URL
       }
     }
-    return { active: false, reason: '', nextStartAt: null, data: null };
+    cachedOfferPayload = { active: false, reason: '', nextStartAt: null, data: null };
+    cachedOfferTimestamp = Date.now();
+    return cachedOfferPayload;
   };
 
   inFlightOfferRequest = doFetch().finally(() => {
@@ -148,7 +152,7 @@ export default function FloatingOfferWidget() {
 
     if (isAdminRoute) return;
 
-    loadOffer(justLeftAdmin);
+    loadOffer(true);
 
     const handleUpdated = () => {
       invalidateFloatingOfferCache();
@@ -163,7 +167,7 @@ export default function FloatingOfferWidget() {
 
     const handleVisibilityOrFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (!cachedOfferPayload || Date.now() - cachedOfferTimestamp >= 1000) {
+      if (!cachedOfferPayload || Date.now() - cachedOfferTimestamp >= 500 || justLeftAdmin) {
         loadOffer(true);
       }
     };
@@ -263,6 +267,23 @@ export default function FloatingOfferWidget() {
 
     return () => clearTimeout(timer);
   }, [isAdminRoute, offerState?.active, offerState?.nextStartAt, loadOffer]);
+
+  // Auto-hide cleanly once an active floating coupon reaches its expiryDate
+  useEffect(() => {
+    const expiryIso = offerState?.active ? offerState?.data?.coupon?.expiryDate : null;
+    if (isAdminRoute || !expiryIso) return;
+    const expiryMs = new Date(expiryIso).getTime();
+    if (!Number.isFinite(expiryMs)) return;
+    const delayMs = expiryMs - Date.now() + 250;
+    if (delayMs > 3600000) return;
+
+    const timer = setTimeout(() => {
+      invalidateFloatingOfferCache();
+      loadOffer(true);
+    }, Math.max(0, delayMs));
+
+    return () => clearTimeout(timer);
+  }, [isAdminRoute, offerState?.active, offerState?.data?.coupon?.expiryDate, loadOffer]);
 
   useEffect(() => {
     if (!isModalOpen) return;
@@ -585,6 +606,16 @@ export default function FloatingOfferWidget() {
                     </span>
                   )}
                 </h2>
+
+                {/* Custom / Occasion-Based Promotional Description */}
+                {coupon.couponType === 'custom' && coupon.customOfferDescription && (
+                  <p
+                    className="vc-offer-modal__description"
+                    data-testid="floating-offer-description"
+                  >
+                    {coupon.customOfferDescription}
+                  </p>
+                )}
 
                 {/* Associated Product Card (ONLY shown when couponType === 'product' & valid product exists) */}
                 {product && (

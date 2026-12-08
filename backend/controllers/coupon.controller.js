@@ -347,6 +347,8 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     targetProductHandle: '',
     targetProductTitle: '',
     customOfferTitle: '',
+    customOfferDescription: '',
+    customOfferTemplate: '',
   };
 
   if (couponType === 'category') {
@@ -404,6 +406,8 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     };
   } else if (couponType === 'custom') {
     const customOfferTitle = String(body.customOfferTitle || '').trim();
+    const customOfferDescription = String(body.customOfferDescription || '').trim();
+    const customOfferTemplate = String(body.customOfferTemplate || '').trim().slice(0, 40);
     if (!customOfferTitle) {
       return { error: 'Custom Offer Title is required for Custom / Occasion-Based coupons.' };
     }
@@ -413,9 +417,14 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     if (customOfferTitle.length > 80) {
       return { error: 'Custom Offer Title cannot exceed 80 characters.' };
     }
+    if (customOfferDescription.length > 240) {
+      return { error: 'Promotional description cannot exceed 240 characters.' };
+    }
     targetFields = {
       ...targetFields,
       customOfferTitle,
+      customOfferDescription,
+      customOfferTemplate,
     };
   }
 
@@ -530,6 +539,7 @@ export const validateCoupon = async (req, res) => {
         code: result.code,
         couponType: result.couponType,
         customOfferTitle: result.customOfferTitle || '',
+        customOfferDescription: result.customOfferDescription || '',
         discountType: result.discountType,
         discountValue: result.discountValue,
         minOrderValue: result.minOrderValue,
@@ -689,6 +699,8 @@ export const getFloatingOfferCoupon = async (req, res) => {
           code: coupon.code,
           couponType,
           customOfferTitle: couponType === 'custom' ? String(coupon.customOfferTitle || '').trim() : '',
+          customOfferDescription: couponType === 'custom' ? String(coupon.customOfferDescription || '').trim() : '',
+          customOfferTemplate: couponType === 'custom' ? String(coupon.customOfferTemplate || '').trim() : '',
           discountType: coupon.discountType,
           discountValue: discVal,
           minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),
