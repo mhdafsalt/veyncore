@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FiTrash2 } from 'react-icons/fi';
 import './AdminSwipeCategories.css';
 
 export default function AdminSwipeCategories({
@@ -131,9 +132,10 @@ export default function AdminSwipeCategories({
                           type="button"
                           className="admin-icon-btn admin-icon-btn--danger"
                           title="Delete Category"
+                          aria-label="Delete Category"
                           onClick={() => onDeleteItem(idx)}
                         >
-                          ✕
+                          <FiTrash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
                     </td>

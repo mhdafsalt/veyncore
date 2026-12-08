@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { FiTrash2 } from 'react-icons/fi';
 import { formatIstDateParts } from '@/lib/istDateUtils';
 import { computeInventorySummary } from '@/lib/inventoryUtils';
 import './AdminProducts.css';
@@ -388,9 +389,10 @@ export default function AdminProducts({
                           type="button"
                           className="admin-icon-btn admin-icon-btn--danger"
                           title="Delete Product"
+                          aria-label={`Delete ${p.title || 'product'}`}
                           onClick={() => onDeleteProduct(p)}
                         >
-                          ✕
+                          <FiTrash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
                     </td>

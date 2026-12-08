@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { FiTrash2 } from 'react-icons/fi';
 import LaunchSaleModal from './LaunchSaleModal';
 import DeleteConfirmModal from '../AdminCommon/DeleteConfirmModal';
 import './AdminLaunchSale.css';
@@ -408,7 +409,7 @@ export default function AdminLaunchSale({
                             title="Remove Launch Sale"
                             aria-label="Remove Launch Sale"
                           >
-                            ✕
+                            <FiTrash2 size={15} aria-hidden="true" />
                           </button>
                         </div>
                       </td>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { FiTrash2 } from 'react-icons/fi';
 import CouponModal from './CouponModal';
 import DeleteConfirmModal from '../AdminCommon/DeleteConfirmModal';
 import { getTemplateById } from '@/lib/couponTemplates';
@@ -366,7 +367,7 @@ export default function AdminCoupons({
                             title="Delete Coupon"
                             aria-label={`Delete ${coupon.code}`}
                           >
-                            ✕
+                            <FiTrash2 size={15} aria-hidden="true" />
                           </button>
                         </div>
                       </td>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { FiTrash2 } from 'react-icons/fi';
 import './AdminSubcategories.css';
 
 const getLockedPosition = (item) => {
@@ -776,9 +777,10 @@ export default function AdminSubcategories({
                             type="button"
                             className="admin-icon-btn admin-icon-btn--danger"
                             title="Delete Subcategory"
+                            aria-label={`Delete ${sub.label || 'subcategory'}`}
                             onClick={() => onDeleteItem && onDeleteItem(rawIdx)}
                           >
-                            ✕
+                            <FiTrash2 size={15} aria-hidden="true" />
                           </button>
                         </div>
                       </td>

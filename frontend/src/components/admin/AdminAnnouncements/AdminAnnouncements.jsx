@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FiTrash2 } from 'react-icons/fi';
 import './AdminAnnouncements.css';
 
 export default function AdminAnnouncements({
@@ -111,9 +112,10 @@ export default function AdminAnnouncements({
                           type="button"
                           className="admin-icon-btn admin-icon-btn--danger"
                           title="Delete Message"
+                          aria-label="Delete Message"
                           onClick={() => onDeleteAnnouncement(idx)}
                         >
-                          ✕
+                          <FiTrash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
                     </td>
