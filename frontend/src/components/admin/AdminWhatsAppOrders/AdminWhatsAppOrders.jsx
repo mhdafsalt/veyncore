@@ -440,15 +440,41 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                           <td>
                             <div className="admin-order-items-preview">
                               {ord.items && ord.items.length > 0 ? (
-                                ord.items.map((it, i) => (
-                                  <div key={i} className="admin-order-item-chip">
-                                    <span style={{ fontWeight: 600 }}>{it.title || 'Product'}</span>
-                                    <span style={{ color: '#64748b' }}>
-                                      {' '}
-                                      &bull; Size: {it.size || 'STD'} &bull; Qty: {it.quantity || 1}
-                                    </span>
-                                  </div>
-                                ))
+                                ord.items.map((it, i) => {
+                                  const colorDisplay =
+                                    it.colorName || (it.color && it.color !== 'Standard' ? it.color : '');
+                                  return (
+                                    <div key={i} className="admin-order-item-chip">
+                                      <span style={{ fontWeight: 600 }}>{it.title || 'Product'}</span>
+                                      <span style={{ color: '#64748b' }}>
+                                        {colorDisplay ? (
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '5px' }}>
+                                            &bull;{' '}
+                                            {it.colorHex && (
+                                              <span
+                                                style={{
+                                                  width: '8px',
+                                                  height: '8px',
+                                                  borderRadius: '50%',
+                                                  backgroundColor: it.colorHex,
+                                                  border: '1px solid rgba(0,0,0,0.2)',
+                                                  display: 'inline-block',
+                                                }}
+                                                aria-hidden="true"
+                                              />
+                                            )}
+                                            {colorDisplay}
+                                          </span>
+                                        ) : null}
+                                        {' '}
+                                        &bull; Size: {it.size || 'STD'}
+                                        {it.sku ? ` • SKU: ${it.sku}` : ''}
+                                        {' '}
+                                        &bull; Qty: {it.quantity || 1}
+                                      </span>
+                                    </div>
+                                  );
+                                })
                               ) : (
                                 <span style={{ color: '#94a3b8' }}>1 Item</span>
                               )}
@@ -796,11 +822,16 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
               <div className="admin-order-detail-card">
                 <h4 className="admin-order-detail-card__heading">ORDER ITEMS ({selectedOrder.items?.length || 0})</h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {selectedOrder.items?.map((item, idx) => (
+                  {selectedOrder.items?.map((item, idx) => {
+                    const itemThumb = item.thumbnail || item.image;
+                    const itemColor =
+                      item.colorName || (item.color && item.color !== 'Standard' ? item.color : 'Standard');
+                    const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
+                    return (
                     <div key={idx} className="admin-order-detail-item-row">
-                      {item.image && (
+                      {itemThumb && (
                         <img
-                          src={item.image}
+                          src={itemThumb}
                           alt={item.title}
                           className="admin-product-thumb"
                           onError={(e) => {
@@ -811,15 +842,34 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                       )}
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 700, fontSize: '13px' }}>{item.title}</div>
-                        <div style={{ fontSize: '11.5px', color: '#64748b' }}>
-                          Size: {item.size || 'STD'} | Color: {item.color || 'Standard'} | Qty: {item.quantity}
+                        <div style={{ fontSize: '11.5px', color: '#64748b', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            {item.colorHex && (
+                              <span
+                                style={{
+                                  width: '9px',
+                                  height: '9px',
+                                  borderRadius: '50%',
+                                  backgroundColor: item.colorHex,
+                                  border: '1px solid rgba(0,0,0,0.2)',
+                                  display: 'inline-block',
+                                }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            Color: {itemColor}
+                          </span>
+                          <span>| Size: {item.size || 'STD'}</span>
+                          {item.sku && <span>| SKU: {item.sku}</span>}
+                          <span>| Qty: {item.quantity}</span>
                         </div>
                       </div>
                       <div style={{ fontWeight: 700, fontSize: '13px' }}>
-                        Rs. {(Number(item.price) * (item.quantity || 1)).toLocaleString('en-IN')}.00
+                        Rs. {(unitPrice * (item.quantity || 1)).toLocaleString('en-IN')}.00
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

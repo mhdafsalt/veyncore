@@ -651,6 +651,103 @@
 }
 
 /* ==========================================================================
+   COLOR VARIANT SELECTOR
+   ========================================================================== */
+.product-color-selector {
+  margin-bottom: 20px;
+}
+
+.product-color-selector__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.product-color-selector__label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #444444;
+}
+
+.product-color-selector__selected-value {
+  color: #000000;
+  font-weight: 700;
+}
+
+.product-color-selector__soldout-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.product-color-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.product-color-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  background-color: #ffffff;
+  color: #000000;
+  border: 1.5px solid #d4d4d8;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .product-color-swatch:hover:not(.product-color-swatch--active) {
+    border-color: #000000;
+    background-color: #f7f7f7;
+  }
+}
+
+.product-color-swatch--active {
+  border-color: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.product-color-swatch--sold-out {
+  opacity: 0.6;
+}
+
+.product-color-swatch--sold-out .product-color-swatch__name {
+  text-decoration: line-through;
+}
+
+.product-color-swatch__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
+
+.product-color-swatch--active .product-color-swatch__dot {
+  border-color: rgba(255, 255, 255, 0.7);
+}
+
+/* ==========================================================================
    SIZE SELECTOR & SIZE CHART TRIGGER
    ========================================================================== */
 .product-size-selector {

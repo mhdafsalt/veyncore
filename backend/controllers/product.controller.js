@@ -23,32 +23,145 @@ import {
   computeInventorySummary,
   normalizeSizeList,
   sanitizeSizeVariants,
+  sanitizeColorVariants,
+  sanitizePublicProductInventory,
   validateNonNegativeInteger,
 } from '../utils/inventoryUtils.js';
 
 const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) => {
+  const hasColorVariantsInPayload = payload.colorVariants !== undefined;
   const hasSizeVariantsInPayload = payload.sizeVariants !== undefined;
   const requestedMode = payload.inventoryMode;
 
-  // Determine target inventory mode safely
+  // Determine target inventory mode safely (preserving existing mode on partial updates)
   let targetMode;
-  if (requestedMode === 'size' || (hasSizeVariantsInPayload && requestedMode !== 'legacy')) {
+  if (
+    requestedMode === 'color_size' ||
+    payload.hasColorVariants === true ||
+    (hasColorVariantsInPayload && requestedMode !== 'size' && requestedMode !== 'legacy')
+  ) {
+    targetMode = 'color_size';
+  } else if (
+    requestedMode === 'size' ||
+    (hasSizeVariantsInPayload && requestedMode !== 'legacy')
+  ) {
     targetMode = 'size';
   } else if (requestedMode === 'legacy') {
     targetMode = 'legacy';
+  } else if (
+    existingProduct?.inventoryMode === 'color_size' ||
+    (existingProduct?.hasColorVariants &&
+      Array.isArray(existingProduct?.colorVariants) &&
+      existingProduct.colorVariants.length > 0)
+  ) {
+    targetMode = 'color_size';
   } else if (existingProduct?.inventoryMode === 'size') {
     targetMode = 'size';
   } else {
     targetMode = 'legacy';
   }
 
+  if (targetMode === 'color_size') {
+    // Partial update (e.g. publish/title edit) without modifying colorVariants
+    if (
+      !hasColorVariantsInPayload &&
+      existingProduct &&
+      (existingProduct.inventoryMode === 'color_size' || existingProduct.hasColorVariants)
+    ) {
+      const summary = computeInventorySummary(existingProduct);
+      return {
+        updates: {
+          inventoryMode: 'color_size',
+          hasColorVariants: true,
+          colorVariants: existingProduct.colorVariants || [],
+          sizeVariants: [],
+          availableSizes:
+            summary.variants.length > 0
+              ? normalizeSizeList(summary.variants.map((v) => v.size))
+              : normalizeSizeList(existingProduct.availableSizes),
+          stock: summary.totalPhysicalStock,
+          reservedStock: summary.totalReservedStock,
+          availableStock: summary.totalAvailableStock,
+          inStock: summary.inStock,
+        },
+      };
+    }
+
+    // Require safe conversion when upgrading an existing legacy/size product
+    if (existingProduct && existingProduct.inventoryMode !== 'color_size') {
+      if (Number(existingProduct?.reservedStock || 0) > 0) {
+        return {
+          error:
+            'Cannot convert this product to Color Variants while it has open order reservations. Confirm or cancel pending orders first.',
+        };
+      }
+      if (Number(existingProduct?.stock || 0) > 0 && payload.confirmColorConversion !== true) {
+        return {
+          error:
+            'Explicit confirmation (confirmColorConversion) is required before converting an existing product with stock to Color Variants.',
+        };
+      }
+    }
+
+    const validation = sanitizeColorVariants(
+      payload.colorVariants,
+      existingProduct?.colorVariants || [],
+      {
+        productHandle: payload.handle || existingProduct?.handle || '',
+        productTitle: payload.title || existingProduct?.title || '',
+        preserveExistingReservations: Boolean(existingProduct),
+      }
+    );
+    if (!validation.ok) {
+      return { error: validation.errors[0] || 'Invalid color variant inventory data.' };
+    }
+
+    const summary = computeInventorySummary({
+      inventoryMode: 'color_size',
+      hasColorVariants: true,
+      colorVariants: validation.colorVariants,
+    });
+
+    const unionSizes = normalizeSizeList(
+      summary.colorVariants
+        .filter((c) => c.isActive !== false)
+        .flatMap((c) => c.sizeVariants.filter((sv) => sv.isActive !== false).map((sv) => sv.size))
+    );
+
+    return {
+      updates: {
+        inventoryMode: 'color_size',
+        hasColorVariants: true,
+        colorVariants: validation.colorVariants,
+        sizeVariants: [],
+        availableSizes: unionSizes.length > 0 ? unionSizes : normalizeSizeList(payload.availableSizes),
+        stock: summary.totalPhysicalStock,
+        reservedStock: summary.totalReservedStock,
+        availableStock: summary.totalAvailableStock,
+        inStock: summary.inStock,
+      },
+    };
+  }
+
   if (targetMode === 'size') {
+    if (
+      existingProduct?.inventoryMode === 'color_size' &&
+      requestedMode === 'size' &&
+      Number(existingProduct?.reservedStock || 0) > 0
+    ) {
+      return {
+        error:
+          'Cannot disable Color Variants while this product has active order reservations.',
+      };
+    }
+
     // Switching from existing size product without sending sizeVariants (e.g. partial edit / publish)
     if (!hasSizeVariantsInPayload && existingProduct?.inventoryMode === 'size') {
       const summary = computeInventorySummary(existingProduct);
       return {
         updates: {
           inventoryMode: 'size',
+          hasColorVariants: false,
           sizeVariants: existingProduct.sizeVariants || [],
           availableSizes:
             summary.variants.length > 0
@@ -85,6 +198,8 @@ const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) =>
     return {
       updates: {
         inventoryMode: 'size',
+        hasColorVariants: false,
+        colorVariants: [],
         sizeVariants: validation.variants,
         availableSizes: validation.variants.map((v) => v.size),
         stock: summary.totalPhysicalStock,
@@ -97,7 +212,7 @@ const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) =>
 
   // Legacy mode validation & preservation
   if (
-    existingProduct?.inventoryMode === 'size' &&
+    (existingProduct?.inventoryMode === 'size' || existingProduct?.inventoryMode === 'color_size') &&
     requestedMode === 'legacy' &&
     Number(existingProduct?.reservedStock || 0) > 0
   ) {
@@ -123,7 +238,7 @@ const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) =>
   }
 
   const existingReserved =
-    existingProduct && existingProduct.inventoryMode !== 'size'
+    existingProduct && existingProduct.inventoryMode !== 'size' && existingProduct.inventoryMode !== 'color_size'
       ? Math.max(0, Math.floor(Number(existingProduct.reservedStock) || 0))
       : 0;
 
@@ -136,14 +251,16 @@ const resolveProductInventoryUpdates = (payload = {}, existingProduct = null) =>
   const available = Math.max(0, nextPhysicalStock - existingReserved);
   const legacyUpdates = {
     inventoryMode: 'legacy',
+    hasColorVariants: false,
     stock: nextPhysicalStock,
     reservedStock: existingReserved,
     availableStock: available,
     inStock: available > 0,
   };
 
-  if (requestedMode === 'legacy' && existingProduct?.inventoryMode === 'size') {
+  if (requestedMode === 'legacy' && (existingProduct?.inventoryMode === 'size' || existingProduct?.inventoryMode === 'color_size')) {
     legacyUpdates.sizeVariants = [];
+    legacyUpdates.colorVariants = [];
   }
 
   if (payload.availableSizes !== undefined) {
@@ -277,6 +394,7 @@ const cleanupOrphanedGifAsset = async (oldGifUrl, excludeProductId = null, oldMe
           { 'productMedia.url': cleanUrl },
           { images: cleanUrl },
           { thumbnail: cleanUrl },
+          { 'colorVariants.images': cleanUrl },
         ],
       };
       if (excludeProductId) {
@@ -516,12 +634,14 @@ export const getProducts = async (req, res) => {
     const products = await query.skip(skip).limit(limitNum).lean();
     const cleanedProducts = products
       .filter((p) => isProductPubliclyVisible(p, now))
-      .map((p) => ({
-        ...p,
-        details: sanitizeProductDetails(p.details),
-        shipping: sanitizeProductShipping(p.shipping),
-        selectStory: sanitizeProductSelectStory(p.selectStory, p),
-      }));
+      .map((p) =>
+        sanitizePublicProductInventory({
+          ...p,
+          details: sanitizeProductDetails(p.details),
+          shipping: sanitizeProductShipping(p.shipping),
+          selectStory: sanitizeProductSelectStory(p.selectStory, p),
+        })
+      );
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.set('Pragma', 'no-cache');
@@ -629,7 +749,7 @@ export const getProductByHandleOrId = async (req, res) => {
       });
     }
 
-    const prodObj = { ...product };
+    const prodObj = sanitizePublicProductInventory({ ...product });
     prodObj.details = sanitizeProductDetails(prodObj.details);
     prodObj.shipping = sanitizeProductShipping(prodObj.shipping);
     prodObj.selectStory = sanitizeProductSelectStory(prodObj.selectStory, prodObj);
@@ -1076,7 +1196,12 @@ export const updateProduct = async (req, res) => {
 
     delete updates.reservedStock;
     delete updates.availableStock;
-    const inventoryUpdateCheck = resolveProductInventoryUpdates(updates, existingBeforeUpdate);
+    const confirmColorConversion = Boolean(updates.confirmColorConversion);
+    delete updates.confirmColorConversion;
+    const inventoryUpdateCheck = resolveProductInventoryUpdates(
+      { ...updates, confirmColorConversion },
+      existingBeforeUpdate
+    );
     if (inventoryUpdateCheck.error) {
       return res.status(400).json({
         success: false,

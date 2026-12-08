@@ -11,6 +11,10 @@ import {
   getProductDisplaySizes,
   getSizeInventoryStatus,
   getFirstAvailableSize,
+  getColorVariants,
+  getFirstAvailableColor,
+  resolveColorVariant,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import './MobileQuickBuyDrawer.css';
 
@@ -29,6 +33,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const { addItem, openCart, openCheckout } = useCart();
   const [mounted, setMounted] = useState(false);
   const [liveProduct, setLiveProduct] = useState(null);
+  const [selectedColorId, setSelectedColorId] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [stockFeedback, setStockFeedback] = useState('');
@@ -84,10 +89,25 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
   const activeProduct = liveProduct || product;
 
+  const activeColors = useMemo(
+    () => (activeProduct ? getColorVariants(activeProduct, { includeInactive: false }) : []),
+    [activeProduct]
+  );
+  const hasColorVariants = activeColors.length > 0;
+  const selectedColorObj = useMemo(() => {
+    if (!hasColorVariants) return null;
+    return (
+      resolveColorVariant(activeProduct, selectedColorId) ||
+      getFirstAvailableColor(activeProduct) ||
+      activeColors[0]
+    );
+  }, [hasColorVariants, activeProduct, selectedColorId, activeColors]);
+  const activeColorRef = selectedColorObj?.colorId || null;
+
   const sizes = useMemo(() => {
     if (!activeProduct) return [];
-    return getProductDisplaySizes(activeProduct);
-  }, [activeProduct]);
+    return getProductDisplaySizes(activeProduct, activeColorRef);
+  }, [activeProduct, activeColorRef]);
 
   const inventorySummary = useMemo(() => {
     if (!activeProduct) {
@@ -99,13 +119,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const isAllSoldOut = useMemo(() => {
     if (!activeProduct) return true;
     if (!inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0) return true;
-    return sizes.every((s) => !getSizeInventoryStatus(activeProduct, s).canPurchase);
-  }, [activeProduct, inventorySummary, sizes]);
+    return sizes.every((s) => !getSizeInventoryStatus(activeProduct, s, activeColorRef).canPurchase);
+  }, [activeProduct, inventorySummary, sizes, activeColorRef]);
 
   const selectedSizeStatus = useMemo(() => {
     if (!activeProduct || !selectedSize) return null;
-    return getSizeInventoryStatus(activeProduct, selectedSize);
-  }, [activeProduct, selectedSize]);
+    return getSizeInventoryStatus(activeProduct, selectedSize, activeColorRef);
+  }, [activeProduct, selectedSize, activeColorRef]);
 
   const maxSelectableQty =
     selectedSizeStatus && selectedSizeStatus.canPurchase ? selectedSizeStatus.availableStock : 0;
@@ -114,20 +134,24 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   useEffect(() => {
     if (!isOpen || !activeProduct) return;
     setStockFeedback('');
-    const currentStatus = selectedSize ? getSizeInventoryStatus(activeProduct, selectedSize) : null;
+    const currentStatus = selectedSize
+      ? getSizeInventoryStatus(activeProduct, selectedSize, activeColorRef)
+      : null;
     if (!selectedSize || !currentStatus?.canPurchase) {
-      setSelectedSize(getFirstAvailableSize(activeProduct) || '');
+      setSelectedSize(getFirstAvailableSize(activeProduct, activeColorRef) || '');
       setQuantity(1);
       return;
     }
     const maxQty = currentStatus.availableStock;
     setQuantity((prev) => Math.max(1, Math.min(prev, maxQty)));
-  }, [isOpen, activeProduct, selectedSize]);
+  }, [isOpen, activeProduct, selectedSize, activeColorRef]);
 
   // Reset initial selection freshly each time drawer opens on a product
   useEffect(() => {
     if (isOpen && product) {
-      setSelectedSize(getFirstAvailableSize(product) || '');
+      const defCol = getFirstAvailableColor(product);
+      setSelectedColorId(defCol?.colorId || '');
+      setSelectedSize(getFirstAvailableSize(product, defCol?.colorId || null) || '');
       setQuantity(1);
       setStockFeedback('');
     }
@@ -159,10 +183,15 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   if (!mounted || !isOpen || !activeProduct) return null;
 
   const images =
-    activeProduct.images && activeProduct.images.length > 0
+    hasColorVariants &&
+    selectedColorObj &&
+    Array.isArray(selectedColorObj.images) &&
+    selectedColorObj.images.length > 0
+      ? selectedColorObj.images
+      : activeProduct.images && activeProduct.images.length > 0
       ? activeProduct.images
       : [activeProduct.image || activeProduct.thumbnail || '/images/products/artic-blue-wide.jpg'];
-  const thumbnail = activeProduct.thumbnail || images[0];
+  const thumbnail = images[0] || activeProduct.thumbnail;
 
   const salePriceDisplay = formatPriceText(activeProduct.price ?? activeProduct.salePrice ?? 1299);
   const regularPriceDisplay = formatPriceText(
@@ -215,26 +244,14 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       return;
     }
 
-    const itemKeyBase = activeProduct._id || activeProduct.id || activeProduct.handle || 'item';
-    const addResult = addItem({
-      id: `${itemKeyBase}-${selectedSize}`,
-      productId: activeProduct._id || activeProduct.id || activeProduct.handle,
-      handle: activeProduct.handle || activeProduct.id,
-      title: activeProduct.title,
-      category: activeProduct.category || '',
-      subCategory: activeProduct.subCategory || '',
-      fit: activeProduct.fit || '',
-      swipeCategory: activeProduct.swipeCategory || '',
-      isObject,
-      size: selectedSize,
-      availableStock: avail,
-      maxStock: avail,
-      inventoryMode: inventorySummary.inventoryMode,
-      price: numSalePrice,
-      comparePrice: numRegularPrice,
-      image: thumbnail,
-      quantity: Math.min(quantity, avail),
-    });
+    const addResult = addItem(
+      buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
+        price: numSalePrice,
+        comparePrice: numRegularPrice,
+        image: thumbnail,
+        quantity: Math.min(quantity, avail),
+      })
+    );
 
     if (addResult && addResult.ok === false && addResult.message) {
       setStockFeedback(addResult.message);
@@ -266,36 +283,18 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         ? `${window.location.origin}/products/${activeProduct?.handle || activeProduct?.id}`
         : '';
 
-    const resolvedVariant =
-      activeProduct?.color ||
-      activeProduct?.fit ||
-      activeProduct?.subCategory ||
-      (isObject ? 'Hardware Object' : 'Standard');
-
     setStockFeedback('');
     onClose();
     if (openCheckout) {
       openCheckout(
         [
-          {
-            productId: activeProduct?._id || activeProduct?.id || activeProduct?.handle,
-            id: `${activeProduct?._id || activeProduct?.id || activeProduct?.handle}-${selectedSize}`,
-            title: activeProduct?.title || 'Product',
-            handle: activeProduct?.handle || activeProduct?.id,
-            category: activeProduct?.category || '',
-            subCategory: activeProduct?.subCategory || '',
-            fit: activeProduct?.fit || '',
-            swipeCategory: activeProduct?.swipeCategory || '',
-            isObject,
-            variant: resolvedVariant,
-            size: selectedSize || 'ONE SIZE',
-            quantity: Math.min(quantity, avail),
-            availableStock: avail,
-            maxStock: avail,
+          buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
             price: numSalePrice,
+            comparePrice: numRegularPrice,
             image: thumbnail,
+            quantity: Math.min(quantity, avail),
             url: productUrl,
-          },
+          }),
         ],
         'quick_buy'
       );
@@ -349,6 +348,55 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
           </button>
         </div>
 
+        {/* Color Selection Section (when colorVariants configured) */}
+        {hasColorVariants && (
+          <div className="mobile-quick-buy__color-section">
+            <div className="mobile-quick-buy__size-header">
+              <label className="mobile-quick-buy__size-label">
+                <span>Color:</span>{' '}
+                <strong className="mobile-quick-buy__selected-value">
+                  {selectedColorObj?.name || 'Select'}
+                </strong>
+              </label>
+            </div>
+            <div className="mobile-quick-buy__color-list" role="radiogroup" aria-label="Select color">
+              {activeColors.map((col) => {
+                const isSelected = selectedColorObj?.colorId === col.colorId;
+                const colorOut = col.totalAvailableStock <= 0;
+                return (
+                  <button
+                    key={col.colorId}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`mobile-quick-buy__color-pill ${
+                      isSelected ? 'mobile-quick-buy__color-pill--selected' : ''
+                    } ${colorOut ? 'mobile-quick-buy__color-pill--sold-out' : ''}`}
+                    onClick={() => {
+                      setSelectedColorId(col.colorId);
+                      setStockFeedback('');
+                      const stillOk =
+                        selectedSize &&
+                        getSizeInventoryStatus(activeProduct, selectedSize, col.colorId).canPurchase;
+                      if (!stillOk) {
+                        setSelectedSize(getFirstAvailableSize(activeProduct, col.colorId) || '');
+                      }
+                      setQuantity(1);
+                    }}
+                  >
+                    <span
+                      className="mobile-quick-buy__color-dot"
+                      style={{ backgroundColor: col.hex || '#111827' }}
+                      aria-hidden="true"
+                    />
+                    <span>{col.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Size Selection Section */}
         <div className="mobile-quick-buy__size-section">
           <div className="mobile-quick-buy__size-header">
@@ -367,7 +415,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
           <div className="mobile-quick-buy__size-list" role="radiogroup" aria-label="Select size">
             {sizes.map((size) => {
-              const sizeStatus = getSizeInventoryStatus(activeProduct, size);
+              const sizeStatus = getSizeInventoryStatus(activeProduct, size, activeColorRef);
               const isSizeSoldOut = !sizeStatus.canPurchase;
               const isSelected = !isSizeSoldOut && selectedSize === size;
               return (

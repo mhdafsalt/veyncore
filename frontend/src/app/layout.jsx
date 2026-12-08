@@ -5,6 +5,7 @@ import CartDrawer from '@/components/CartDrawer/CartDrawer';
 import AuthModal from '@/components/Account/AuthModal';
 import WhatsAppCheckoutModal from '@/components/Checkout/WhatsAppCheckoutModal';
 import FloatingOfferWidget from '@/components/FloatingOffer/FloatingOfferWidget';
+import YmalScrollManager from '@/components/YmalScrollManager';
 
 export const metadata = {
   metadataBase: new URL('https://www.veyncore.in'),
@@ -177,6 +178,7 @@ export default function RootLayout({ children }) {
       <body>
         <AuthProvider>
           <CartProvider>
+            <YmalScrollManager />
             {children}
             <CartDrawer />
             <WhatsAppCheckoutModal />

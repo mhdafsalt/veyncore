@@ -27,6 +27,26 @@ const orderItemSchema = new mongoose.Schema(
       trim: true,
       default: 'Standard',
     },
+    colorName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    colorHex: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    colorId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    variantId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     size: {
       type: String,
       trim: true,
@@ -90,6 +110,26 @@ const inventoryReservationSchema = new mongoose.Schema(
       uppercase: true,
       default: 'ONE SIZE',
     },
+    colorId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    colorName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    colorHex: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    variantId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     quantity: {
       type: Number,
       required: true,
@@ -97,7 +137,7 @@ const inventoryReservationSchema = new mongoose.Schema(
     },
     inventoryMode: {
       type: String,
-      enum: ['legacy', 'size'],
+      enum: ['legacy', 'size', 'color_size'],
       default: 'legacy',
     },
     sku: {

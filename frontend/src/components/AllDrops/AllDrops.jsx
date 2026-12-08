@@ -19,6 +19,7 @@ import {
   getProductDisplaySizes,
   getSizeInventoryStatus,
   extractProductInventoryFields,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import './AllDrops.css';
 
@@ -69,25 +70,12 @@ function DropsProductCard({ product }) {
     const status = getSizeInventoryStatus(product, size);
     if (!status.canPurchase) return;
 
-    const addResult = addItem({
-      id: `${product._id || product.id || product.handle}-${size}`,
-      productId: product._id || product.id || product.handle,
-      handle: product.handle,
-      title: product.title,
-      category: product.category || 'VEYN-SELECTS',
-      subCategory: product.subCategory || '',
-      fit: product.fit || '',
-      swipeCategory: product.swipeCategory || '',
-      isObject: Boolean(product.isObject),
-      size: size,
-      availableStock: status.availableStock,
-      maxStock: status.availableStock,
-      inventoryMode: status.inventoryMode,
-      price: product.price,
-      comparePrice: product.comparePrice,
-      image: images[0],
-      quantity: 1
-    });
+    const addResult = addItem(
+      buildCartItemFromVariantStatus(product, status, size, {
+        image: images[0],
+        quantity: 1,
+      })
+    );
 
     if (addResult && addResult.ok === false) return;
 

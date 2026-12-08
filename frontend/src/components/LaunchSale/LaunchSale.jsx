@@ -11,6 +11,7 @@ import {
   computeInventorySummary,
   getProductDisplaySizes,
   getSizeInventoryStatus,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import '@/components/AllDrops/AllDrops.css';
 import './LaunchSale.css';
@@ -103,25 +104,19 @@ function LaunchSaleCard({ saleItem, onExpire }) {
     const status = getSizeInventoryStatus(saleItem, size);
     if (!status.canPurchase) return;
 
-    const addResult = addItem({
-      id: `${saleItem.productId || saleItem.handle || saleItem._id}-${size}`,
-      productId: saleItem.productId || saleItem.handle || saleItem._id,
-      handle: saleItem.handle,
-      title: saleItem.title,
-      category: saleItem.category || 'VEYN-SELECTS',
-      subCategory: saleItem.subCategory || '',
-      fit: saleItem.fit || '',
-      swipeCategory: saleItem.swipeCategory || '',
-      isObject: Boolean(saleItem.isObject),
-      size: size,
-      availableStock: status.availableStock,
-      maxStock: status.availableStock,
-      inventoryMode: status.inventoryMode,
-      price: salePriceNum,
-      comparePrice: originalPriceNum,
-      image: mainImage,
-      quantity: 1,
-    });
+    const addResult = addItem(
+      buildCartItemFromVariantStatus(
+        { ...saleItem, _id: saleItem.productId || saleItem._id },
+        status,
+        size,
+        {
+          price: salePriceNum,
+          comparePrice: originalPriceNum,
+          image: mainImage,
+          quantity: 1,
+        }
+      )
+    );
 
     if (addResult && addResult.ok === false) return;
 
@@ -147,7 +142,9 @@ function LaunchSaleCard({ saleItem, onExpire }) {
     thumbnail: mainImage,
     images: images,
     availableSizes: displaySizes,
-    inventoryMode: saleItem.inventoryMode === 'size' ? 'size' : 'legacy',
+    inventoryMode: saleItem.inventoryMode || 'legacy',
+    hasColorVariants: Boolean(saleItem.hasColorVariants),
+    colorVariants: Array.isArray(saleItem.colorVariants) ? saleItem.colorVariants : [],
     sizeVariants: Array.isArray(saleItem.sizeVariants) ? saleItem.sizeVariants : [],
     stock: saleItem.stock,
     reservedStock: saleItem.reservedStock,

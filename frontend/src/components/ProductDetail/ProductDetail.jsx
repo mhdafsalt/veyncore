@@ -15,10 +15,19 @@ import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
 import {
+  prepareYmalForwardNavigation,
+  notifyProductDetailCommitted,
+} from '@/lib/ymalScrollNavigation';
+import {
   computeInventorySummary,
   getFirstAvailableSize,
+  getFirstAvailableColor,
+  getColorVariants,
+  resolveColorVariant,
   getProductDisplaySizes,
   getSizeInventoryStatus,
+  buildCartLineId,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import './ProductDetail.css';
@@ -166,48 +175,6 @@ const StructuredDescription = ({ text }) => {
 
 const EMPTY_ARRAY = [];
 
-const YMAL_NAV_STACK_KEY = 'veyncore_ymal_nav_stack';
-const YMAL_SCROLL_TOP_TARGET_KEY = 'veyncore_ymal_scroll_top_target';
-let ymalSavedScrollRestoration = null;
-
-const temporarilyManualScrollRestoration = () => {
-  if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
-  if (ymalSavedScrollRestoration === null) {
-    ymalSavedScrollRestoration = window.history.scrollRestoration || 'auto';
-  }
-  if (window.history.scrollRestoration !== 'manual') {
-    try {
-      window.history.scrollRestoration = 'manual';
-    } catch (_) {}
-  }
-};
-
-const restoreDefaultScrollRestoration = () => {
-  if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
-  if (ymalSavedScrollRestoration !== null) {
-    const modeToRestore = ymalSavedScrollRestoration;
-    ymalSavedScrollRestoration = null;
-    try {
-      window.history.scrollRestoration = modeToRestore;
-    } catch (_) {}
-  }
-};
-
-const forceInstantScrollTop = () => {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const htmlEl = document.documentElement;
-  const prevScrollBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
-  if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
-  try {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  } catch (_) {
-    window.scrollTo(0, 0);
-  }
-  if (htmlEl) htmlEl.scrollTop = 0;
-  if (document.body) document.body.scrollTop = 0;
-  if (htmlEl) htmlEl.style.scrollBehavior = prevScrollBehavior;
-};
-
 const pickRelatedFromList = (list, currentHandle) => {
   if (!Array.isArray(list) || list.length === 0) return [];
   return list.filter((p) => p && p.handle && p.handle !== currentHandle).slice(0, 4);
@@ -219,51 +186,6 @@ const getCachedRelatedProducts = (category, currentHandle) => {
   const catalogUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=100`;
   const cached = getCachedProducts(primaryUrl) || getCachedProducts(catalogUrl);
   return pickRelatedFromList(cached, currentHandle);
-};
-
-const normalizeRoutePathname = (rawPath) => {
-  if (!rawPath || typeof rawPath !== 'string') return '';
-  const pathOnly = rawPath.split('?')[0].split('#')[0];
-  let decoded = pathOnly;
-  try {
-    decoded = decodeURIComponent(pathOnly);
-  } catch (_) {}
-  const trimmed = decoded.replace(/\/+$/, '');
-  return trimmed || '/';
-};
-
-const readYmalNavStack = () => {
-  if (typeof window === 'undefined' || !window.sessionStorage) return [];
-  try {
-    const raw = window.sessionStorage.getItem(YMAL_NAV_STACK_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (_) {
-    return [];
-  }
-};
-
-const writeYmalNavStack = (stack) => {
-  if (typeof window === 'undefined' || !window.sessionStorage) return;
-  try {
-    window.sessionStorage.setItem(YMAL_NAV_STACK_KEY, JSON.stringify(stack.slice(-25)));
-  } catch (_) {}
-};
-
-const recordYmalForwardNavigation = (targetHandle) => {
-  if (typeof window === 'undefined' || !targetHandle) return;
-  const fromPath = normalizeRoutePathname(window.location.pathname);
-  const toPath = normalizeRoutePathname(`/products/${targetHandle}`);
-  if (!fromPath || !toPath || fromPath === toPath) return;
-
-  const stack = readYmalNavStack();
-  stack.push({ from: fromPath, to: toPath });
-  writeYmalNavStack(stack);
-
-  restoreDefaultScrollRestoration();
-  try {
-    window.sessionStorage?.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
-  } catch (_) {}
 };
 
 const lockPageScroll = () => {
@@ -1175,159 +1097,21 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
  */
 export default function ProductDetail({ product: initialProduct, activeLaunchSale = null }) {
   const [product, setProduct] = useState(initialProduct);
-  const mountedPathRef = useRef(
-    typeof window !== 'undefined' ? normalizeRoutePathname(window.location.pathname) : ''
-  );
 
   useEffect(() => {
     setProduct(initialProduct);
   }, [initialProduct]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      mountedPathRef.current = normalizeRoutePathname(window.location.pathname);
-    }
-  }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
-
-  // Track browser Back navigation only when returning from a product opened via "You May Also Like"
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-
-    const handlePopState = () => {
-      const previousPath = mountedPathRef.current;
-      const destinationPath = normalizeRoutePathname(window.location.pathname);
-      mountedPathRef.current = destinationPath;
-
-      if (!previousPath || !destinationPath || previousPath === destinationPath) return;
-
-      const stack = readYmalNavStack();
-      const top = stack.length > 0 ? stack[stack.length - 1] : null;
-      if (top && top.from === destinationPath && top.to === previousPath) {
-        stack.pop();
-        writeYmalNavStack(stack);
-        temporarilyManualScrollRestoration();
-        forceInstantScrollTop();
-        try {
-          window.sessionStorage?.setItem(YMAL_SCROLL_TOP_TARGET_KEY, destinationPath);
-        } catch (_) {}
-      } else {
-        restoreDefaultScrollRestoration();
-        try {
-          window.sessionStorage?.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
-        } catch (_) {}
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Synchronously force scroll=0 before paint if returning from a "You May Also Like" child route
+  // Notify root YMAL scroll controller once the destination product has actually committed
   useLayoutEffect(() => {
-    if (typeof window === 'undefined' || !window.sessionStorage) return;
-    let pendingTarget = '';
-    try {
-      pendingTarget = window.sessionStorage.getItem(YMAL_SCROLL_TOP_TARGET_KEY) || '';
-    } catch (_) {
-      return;
-    }
-    if (!pendingTarget) return;
-
-    const currentPath = normalizeRoutePathname(window.location.pathname);
+    if (typeof window === 'undefined') return;
+    const committedHandle = product?.handle || initialProduct?.handle;
+    if (!committedHandle) return;
     const isSynced =
       (!initialProduct?._id || product?._id === initialProduct._id) &&
       (!initialProduct?.handle || product?.handle === initialProduct.handle);
-
-    if (currentPath === pendingTarget && isSynced) {
-      temporarilyManualScrollRestoration();
-      forceInstantScrollTop();
-    }
-  }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
-
-  // Stabilize scroll-to-top across React 18 StrictMode double-effects, Next.js ScrollAndFocusHandler,
-  // and async content rendering, then cleanly restore browser scrollRestoration
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.sessionStorage) return undefined;
-
-    let pendingTarget = '';
-    try {
-      pendingTarget = window.sessionStorage.getItem(YMAL_SCROLL_TOP_TARGET_KEY) || '';
-    } catch (_) {
-      return undefined;
-    }
-
-    if (!pendingTarget) return undefined;
-
-    const currentPath = normalizeRoutePathname(window.location.pathname);
-    const isSynced =
-      (!initialProduct?._id || product?._id === initialProduct._id) &&
-      (!initialProduct?.handle || product?.handle === initialProduct.handle);
-
-    if (currentPath !== pendingTarget || !isSynced) return undefined;
-
-    let cancelled = false;
-    let finished = false;
-    let raf1 = 0;
-    let raf2 = 0;
-    let timer1 = null;
-    let timer2 = null;
-
-    const clearTargetAndRestore = () => {
-      if (finished) return;
-      finished = true;
-      try {
-        window.sessionStorage.removeItem(YMAL_SCROLL_TOP_TARGET_KEY);
-      } catch (_) {}
-      restoreDefaultScrollRestoration();
-    };
-
-    const handleUserScrollIntent = () => {
-      cancelled = true;
-      if (raf1) window.cancelAnimationFrame(raf1);
-      if (raf2) window.cancelAnimationFrame(raf2);
-      if (timer1) window.clearTimeout(timer1);
-      if (timer2) window.clearTimeout(timer2);
-      clearTargetAndRestore();
-    };
-
-    window.addEventListener('wheel', handleUserScrollIntent, { passive: true, once: true });
-    window.addEventListener('touchstart', handleUserScrollIntent, { passive: true, once: true });
-
-    forceInstantScrollTop();
-    raf1 = window.requestAnimationFrame(() => {
-      if (cancelled) return;
-      if (window.scrollY > 0) forceInstantScrollTop();
-      raf2 = window.requestAnimationFrame(() => {
-        if (cancelled) return;
-        if (window.scrollY > 0) forceInstantScrollTop();
-      });
-    });
-
-    timer1 = window.setTimeout(() => {
-      if (!cancelled && window.scrollY > 0) {
-        forceInstantScrollTop();
-      }
-    }, 100);
-
-    timer2 = window.setTimeout(() => {
-      if (!cancelled && window.scrollY > 0) {
-        forceInstantScrollTop();
-      }
-      clearTargetAndRestore();
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      if (raf1) window.cancelAnimationFrame(raf1);
-      if (raf2) window.cancelAnimationFrame(raf2);
-      if (timer1) window.clearTimeout(timer1);
-      if (timer2) window.clearTimeout(timer2);
-      window.removeEventListener('wheel', handleUserScrollIntent);
-      window.removeEventListener('touchstart', handleUserScrollIntent);
-      if (normalizeRoutePathname(window.location.pathname) !== pendingTarget) {
-        clearTargetAndRestore();
-      }
-    };
+    if (!isSynced) return;
+    notifyProductDetailCommitted(committedHandle);
   }, [product?._id, product?.handle, initialProduct?._id, initialProduct?.handle]);
 
   useEffect(() => {
@@ -1450,7 +1234,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     : product?.discount;
 
   // State Management
-  const [selectedSize, setSelectedSize] = useState(() => getFirstAvailableSize(initialProduct) || '');
+  const [selectedColorId, setSelectedColorId] = useState(
+    () => getFirstAvailableColor(initialProduct)?.colorId || ''
+  );
+  const [selectedSize, setSelectedSize] = useState(() => {
+    const defaultCol = getFirstAvailableColor(initialProduct);
+    return getFirstAvailableSize(initialProduct, defaultCol?.colorId || null) || '';
+  });
   const [quantity, setQuantity] = useState(1);
   const [stockFeedback, setStockFeedback] = useState('');
   const [isSizeModalOpen, setIsSizeModalOpen] = useState(false);
@@ -1467,16 +1257,53 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const [copyToast, setCopyToast] = useState(false);
   const [toastMessage, setToastMessage] = useState('Link copied to clipboard!');
 
-  const sizes = useMemo(() => getProductDisplaySizes(product), [product]);
+  const activeColors = useMemo(
+    () => getColorVariants(product, { includeInactive: false }),
+    [product]
+  );
+  const hasColorVariants = activeColors.length > 0;
+
+  const selectedColorObj = useMemo(() => {
+    if (!hasColorVariants) return null;
+    return resolveColorVariant(product, selectedColorId) || getFirstAvailableColor(product) || activeColors[0];
+  }, [hasColorVariants, product, selectedColorId, activeColors]);
+
+  const activeColorRef = selectedColorObj?.colorId || null;
+
+  // Keep selectedColorId synchronized cleanly when switching products (e.g. via You May Also Like)
+  const lastProductKeyRef = useRef(initialProduct?._id || initialProduct?.handle || '');
+  useEffect(() => {
+    const nextKey = product?._id || product?.handle || '';
+    const changedProduct = nextKey && lastProductKeyRef.current !== nextKey;
+    if (changedProduct) {
+      lastProductKeyRef.current = nextKey;
+      const defaultCol = getFirstAvailableColor(product);
+      setSelectedColorId(defaultCol?.colorId || '');
+      setSelectedSize(getFirstAvailableSize(product, defaultCol?.colorId || null) || '');
+      setQuantity(1);
+      setStockFeedback('');
+      return;
+    }
+
+    if (hasColorVariants && (!selectedColorId || !resolveColorVariant(product, selectedColorId))) {
+      setSelectedColorId(getFirstAvailableColor(product)?.colorId || '');
+    }
+  }, [product, hasColorVariants, selectedColorId]);
+
+  const sizes = useMemo(
+    () => getProductDisplaySizes(product, activeColorRef),
+    [product, activeColorRef]
+  );
   const inventorySummary = useMemo(() => computeInventorySummary(product), [product]);
-  const isAllSoldOut = useMemo(() => {
+  const isSelectedColorSoldOut = useMemo(() => {
     if (!inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0) return true;
-    return sizes.every((s) => !getSizeInventoryStatus(product, s).canPurchase);
-  }, [inventorySummary, sizes, product]);
+    return sizes.every((s) => !getSizeInventoryStatus(product, s, activeColorRef).canPurchase);
+  }, [inventorySummary, sizes, product, activeColorRef]);
+  const isAllSoldOut = !inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0;
 
   const selectedSizeStatus = useMemo(
-    () => (selectedSize ? getSizeInventoryStatus(product, selectedSize) : null),
-    [product, selectedSize]
+    () => (selectedSize ? getSizeInventoryStatus(product, selectedSize, activeColorRef) : null),
+    [product, selectedSize, activeColorRef]
   );
 
   const maxSelectableQty =
@@ -1484,9 +1311,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   // Ensure selected size never remains on a sold-out size and quantity respects real stock limit
   useEffect(() => {
-    const currentStatus = selectedSize ? getSizeInventoryStatus(product, selectedSize) : null;
+    const currentStatus = selectedSize
+      ? getSizeInventoryStatus(product, selectedSize, activeColorRef)
+      : null;
     if (!selectedSize || !currentStatus?.canPurchase) {
-      const nextAvailable = getFirstAvailableSize(product) || '';
+      const nextAvailable = getFirstAvailableSize(product, activeColorRef) || '';
       if (nextAvailable !== selectedSize) {
         setSelectedSize(nextAvailable);
       }
@@ -1502,7 +1331,20 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       if (prev < 1) return 1;
       return prev;
     });
-  }, [product, selectedSize]);
+  }, [product, selectedSize, activeColorRef]);
+
+  const handleSelectColorVariant = (color) => {
+    if (!color || color.colorId === selectedColorObj?.colorId) return;
+    setSelectedColorId(color.colorId);
+    setStockFeedback('');
+    const currentStillValid =
+      selectedSize && getSizeInventoryStatus(product, selectedSize, color.colorId).canPurchase;
+    if (!currentStillValid) {
+      const nextAvail = getFirstAvailableSize(product, color.colorId) || '';
+      setSelectedSize(nextAvail);
+    }
+    setQuantity(1);
+  };
   const isTop = Boolean(isTopCategory(product?.subCategory));
   const measurements = useMemo(() => {
     if (
@@ -1646,27 +1488,32 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   // Add to Cart
   const handleAddToCart = () => {
-    if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
+    if (isAllSoldOut || isSelectedColorSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
       setStockFeedback(
         selectedSize
-          ? `Size ${selectedSize} is currently sold out.`
+          ? `${selectedColorObj ? `${selectedColorObj.name} / ` : ''}Size ${selectedSize} is currently sold out.`
           : 'This product is currently sold out.'
       );
       return;
     }
 
     const prodKey = product._id || product.id || product.handle;
-    const compositeId = `${prodKey}-${selectedSize}`;
+    const compositeId = buildCartLineId(prodKey, {
+      colorId: selectedColorObj?.colorId || '',
+      colorName: selectedColorObj?.name || '',
+      size: selectedSize,
+    });
     const existingCartItem = (cartItems || []).find((c) => c.id === compositeId);
     const alreadyInCart = existingCartItem ? Number(existingCartItem.quantity) || 0 : 0;
     const avail = selectedSizeStatus.availableStock;
+    const variantLabel = `${selectedColorObj ? `${selectedColorObj.name} / ` : ''}Size ${selectedSize}`;
 
     if (alreadyInCart + quantity > avail) {
       const remaining = Math.max(0, avail - alreadyInCart);
       setStockFeedback(
         remaining === 0
-          ? `You already have all ${avail} available unit(s) of size ${selectedSize} in your cart.`
-          : `Only ${avail} unit(s) available for size ${selectedSize} (${alreadyInCart} already in cart).`
+          ? `You already have all ${avail} available unit(s) of ${variantLabel} in your cart.`
+          : `Only ${avail} unit(s) available for ${variantLabel} (${alreadyInCart} already in cart).`
       );
       if (remaining === 0) return;
     } else {
@@ -1676,25 +1523,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     const numPrice = effectivePrice;
     const numCompare = effectiveComparePrice;
 
-    const addResult = addItem({
-      id: compositeId,
-      productId: product._id || product.id,
-      handle: product.handle,
-      title: product.title,
-      category: product.category || '',
-      subCategory: product.subCategory || '',
-      fit: product.fit || '',
-      swipeCategory: product.swipeCategory || '',
-      isObject: Boolean(isObject),
-      size: selectedSize,
-      availableStock: avail,
-      maxStock: avail,
-      inventoryMode: inventorySummary.inventoryMode,
-      price: numPrice,
-      comparePrice: numCompare,
-      image: primaryProductImage,
-      quantity: Math.min(quantity, avail),
-    });
+    const addResult = addItem(
+      buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
+        price: numPrice,
+        comparePrice: numCompare,
+        image: colorAwarePrimaryImage,
+        quantity: Math.min(quantity, avail),
+      })
+    );
 
     if (addResult && addResult.ok === false && addResult.message) {
       setStockFeedback(addResult.message);
@@ -1708,7 +1544,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   // Direct WhatsApp Order - Opens modern Delivery Details checkout modal
   const handleDirectWhatsAppClick = (e) => {
     e.preventDefault();
-    if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
+    if (isAllSoldOut || isSelectedColorSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
       setStockFeedback('This item is currently sold out.');
       return;
     }
@@ -1723,34 +1559,20 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
     const numPrice = effectivePrice;
     const productUrl = typeof window !== 'undefined' ? window.location.href : '';
-    const resolvedVariant =
-      product?.color ||
-      product?.fit ||
-      product?.subCategory ||
-      (isObject ? 'Hardware Object' : 'Baggy');
 
     if (openCheckout) {
-      openCheckout([
-        {
-          productId: product?._id || product?.id,
-          id: `${product?._id || product?.id || product?.handle}-${selectedSize}`,
-          title: product?.title || 'Product',
-          handle: product?.handle || product?.id || product?._id,
-          category: product?.category || '',
-          subCategory: product?.subCategory || '',
-          fit: product?.fit || '',
-          swipeCategory: product?.swipeCategory || '',
-          isObject: Boolean(isObject),
-          variant: resolvedVariant,
-          size: selectedSize || 'ONE SIZE',
-          quantity: quantity || 1,
-          availableStock: avail,
-          maxStock: avail,
-          price: numPrice,
-          image: primaryProductImage || product?.thumbnail || '/images/hero/hero-card-3.jpg',
-          url: productUrl,
-        }
-      ], 'product_detail');
+      openCheckout(
+        [
+          buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
+            price: numPrice,
+            comparePrice: effectiveComparePrice,
+            image: colorAwarePrimaryImage || product?.thumbnail || '/images/hero/hero-card-3.jpg',
+            quantity: quantity || 1,
+            url: productUrl,
+          }),
+        ],
+        'product_detail'
+      );
     }
   };
 
@@ -1860,9 +1682,25 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     return '/images/products/artic-blue-wide.jpg';
   }, [product?.images, product?.thumbnail]);
 
-  const galleryProductKey = product?._id || product?.handle || product?.id || '';
-  const galleryProductImages = product?.images || EMPTY_ARRAY;
-  const galleryProductMedia = product?.productMedia || EMPTY_ARRAY;
+  const hasColorSpecificImages = Boolean(
+    hasColorVariants &&
+      selectedColorObj &&
+      Array.isArray(selectedColorObj.images) &&
+      selectedColorObj.images.length > 0
+  );
+  const colorAwarePrimaryImage = hasColorSpecificImages
+    ? selectedColorObj.images[0]
+    : primaryProductImage;
+  const galleryProductKey = `${product?._id || product?.handle || product?.id || ''}::${selectedColorObj?.colorId || 'default'}`;
+  const galleryProductImages = hasColorSpecificImages
+    ? selectedColorObj.images
+    : product?.images || EMPTY_ARRAY;
+  const galleryProductThumbnail = hasColorSpecificImages
+    ? selectedColorObj.images[0]
+    : product?.thumbnail;
+  const galleryProductMedia = hasColorSpecificImages
+    ? EMPTY_ARRAY
+    : product?.productMedia || EMPTY_ARRAY;
 
   const currentUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
   const shareText = encodeURIComponent(`Check out ${product.title} on VEYNCORE`);
@@ -1889,11 +1727,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
             productKey={galleryProductKey}
             productTitle={product?.title}
             productBadge={product?.badge}
-            productGif={product?.productGif}
-            productMediaType={product?.productMediaType}
+            productGif={hasColorSpecificImages ? '' : product?.productGif}
+            productMediaType={hasColorSpecificImages ? '' : product?.productMediaType}
             productMedia={galleryProductMedia}
             productImages={galleryProductImages}
-            productThumbnail={product?.thumbnail}
+            productThumbnail={galleryProductThumbnail}
             onShare={handleMobileShare}
           />
 
@@ -1946,6 +1784,51 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
               <hr className="product-details__divider" />
 
+              {/* Color Selector (Only shown when product has configured Color Variants) */}
+              {hasColorVariants && (
+                <div className="product-color-selector" data-testid="pdp-color-selector">
+                  <div className="product-color-selector__header">
+                    <div className="product-color-selector__label">
+                      <span>Color:</span>
+                      <strong className="product-color-selector__selected-value">
+                        {selectedColorObj?.name || 'Select Color'}
+                      </strong>
+                      {selectedColorIsSoldOut && (
+                        <span className="product-color-selector__soldout-tag">SOLD OUT</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="product-color-options" role="radiogroup" aria-label="Select Color">
+                    {activeColors.map((col) => {
+                      const isSelected = selectedColorObj?.colorId === col.colorId;
+                      const colorOut = col.totalAvailableStock <= 0;
+                      return (
+                        <button
+                          key={col.colorId}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={`${col.name}${colorOut ? ' (Sold Out)' : ''}`}
+                          className={`product-color-swatch ${
+                            isSelected ? 'product-color-swatch--active' : ''
+                          } ${colorOut ? 'product-color-swatch--sold-out' : ''}`}
+                          onClick={() => handleSelectColorVariant(col)}
+                          title={`${col.name}${colorOut ? ' — Sold Out' : ` (${col.totalAvailableStock} available)`}`}
+                        >
+                          <span
+                            className="product-color-swatch__dot"
+                            style={{ backgroundColor: col.hex || '#111827' }}
+                            aria-hidden="true"
+                          />
+                          <span className="product-color-swatch__name">{col.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Size & Quantity Controls (Single horizontal row for VEYN-OBJECTS only) */}
               <div className={isObject ? 'product-object-controls-row' : undefined}>
                 {/* Size Selector & Size Chart Trigger */}
@@ -1954,13 +1837,16 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     <div className="product-size-selector__label">
                       <span>Size:</span>
                       <strong className="product-size-selector__selected-value">
-                        {isAllSoldOut ? 'SOLD OUT' : selectedSize || '—'}
+                        {isAllSoldOut || isSelectedColorSoldOut ? 'SOLD OUT' : selectedSize || '—'}
                       </strong>
-                      {!isAllSoldOut && selectedSizeStatus?.canPurchase && selectedSizeStatus.availableStock <= 5 && (
-                        <span className="product-size-selector__low-stock">
-                          Only {selectedSizeStatus.availableStock} left
-                        </span>
-                      )}
+                      {!isAllSoldOut &&
+                        !isSelectedColorSoldOut &&
+                        selectedSizeStatus?.canPurchase &&
+                        selectedSizeStatus.availableStock <= 5 && (
+                          <span className="product-size-selector__low-stock">
+                            Only {selectedSizeStatus.availableStock} left
+                          </span>
+                        )}
                     </div>
 
                     {!isObject && (
@@ -1984,7 +1870,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   {/* Size Swatches */}
                   <div className="product-size-options" role="radiogroup" aria-label="Select Size">
                     {sizes.map((size) => {
-                      const sizeStatus = getSizeInventoryStatus(product, size);
+                      const sizeStatus = getSizeInventoryStatus(product, size, activeColorRef);
                       const isSizeSoldOut = !sizeStatus.canPurchase;
                       const isSelected = !isSizeSoldOut && size === selectedSize;
                       return (
@@ -2028,19 +1914,24 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       className="product-quantity-stepper__btn"
                       onClick={handleQuantityDecrease}
                       aria-label="Decrease quantity"
-                      disabled={isAllSoldOut || quantity <= 1}
+                      disabled={isAllSoldOut || isSelectedColorSoldOut || quantity <= 1}
                     >
                       −
                     </button>
                     <span className="product-quantity-stepper__value" id="pdp-quantity">
-                      {isAllSoldOut ? 0 : quantity}
+                      {isAllSoldOut || isSelectedColorSoldOut ? 0 : quantity}
                     </span>
                     <button
                       type="button"
                       className="product-quantity-stepper__btn"
                       onClick={handleQuantityIncrease}
                       aria-label="Increase quantity"
-                      disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase || quantity >= maxSelectableQty}
+                      disabled={
+                        isAllSoldOut ||
+                        isSelectedColorSoldOut ||
+                        !selectedSizeStatus?.canPurchase ||
+                        quantity >= maxSelectableQty
+                      }
                     >
                       +
                     </button>
@@ -2048,13 +1939,15 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 </div>
               </div>
 
-              {isAllSoldOut && (
+              {(isAllSoldOut || isSelectedColorSoldOut) && (
                 <div className="product-soldout-banner" role="status">
-                  SOLD OUT — All sizes of this item are currently out of stock.
+                  {isAllSoldOut
+                    ? 'SOLD OUT — All colors and sizes of this item are currently out of stock.'
+                    : `SOLD OUT — ${selectedColorObj?.name || 'Selected color'} is currently out of stock.`}
                 </div>
               )}
 
-              {stockFeedback && !isAllSoldOut && (
+              {stockFeedback && !isAllSoldOut && !isSelectedColorSoldOut && (
                 <div className="product-stock-feedback" role="alert">
                   {stockFeedback}
                 </div>
@@ -2064,13 +1957,17 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
               <div className="product-actions">
                 <button
                   type="button"
-                  disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
+                  disabled={isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase}
                   className={`product-btn product-btn--add ${
                     addedAnimation ? 'product-btn--added' : ''
-                  } ${isAllSoldOut || !selectedSizeStatus?.canPurchase ? 'product-btn--disabled' : ''}`}
+                  } ${
+                    isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase
+                      ? 'product-btn--disabled'
+                      : ''
+                  }`}
                   onClick={handleAddToCart}
                 >
-                  {isAllSoldOut || !selectedSizeStatus?.canPurchase ? (
+                  {isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase ? (
                     <span>SOLD OUT</span>
                   ) : addedAnimation ? (
                     <span className="product-btn__content">
@@ -2086,16 +1983,18 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
                 <button
                   type="button"
-                  disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
+                  disabled={isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase}
                   className={`product-btn product-btn--whatsapp ${
-                    isAllSoldOut || !selectedSizeStatus?.canPurchase ? 'product-btn--disabled' : ''
+                    isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase
+                      ? 'product-btn--disabled'
+                      : ''
                   }`}
                   aria-label="Direct WhatsApp Order"
                   onClick={handleDirectWhatsAppClick}
                 >
                   <FaWhatsapp className="product-btn__whatsapp-icon" size={22} aria-hidden="true" />
                   <span className="product-btn__text">
-                    {isAllSoldOut ? 'Currently Sold Out' : 'Direct WhatsApp Order'}
+                    {isAllSoldOut || isSelectedColorSoldOut ? 'Currently Sold Out' : 'Direct WhatsApp Order'}
                   </span>
                 </button>
               </div>
@@ -2411,7 +2310,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     className="product-related-card__media"
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                      recordYmalForwardNavigation(rel.handle);
+                      prepareYmalForwardNavigation(rel.handle);
                     }}
                     onMouseEnter={() => {
                       setCachedProduct(rel.handle, rel);
@@ -2448,7 +2347,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         className="product-related-card__title-link"
                         onClick={(e) => {
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                          recordYmalForwardNavigation(rel.handle);
+                          prepareYmalForwardNavigation(rel.handle);
                         }}
                         onMouseEnter={() => {
                           setCachedProduct(rel.handle, rel);

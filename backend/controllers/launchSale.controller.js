@@ -5,6 +5,7 @@ import Product, {
   isProductPubliclyVisible,
   publishDueScheduledProducts,
 } from '../models/product.model.js';
+import { sanitizePublicProductInventory } from '../utils/inventoryUtils.js';
 
 /**
  * Helper to compute discounted price
@@ -109,6 +110,8 @@ export const getActiveLaunchSales = async (req, res) => {
       const originalPrice = Number(product.price) || 0;
       const discountedPrice = calculateDiscountedPrice(originalPrice, sale.discountPercentage);
 
+      const sanitizedProd = sanitizePublicProductInventory(product);
+
       activeValid.push({
         _id: sale._id,
         saleId: sale._id,
@@ -123,12 +126,12 @@ export const getActiveLaunchSales = async (req, res) => {
         thumbnail: product.thumbnail || product.images?.[0] || '',
         availableSizes: product.availableSizes || [],
         isObject: Boolean(product.isObject),
-        inventoryMode: product.inventoryMode === 'size' ? 'size' : 'legacy',
-        sizeVariants: Array.isArray(product.sizeVariants) ? product.sizeVariants : [],
-        inStock: product.inStock !== false,
-        stock: product.stock ?? 50,
-        reservedStock: product.reservedStock ?? 0,
-        availableStock: product.availableStock,
+        inventoryMode: sanitizedProd.inventoryMode,
+        hasColorVariants: Boolean(sanitizedProd.hasColorVariants),
+        sizeVariants: Array.isArray(sanitizedProd.sizeVariants) ? sanitizedProd.sizeVariants : [],
+        colorVariants: Array.isArray(sanitizedProd.colorVariants) ? sanitizedProd.colorVariants : [],
+        inStock: sanitizedProd.inStock,
+        availableStock: sanitizedProd.availableStock,
         originalPrice,
         price: discountedPrice,
         salePrice: `Rs. ${discountedPrice.toLocaleString('en-IN')}.00`,

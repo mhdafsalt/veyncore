@@ -118,6 +118,15 @@
   text-decoration: line-through;
 }
 
+.admin-products__color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
 .admin-products__reserved-meta {
   font-size: 10px;
   font-weight: 600;

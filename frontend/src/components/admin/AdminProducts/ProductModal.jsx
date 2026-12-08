@@ -20,7 +20,12 @@ import {
   normalizeSizeList,
   parseCommaSeparatedSizes,
   reconcileSizeVariantsWithSizes,
+  computeInventorySummary,
+  generateStableVariantId,
+  generateVariantSku,
+  validateColorVariantsForAdmin,
 } from '@/lib/inventoryUtils';
+import ColorVariantInventoryEditor from './ColorVariantInventoryEditor';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -44,6 +49,7 @@ export default function ProductModal({
   const [mediaSubmitError, setMediaSubmitError] = useState('');
   const [inventoryError, setInventoryError] = useState('');
   const [pendingRemovalConfirm, setPendingRemovalConfirm] = useState(null);
+  const [pendingColorConversion, setPendingColorConversion] = useState(null);
   const [customSizeDraft, setCustomSizeDraft] = useState('');
 
   useEffect(() => {
@@ -55,6 +61,7 @@ export default function ProductModal({
       setMediaSubmitError('');
       setInventoryError('');
       setPendingRemovalConfirm(null);
+      setPendingColorConversion(null);
       setCustomSizeDraft('');
     }
   }, [isOpen, editingProduct]);
@@ -67,10 +74,30 @@ export default function ProductModal({
     setMediaSubmitError('');
   }, []);
 
-  const inventoryMode = formData?.inventoryMode === 'size' ? 'size' : 'legacy';
+  const inventoryMode =
+    formData?.inventoryMode === 'color_size'
+      ? 'color_size'
+      : formData?.inventoryMode === 'size'
+      ? 'size'
+      : 'legacy';
   const sizeVariants = Array.isArray(formData?.sizeVariants) ? formData.sizeVariants : [];
+  const colorVariants = Array.isArray(formData?.colorVariants) ? formData.colorVariants : [];
 
   const inventoryTotals = useMemo(() => {
+    if (inventoryMode === 'color_size') {
+      const s = computeInventorySummary({
+        inventoryMode: 'color_size',
+        hasColorVariants: true,
+        colorVariants,
+      });
+      return {
+        physical: s.totalPhysicalStock,
+        reserved: s.totalReservedStock,
+        available: s.totalAvailableStock,
+        inStockCount: s.availableVariantsCount,
+        soldOutCount: s.soldOutVariantsCount,
+      };
+    }
     if (inventoryMode === 'size') {
       const physical = sizeVariants.reduce(
         (sum, v) => sum + Math.max(0, Math.floor(Number(v?.stock) || 0)),
@@ -107,7 +134,7 @@ export default function ProductModal({
     const reserved = Math.max(0, Math.floor(Number(formData?.reservedStock) || 0));
     const available = Math.max(0, physical - reserved);
     return { physical, reserved, available, inStockCount: available > 0 ? 1 : 0, soldOutCount: 0 };
-  }, [inventoryMode, sizeVariants, formData?.stock, formData?.reservedStock, formData?.inStock]);
+  }, [inventoryMode, sizeVariants, colorVariants, formData?.stock, formData?.reservedStock, formData?.inStock]);
 
   const applySizesListSafely = (nextSizesInput, { requireConfirmOnLoss = true, nextAvailableSizesText } = {}) => {
     const cleanNextSizes = normalizeSizeList(nextSizesInput);
@@ -386,6 +413,122 @@ export default function ProductModal({
     }
     const remainingSizes = sizeVariants.filter((v) => v.size !== sizeKey).map((v) => v.size);
     applySizesListSafely(remainingSizes, { requireConfirmOnLoss: true });
+  };
+
+  const activateColorVariantsMode = ({ confirmed = false } = {}) => {
+    setInventoryError('');
+    setPendingRemovalConfirm(null);
+    setPendingColorConversion(null);
+
+    const isObj = String(formData?.category || '').toUpperCase().includes('OBJECT');
+    const seedSizes = isObj
+      ? ['ONE SIZE']
+      : inventoryMode === 'size' && sizeVariants.length > 0
+      ? sizeVariants.map((sv) => sv.size)
+      : normalizeSizeList(parseCommaSeparatedSizes(formData?.availableSizes || ''));
+    const effectiveSizes = seedSizes.length > 0 ? seedSizes : ['S', 'M', 'L', 'XL'];
+
+    setFormData((prev) => {
+      const existingColors = Array.isArray(prev.colorVariants) ? prev.colorVariants : [];
+      const nextColors =
+        existingColors.length > 0
+          ? existingColors
+          : [
+              {
+                colorId: generateStableVariantId('col'),
+                name: 'Black',
+                hex: '#111827',
+                skuPrefix: '',
+                images: [],
+                isActive: true,
+                sizeVariants: effectiveSizes.map((sz) => ({
+                  variantId: generateStableVariantId('var'),
+                  size: sz,
+                  sku: generateVariantSku({
+                    productHandle: prev.handle,
+                    productTitle: prev.title,
+                    colorName: 'Black',
+                    size: sz,
+                  }),
+                  stock: 0,
+                  reservedStock: 0,
+                  isActive: true,
+                })),
+              },
+            ];
+
+      const summary = computeInventorySummary({
+        inventoryMode: 'color_size',
+        hasColorVariants: true,
+        colorVariants: nextColors,
+      });
+
+      return {
+        ...prev,
+        inventoryMode: 'color_size',
+        hasColorVariants: true,
+        confirmColorConversion: confirmed || Boolean(prev.confirmColorConversion),
+        colorVariants: nextColors,
+        stock: summary.totalPhysicalStock,
+        reservedStock: summary.totalReservedStock,
+        inStock: summary.inStock,
+      };
+    });
+  };
+
+  const handleRequestEnableColorVariants = () => {
+    setInventoryError('');
+    if (inventoryTotals.reserved > 0) {
+      setInventoryError(
+        `Cannot switch to Color Variants while ${inventoryTotals.reserved} unit(s) are currently reserved by open orders.`
+      );
+      return;
+    }
+
+    const wasAlreadyColor =
+      editingProduct?.inventoryMode === 'color_size' || Boolean(editingProduct?.hasColorVariants);
+
+    if (editingProduct && !wasAlreadyColor && inventoryTotals.physical > 0) {
+      setPendingColorConversion({
+        previousMode: inventoryMode,
+        physicalStock: inventoryTotals.physical,
+        reservedStock: inventoryTotals.reserved,
+      });
+      return;
+    }
+
+    activateColorVariantsMode({ confirmed: true });
+  };
+
+  const handleDisableColorVariants = () => {
+    setInventoryError('');
+    if (inventoryTotals.reserved > 0) {
+      setInventoryError(
+        `Cannot disable Color Variants while ${inventoryTotals.reserved} unit(s) are currently reserved by open orders.`
+      );
+      return;
+    }
+    const baseSizes = normalizeSizeList(
+      colorVariants.flatMap((c) => (c?.sizeVariants || []).map((sv) => sv.size))
+    );
+    const effectiveSizes =
+      baseSizes.length > 0 ? baseSizes : isObjectCategory ? ['ONE SIZE'] : ['28', '30', '32', '34', '36'];
+    setFormData((prev) => ({
+      ...prev,
+      inventoryMode: 'size',
+      hasColorVariants: false,
+      confirmColorConversion: false,
+      availableSizes: effectiveSizes.join(', '),
+      sizeVariants: effectiveSizes.map((size) => ({
+        size,
+        stock: 0,
+        reservedStock: 0,
+        sku: '',
+      })),
+      stock: 0,
+      reservedStock: 0,
+      inStock: false,
+    }));
   };
 
   const handleEnableSizeWiseInventory = () => {
@@ -785,7 +928,20 @@ export default function ProductModal({
       return;
     }
 
-    if (inventoryMode === 'size') {
+    if (pendingColorConversion) {
+      e.preventDefault();
+      setInventoryError('Please confirm or cancel the pending Color Variants conversion before saving.');
+      return;
+    }
+
+    if (inventoryMode === 'color_size') {
+      const colorValidation = validateColorVariantsForAdmin(colorVariants);
+      if (!colorValidation.ok) {
+        e.preventDefault();
+        setInventoryError(colorValidation.errors[0] || 'Please fix errors in Color Variants before saving.');
+        return;
+      }
+    } else if (inventoryMode === 'size') {
       if (!isObjectCategory) {
         const parsedSizes = parseCommaSeparatedSizes(formData.availableSizes || '');
         if (parsedSizes.length === 0) {
@@ -1054,7 +1210,7 @@ export default function ProductModal({
               </select>
             </div>
 
-            {!isObjectCategory && (
+            {!isObjectCategory && inventoryMode !== 'color_size' && (
               <div className="admin-form-group">
                 <label className="admin-form-label" htmlFor="product-available-sizes-input">
                   AVAILABLE SIZES (COMMA SEPARATED)
@@ -1068,6 +1224,14 @@ export default function ProductModal({
                   onBlur={handleAvailableSizesBlur}
                   placeholder="S, M, L, XL, XXL or 28, 30, 32, 34"
                 />
+              </div>
+            )}
+            {!isObjectCategory && inventoryMode === 'color_size' && (
+              <div className="admin-form-group">
+                <label className="admin-form-label">AVAILABLE SIZES (DERIVED PER COLOR)</label>
+                <div className="admin-form-input" style={{ background: '#f8fafc', color: '#475569', display: 'flex', alignItems: 'center', fontSize: '12px' }}>
+                  {formData.availableSizes || 'Configured individually per color below'}
+                </div>
               </div>
             )}
           </div>
@@ -1415,44 +1579,116 @@ export default function ProductModal({
               <span>Highlight as Featured Product</span>
             </label>
 
-            {/* Dedicated Size-Wise Inventory Box (with Legacy Backward Compatibility) */}
+            {/* Dedicated Variant / Size-Wise / Legacy Inventory Box */}
             <div className="product-modal__inventory-box" id="product-inventory-section">
               <div className="product-modal__inventory-header">
                 <div className="product-modal__inventory-title-group">
                   <label className="admin-form-label product-modal__inventory-heading">
-                    {inventoryMode === 'size'
+                    {inventoryMode === 'color_size'
+                      ? 'COLOR & SIZE VARIANTS INVENTORY *'
+                      : inventoryMode === 'size'
                       ? 'SIZE-WISE INVENTORY *'
                       : 'LEGACY GLOBAL INVENTORY *'}
                   </label>
                   <span
                     className={`product-modal__inventory-mode-badge ${
-                      inventoryMode === 'size'
+                      inventoryMode === 'color_size'
+                        ? 'product-modal__inventory-mode-badge--color'
+                        : inventoryMode === 'size'
                         ? 'product-modal__inventory-mode-badge--size'
                         : 'product-modal__inventory-mode-badge--legacy'
                     }`}
                   >
-                    {inventoryMode === 'size' ? 'PER-SIZE TRACKING' : 'LEGACY GLOBAL MODE'}
+                    {inventoryMode === 'color_size'
+                      ? 'COLOR → SIZE → SKU'
+                      : inventoryMode === 'size'
+                      ? 'PER-SIZE TRACKING'
+                      : 'LEGACY GLOBAL MODE'}
                   </span>
                 </div>
 
-                <span
-                  className={`product-modal__inventory-status-pill ${
-                    inventoryTotals.available > 0
-                      ? 'product-modal__inventory-status-pill--ok'
-                      : 'product-modal__inventory-status-pill--out'
-                  }`}
-                >
-                  {inventoryTotals.available > 0
-                    ? `✓ AVAIL ${inventoryTotals.available} / ${inventoryTotals.physical} UNITS`
-                    : `✕ SOLD OUT (${inventoryTotals.physical} PHYSICAL${
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {inventoryMode === 'color_size' ? (
+                    <button
+                      type="button"
+                      className="product-modal__inventory-preset-btn"
+                      onClick={handleDisableColorVariants}
+                      disabled={inventoryTotals.reserved > 0}
+                      title={
                         inventoryTotals.reserved > 0
-                          ? `, ${inventoryTotals.reserved} RESERVED`
-                          : ''
-                      })`}
-                </span>
+                          ? 'Cannot disable color variants while units are reserved'
+                          : 'Switch back to single-color size-wise mode'
+                      }
+                    >
+                      Use Single-Color Sizes
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="product-modal__legacy-upgrade-btn"
+                      onClick={handleRequestEnableColorVariants}
+                    >
+                      + Enable Color Variants
+                    </button>
+                  )}
+
+                  <span
+                    className={`product-modal__inventory-status-pill ${
+                      inventoryTotals.available > 0
+                        ? 'product-modal__inventory-status-pill--ok'
+                        : 'product-modal__inventory-status-pill--out'
+                    }`}
+                  >
+                    {inventoryTotals.available > 0
+                      ? `✓ AVAIL ${inventoryTotals.available} / ${inventoryTotals.physical} UNITS`
+                      : `✕ SOLD OUT (${inventoryTotals.physical} PHYSICAL${
+                          inventoryTotals.reserved > 0
+                            ? `, ${inventoryTotals.reserved} RESERVED`
+                            : ''
+                        })`}
+                  </span>
+                </div>
               </div>
 
-              {inventoryMode === 'size' ? (
+              {/* Explicit Conversion Summary Prompt (prevents silent stock loss or ambiguous split) */}
+              {pendingColorConversion && (
+                <div className="product-modal__removal-confirm" role="alertdialog" aria-label="Confirm color variant conversion">
+                  <div className="product-modal__removal-confirm-text">
+                    <strong>Convert existing product to Color Variants</strong>
+                    <span>
+                      Current stock: {pendingColorConversion.physicalStock} physical unit(s),{' '}
+                      {pendingColorConversion.reservedStock} reserved. Existing stock will not be
+                      auto-split across colors — you will explicitly set quantities per color and size.
+                    </span>
+                  </div>
+                  <div className="product-modal__removal-confirm-actions">
+                    <button
+                      type="button"
+                      className="product-modal__removal-btn product-modal__removal-btn--cancel"
+                      onClick={() => setPendingColorConversion(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="product-modal__removal-btn product-modal__removal-btn--danger"
+                      onClick={() => activateColorVariantsMode({ confirmed: true })}
+                    >
+                      Confirm &amp; Configure Colors
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {inventoryMode === 'color_size' ? (
+                <ColorVariantInventoryEditor
+                  formData={formData}
+                  setFormData={setFormData}
+                  isObjectCategory={isObjectCategory}
+                  onInventoryError={setInventoryError}
+                  onTrackSessionUpload={onTrackSessionUpload}
+                />
+              ) : inventoryMode === 'size' ? (
                 <>
                   {/* Quick Stock Fill & Custom Size Controls */}
                   <div className="product-modal__inventory-toolbar">

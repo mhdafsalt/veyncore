@@ -381,20 +381,38 @@ export default function WhatsAppCheckoutModal() {
     ];
 
     // Repeat PRODUCT DETAILS for each product
-    items.forEach((item) => {
-      const numPrice = parseNumericPrice(item.price);
-      const itemTotal = numPrice * (Number(item.quantity) || 1);
-      const colour = item.variant || item.color || item.fit || 'Standard';
+    const summaryItems =
+      Array.isArray(verifiedSummary?.items) && verifiedSummary.items.length > 0
+        ? verifiedSummary.items
+        : items;
+
+    summaryItems.forEach((item, idx) => {
+      const clientFallback = items[idx] || {};
+      const numPrice = parseNumericPrice(item.unitPrice ?? item.price ?? clientFallback.price);
+      const qty = Number(item.quantity ?? clientFallback.quantity) || 1;
+      const itemTotal = Number(item.itemTotal) || numPrice * qty;
+      const colour =
+        item.colorName ||
+        (item.color && item.color !== 'Standard' ? item.color : '') ||
+        clientFallback.colorName ||
+        clientFallback.variant ||
+        clientFallback.color ||
+        clientFallback.fit ||
+        'Standard';
+      const skuVal = item.sku || clientFallback.sku || '';
 
       lines.push('*PRODUCT DETAILS*');
       lines.push('');
-      lines.push(`*Product:* ${item.title || 'Product'}`);
+      lines.push(`*Product:* ${item.title || clientFallback.title || 'Product'}`);
       lines.push(`*Colour:* ${colour}`);
-      lines.push(`*Size:* ${item.size || 'ONE SIZE'}`);
-      lines.push(`*Quantity:* ${item.quantity || 1}`);
+      lines.push(`*Size:* ${item.size || clientFallback.size || 'ONE SIZE'}`);
+      if (skuVal) {
+        lines.push(`*SKU:* ${skuVal}`);
+      }
+      lines.push(`*Quantity:* ${qty}`);
       lines.push(`*Unit Price:* ₹${numPrice.toLocaleString('en-IN')}`);
       lines.push(`*Item Total:* ₹${itemTotal.toLocaleString('en-IN')}`);
-      lines.push(`*Product Link:* ${item.url || ''}`);
+      lines.push(`*Product Link:* ${item.url || clientFallback.url || ''}`);
       lines.push('');
     });
 
@@ -524,7 +542,12 @@ export default function WhatsAppCheckoutModal() {
           productId: item.productId || item._id || null,
           handle: item.handle || '',
           title: item.title || 'Product',
-          color: item.variant || item.color || item.fit || 'Standard',
+          color: item.colorName || item.variant || item.color || item.fit || 'Standard',
+          colorName: item.colorName || '',
+          colorHex: item.colorHex || '',
+          colorId: item.colorId || '',
+          variantId: item.variantId || '',
+          sku: item.sku || '',
           size: item.size || 'ONE SIZE',
           quantity: Number(item.quantity) || 1,
           price: parseNumericPrice(item.price),
@@ -583,6 +606,7 @@ export default function WhatsAppCheckoutModal() {
           eligibleSubtotal: orderJson.order.eligibleSubtotal,
           shippingFee: orderJson.order.shippingFee,
           totalAmount: orderJson.order.totalAmount,
+          items: orderJson.order.items,
         };
       }
 
@@ -672,9 +696,16 @@ export default function WhatsAppCheckoutModal() {
             <div className="wa-checkout-items__list">
               {items.map((item, idx) => {
                 const numPrice = parseNumericPrice(item.price);
+                const displayColor =
+                  item.colorName ||
+                  (item.variant && item.variant !== 'Standard' ? item.variant : '') ||
+                  (item.color && item.color !== 'Standard' ? item.color : '');
 
                 return (
-                  <div key={`${item.handle || item.id || idx}-${item.size || 'default'}`} className="wa-checkout-item">
+                  <div
+                    key={item.id || `${item.handle || idx}-${item.colorId || displayColor}-${item.size || 'default'}`}
+                    className="wa-checkout-item"
+                  >
                     <div className="wa-checkout-item__thumb">
                       <img
                         src={item.image || '/images/hero/hero-card-3.jpg'}
@@ -689,10 +720,29 @@ export default function WhatsAppCheckoutModal() {
                     <div className="wa-checkout-item__meta">
                       <h4 className="wa-checkout-item__title">{item.title}</h4>
                       <div className="wa-checkout-item__specs">
-                        {item.variant && item.variant !== 'Standard' && (
-                          <span className="wa-checkout-item__pill">{item.variant}</span>
+                        {displayColor && (
+                          <span
+                            className="wa-checkout-item__pill"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            {item.colorHex && (
+                              <span
+                                style={{
+                                  width: '8px',
+                                  height: '8px',
+                                  borderRadius: '50%',
+                                  backgroundColor: item.colorHex,
+                                  border: '1px solid rgba(0,0,0,0.2)',
+                                  display: 'inline-block',
+                                }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            Color: {displayColor}
+                          </span>
                         )}
                         <span className="wa-checkout-item__pill">Size: {item.size || 'ONE SIZE'}</span>
+                        {item.sku && <span className="wa-checkout-item__pill">SKU: {item.sku}</span>}
                         <span className="wa-checkout-item__pill">Qty: {item.quantity || 1}</span>
                       </div>
                       <div className="wa-checkout-item__price">

@@ -10,7 +10,9 @@ import { evaluateCouponCodeFromDB } from './coupon.controller.js';
 import {
   computeInventorySummary,
   getSizeInventoryStatus,
+  getVariantInventoryStatus,
   normalizeSizeName,
+  normalizeSku,
 } from '../utils/inventoryUtils.js';
 
 /**
@@ -101,13 +103,99 @@ const syncProductSummaryFields = async (productDoc) => {
 };
 
 /**
- * Atomically reserves requested quantity for a single product + size in MongoDB.
+ * Atomically reserves requested quantity for a single product + color + size in MongoDB.
  * Uses conditional $expr so stock - reservedStock >= qty must hold at write time.
  */
-const atomicReserveStock = async ({ productId, size, quantity, inventoryMode }) => {
+const atomicReserveStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0) return null;
+
+  if (inventoryMode === 'color_size') {
+    const cleanColorId = String(colorId || '').trim();
+    const cleanVariantId = String(variantId || '').trim();
+    if (!cleanColorId) return null;
+
+    const svMatchCond = cleanVariantId
+      ? [
+          { $eq: ['$$sv.variantId', cleanVariantId] },
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $ne: ['$$sv.isActive', false] },
+          {
+            $gte: [
+              { $subtract: ['$$sv.stock', { $ifNull: ['$$sv.reservedStock', 0] }] },
+              qty,
+            ],
+          },
+        ]
+      : [
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $ne: ['$$sv.isActive', false] },
+          {
+            $gte: [
+              { $subtract: ['$$sv.stock', { $ifNull: ['$$sv.reservedStock', 0] }] },
+              qty,
+            ],
+          },
+        ];
+
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        isDeleted: { $ne: true },
+        isActive: { $ne: false },
+        inventoryMode: 'color_size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$colorVariants', []] },
+                  as: 'col',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$col.colorId', cleanColorId] },
+                      { $ne: ['$$col.isActive', false] },
+                      {
+                        $gt: [
+                          {
+                            $size: {
+                              $filter: {
+                                input: { $ifNull: ['$$col.sizeVariants', []] },
+                                as: 'sv',
+                                cond: { $and: svMatchCond },
+                              },
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      { $inc: { 'colorVariants.$[col].sizeVariants.$[sv].reservedStock': qty } },
+      {
+        arrayFilters: [
+          { 'col.colorId': cleanColorId, 'col.isActive': { $ne: false } },
+          cleanVariantId
+            ? { 'sv.variantId': cleanVariantId, 'sv.size': normalizedSize, 'sv.isActive': { $ne: false } }
+            : { 'sv.size': normalizedSize, 'sv.isActive': { $ne: false } },
+        ],
+        new: true,
+      }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
 
   if (inventoryMode === 'size') {
     const updated = await Product.findOneAndUpdate(
@@ -157,7 +245,7 @@ const atomicReserveStock = async ({ productId, size, quantity, inventoryMode }) 
       _id: productId,
       isDeleted: { $ne: true },
       isActive: { $ne: false },
-      inventoryMode: { $ne: 'size' },
+      inventoryMode: { $nin: ['size', 'color_size'] },
       inStock: { $ne: false },
       $expr: {
         $gte: [
@@ -179,10 +267,81 @@ const atomicReserveStock = async ({ productId, size, quantity, inventoryMode }) 
 /**
  * Releases previously reserved stock cleanly (never lets reservedStock go negative).
  */
-const atomicReleaseReservedStock = async ({ productId, size, quantity, inventoryMode }) => {
+const atomicReleaseReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'color_size') {
+    const cleanColorId = String(colorId || '').trim();
+    const cleanVariantId = String(variantId || '').trim();
+    if (!cleanColorId) return null;
+
+    const svMatchCond = cleanVariantId
+      ? [
+          { $eq: ['$$sv.variantId', cleanVariantId] },
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+        ]
+      : [
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+        ];
+
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'color_size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$colorVariants', []] },
+                  as: 'col',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$col.colorId', cleanColorId] },
+                      {
+                        $gt: [
+                          {
+                            $size: {
+                              $filter: {
+                                input: { $ifNull: ['$$col.sizeVariants', []] },
+                                as: 'sv',
+                                cond: { $and: svMatchCond },
+                              },
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      { $inc: { 'colorVariants.$[col].sizeVariants.$[sv].reservedStock': -qty } },
+      {
+        arrayFilters: [
+          { 'col.colorId': cleanColorId },
+          cleanVariantId
+            ? { 'sv.variantId': cleanVariantId, 'sv.size': normalizedSize }
+            : { 'sv.size': normalizedSize },
+        ],
+        new: true,
+      }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
 
   if (inventoryMode === 'size') {
     const updated = await Product.findOneAndUpdate(
@@ -222,7 +381,7 @@ const atomicReleaseReservedStock = async ({ productId, size, quantity, inventory
   const updated = await Product.findOneAndUpdate(
     {
       _id: productId,
-      inventoryMode: { $ne: 'size' },
+      inventoryMode: { $nin: ['size', 'color_size'] },
       reservedStock: { $gte: qty },
     },
     { $inc: { reservedStock: -qty } },
@@ -238,10 +397,88 @@ const atomicReleaseReservedStock = async ({ productId, size, quantity, inventory
 /**
  * Commits a reservation on order confirmation/processing (deducts physical stock & clears reservation).
  */
-const atomicCommitReservedStock = async ({ productId, size, quantity, inventoryMode }) => {
+const atomicCommitReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'color_size') {
+    const cleanColorId = String(colorId || '').trim();
+    const cleanVariantId = String(variantId || '').trim();
+    if (!cleanColorId) return null;
+
+    const svMatchCond = cleanVariantId
+      ? [
+          { $eq: ['$$sv.variantId', cleanVariantId] },
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $gte: ['$$sv.stock', qty] },
+          { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+        ]
+      : [
+          { $eq: ['$$sv.size', normalizedSize] },
+          { $gte: ['$$sv.stock', qty] },
+          { $gte: [{ $ifNull: ['$$sv.reservedStock', 0] }, qty] },
+        ];
+
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'color_size',
+        $expr: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: { $ifNull: ['$colorVariants', []] },
+                  as: 'col',
+                  cond: {
+                    $and: [
+                      { $eq: ['$$col.colorId', cleanColorId] },
+                      {
+                        $gt: [
+                          {
+                            $size: {
+                              $filter: {
+                                input: { $ifNull: ['$$col.sizeVariants', []] },
+                                as: 'sv',
+                                cond: { $and: svMatchCond },
+                              },
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+      {
+        $inc: {
+          'colorVariants.$[col].sizeVariants.$[sv].stock': -qty,
+          'colorVariants.$[col].sizeVariants.$[sv].reservedStock': -qty,
+        },
+      },
+      {
+        arrayFilters: [
+          { 'col.colorId': cleanColorId },
+          cleanVariantId
+            ? { 'sv.variantId': cleanVariantId, 'sv.size': normalizedSize }
+            : { 'sv.size': normalizedSize },
+        ],
+        new: true,
+      }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
 
   if (inventoryMode === 'size') {
     const updated = await Product.findOneAndUpdate(
@@ -287,7 +524,7 @@ const atomicCommitReservedStock = async ({ productId, size, quantity, inventoryM
   const updated = await Product.findOneAndUpdate(
     {
       _id: productId,
-      inventoryMode: { $ne: 'size' },
+      inventoryMode: { $nin: ['size', 'color_size'] },
       stock: { $gte: qty },
       reservedStock: { $gte: qty },
     },
@@ -304,10 +541,39 @@ const atomicCommitReservedStock = async ({ productId, size, quantity, inventoryM
 /**
  * Restores physical stock when an already-committed order is cancelled later.
  */
-const atomicRestoreCommittedStock = async ({ productId, size, quantity, inventoryMode }) => {
+const atomicRestoreCommittedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0 || !productId) return null;
+
+  if (inventoryMode === 'color_size') {
+    const cleanColorId = String(colorId || '').trim();
+    const cleanVariantId = String(variantId || '').trim();
+    if (!cleanColorId) return null;
+
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: productId,
+        inventoryMode: 'color_size',
+        'colorVariants.colorId': cleanColorId,
+      },
+      { $inc: { 'colorVariants.$[col].sizeVariants.$[sv].stock': qty } },
+      {
+        arrayFilters: [
+          { 'col.colorId': cleanColorId },
+          cleanVariantId
+            ? { 'sv.variantId': cleanVariantId, 'sv.size': normalizedSize }
+            : { 'sv.size': normalizedSize },
+        ],
+        new: true,
+      }
+    ).lean();
+
+    if (updated) {
+      await syncProductSummaryFields(updated);
+    }
+    return updated;
+  }
 
   if (inventoryMode === 'size') {
     const updated = await Product.findOneAndUpdate(
@@ -327,7 +593,7 @@ const atomicRestoreCommittedStock = async ({ productId, size, quantity, inventor
   }
 
   const updated = await Product.findOneAndUpdate(
-    { _id: productId, inventoryMode: { $ne: 'size' } },
+    { _id: productId, inventoryMode: { $nin: ['size', 'color_size'] } },
     { $inc: { stock: qty } },
     { new: true }
   ).lean();
@@ -438,7 +704,11 @@ export const createOrder = async (req, res) => {
       }
       const qty = rawQty;
       const requestedTitle = String(item.title || 'Product').trim();
-      const color = String(item.color || item.variant || item.fit || 'Standard').trim();
+      const rawColorId = String(item.colorId || '').trim();
+      const rawColorName = String(item.colorName || item.color || '').trim();
+      const rawVariantId = String(item.variantId || '').trim();
+      const requestedSku = normalizeSku(item.sku || '');
+      const color = rawColorName || String(item.variant || item.fit || 'Standard').trim();
       const handle = String(item.handle || item.productHandle || '').trim();
       const rawId = String(item.productId || item._id || '').trim();
 
@@ -478,34 +748,96 @@ export const createOrder = async (req, res) => {
           ? 'ONE SIZE'
           : matchedDbProduct.availableSizes?.[0] || 'ONE SIZE';
       const normalizedSize = normalizeSizeName(item.size || defaultFallbackSize);
-      const sizeStatus = getSizeInventoryStatus(matchedDbProduct, normalizedSize);
+      const isColorVariantMode =
+        matchedDbProduct.inventoryMode === 'color_size' ||
+        (matchedDbProduct.hasColorVariants &&
+          Array.isArray(matchedDbProduct.colorVariants) &&
+          matchedDbProduct.colorVariants.length > 0);
 
-      if (!sizeStatus.found) {
+      if (isColorVariantMode && !rawColorId && !rawColorName && !rawVariantId) {
+        return res.status(400).json({
+          success: false,
+          code: 'COLOR_REQUIRED',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          message: `Please select a color option for "${matchedDbProduct.title}" before ordering.`,
+        });
+      }
+
+      const variantStatus = isColorVariantMode
+        ? getVariantInventoryStatus(matchedDbProduct, {
+            colorId: rawColorId,
+            colorName: rawColorName,
+            variantId: rawVariantId,
+            size: normalizedSize,
+          })
+        : getSizeInventoryStatus(matchedDbProduct, normalizedSize);
+
+      if (isColorVariantMode && !variantStatus.colorFound) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_COLOR',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          color: rawColorName || rawColorId,
+          message: `Selected color "${rawColorName || rawColorId}" is not available for "${matchedDbProduct.title}".`,
+        });
+      }
+
+      if (!variantStatus.found) {
+        const variantLabel = isColorVariantMode
+          ? `${variantStatus.colorName} / ${normalizedSize}`
+          : `Size ${normalizedSize}`;
         return res.status(400).json({
           success: false,
           code: 'INVALID_SIZE',
           productId: matchedDbProduct._id,
           productHandle: matchedDbProduct.handle,
           productTitle: matchedDbProduct.title,
+          color: variantStatus.colorName || color,
           size: normalizedSize,
-          message: `Size "${normalizedSize}" is not valid for "${matchedDbProduct.title}". Please reselect an available size.`,
+          message: `${variantLabel} is not valid for "${matchedDbProduct.title}". Please reselect an available option.`,
         });
       }
 
-      if (sizeStatus.availableStock < qty) {
-        return res.status(409).json({
+      if (
+        isColorVariantMode &&
+        requestedSku &&
+        variantStatus.sku &&
+        requestedSku !== normalizeSku(variantStatus.sku)
+      ) {
+        return res.status(400).json({
           success: false,
-          code: sizeStatus.availableStock === 0 ? 'OUT_OF_STOCK' : 'INSUFFICIENT_STOCK',
+          code: 'INVALID_SKU',
           productId: matchedDbProduct._id,
           productHandle: matchedDbProduct.handle,
           productTitle: matchedDbProduct.title,
-          size: sizeStatus.size,
-          availableStock: sizeStatus.availableStock,
+          sku: requestedSku,
+          message: `Variant SKU "${requestedSku}" does not match "${matchedDbProduct.title}" (${variantStatus.colorName} / ${variantStatus.size}).`,
+        });
+      }
+
+      if (variantStatus.availableStock < qty) {
+        const label = isColorVariantMode
+          ? `${variantStatus.colorName} / Size ${variantStatus.size}`
+          : `Size ${variantStatus.size}`;
+        return res.status(409).json({
+          success: false,
+          code: variantStatus.availableStock === 0 ? 'OUT_OF_STOCK' : 'INSUFFICIENT_STOCK',
+          productId: matchedDbProduct._id,
+          productHandle: matchedDbProduct.handle,
+          productTitle: matchedDbProduct.title,
+          colorId: variantStatus.colorId || '',
+          color: variantStatus.colorName || color,
+          size: variantStatus.size,
+          availableStock: variantStatus.availableStock,
           requestedQuantity: qty,
           message:
-            sizeStatus.availableStock === 0
-              ? `"${matchedDbProduct.title}" (Size ${sizeStatus.size}) is currently sold out.`
-              : `Only ${sizeStatus.availableStock} unit(s) available for "${matchedDbProduct.title}" (Size ${sizeStatus.size}).`,
+            variantStatus.availableStock === 0
+              ? `"${matchedDbProduct.title}" (${label}) is currently sold out.`
+              : `Only ${variantStatus.availableStock} unit(s) available for "${matchedDbProduct.title}" (${label}).`,
         });
       }
 
@@ -538,28 +870,45 @@ export const createOrder = async (req, res) => {
         itemTotal,
       });
 
+      const resolvedColorName = isColorVariantMode ? variantStatus.colorName : color;
+      const resolvedThumbnail =
+        (isColorVariantMode && variantStatus.colorImages?.[0]) ||
+        item.thumbnail ||
+        item.image ||
+        matchedDbProduct.thumbnail ||
+        matchedDbProduct.images?.[0] ||
+        '';
+
       reservationPlan.push({
         productId: matchedDbProduct._id,
         productHandle: matchedDbProduct.handle,
         title: matchedDbProduct.title,
-        size: sizeStatus.size,
+        colorId: variantStatus.colorId || '',
+        colorName: variantStatus.colorName || '',
+        colorHex: variantStatus.colorHex || '',
+        variantId: variantStatus.variantId || '',
+        size: variantStatus.size,
         quantity: qty,
-        inventoryMode: sizeStatus.inventoryMode,
-        sku: sizeStatus.sku || '',
+        inventoryMode: variantStatus.inventoryMode,
+        sku: variantStatus.sku || '',
       });
 
       verifiedItems.push({
         productId: matchedDbProduct._id,
         productHandle: matchedDbProduct.handle || handle,
         title: matchedDbProduct.title || requestedTitle,
-        color,
-        size: sizeStatus.size,
+        color: resolvedColorName,
+        colorName: variantStatus.colorName || resolvedColorName,
+        colorHex: variantStatus.colorHex || '',
+        colorId: variantStatus.colorId || '',
+        variantId: variantStatus.variantId || '',
+        size: variantStatus.size,
         quantity: qty,
         unitPrice,
         itemTotal,
         url: item.url || '',
-        thumbnail: item.thumbnail || item.image || matchedDbProduct.thumbnail || '',
-        sku: sizeStatus.sku || '',
+        thumbnail: resolvedThumbnail,
+        sku: variantStatus.sku || '',
       });
     }
 
@@ -580,9 +929,11 @@ export const createOrder = async (req, res) => {
     const totalAmount = Math.max(0, calculatedSubtotal - discountAmount + shippingFee);
 
     // 8. Atomically Reserve Inventory for Every Item (with full compensating rollback on any conflict)
-    // Deterministic ordering by productId+size avoids starvation patterns across multi-item carts
+    // Deterministic ordering by productId+colorId+variantId+size avoids starvation across multi-item carts
     const orderedPlan = [...reservationPlan].sort((a, b) =>
-      `${a.productId}-${a.size}`.localeCompare(`${b.productId}-${b.size}`)
+      `${a.productId}-${a.colorId || ''}-${a.variantId || a.size}`.localeCompare(
+        `${b.productId}-${b.colorId || ''}-${b.variantId || b.size}`
+      )
     );
 
     for (const planItem of orderedPlan) {
@@ -594,8 +945,19 @@ export const createOrder = async (req, res) => {
         // Re-read current available stock to produce an accurate user-facing error
         const latestProduct = await Product.findById(planItem.productId).lean();
         const latestStatus = latestProduct
-          ? getSizeInventoryStatus(latestProduct, planItem.size)
+          ? planItem.inventoryMode === 'color_size'
+            ? getVariantInventoryStatus(latestProduct, {
+                colorId: planItem.colorId,
+                colorName: planItem.colorName,
+                variantId: planItem.variantId,
+                size: planItem.size,
+              })
+            : getSizeInventoryStatus(latestProduct, planItem.size)
           : { availableStock: 0 };
+        const label =
+          planItem.inventoryMode === 'color_size' && planItem.colorName
+            ? `${planItem.colorName} / Size ${planItem.size}`
+            : `Size ${planItem.size}`;
 
         return res.status(409).json({
           success: false,
@@ -603,13 +965,15 @@ export const createOrder = async (req, res) => {
           productId: planItem.productId,
           productHandle: planItem.productHandle,
           productTitle: planItem.title,
+          colorId: planItem.colorId || '',
+          color: planItem.colorName || '',
           size: planItem.size,
           availableStock: latestStatus.availableStock,
           requestedQuantity: planItem.quantity,
           message:
             latestStatus.availableStock === 0
-              ? `"${planItem.title}" (Size ${planItem.size}) just sold out. Please update your cart.`
-              : `Only ${latestStatus.availableStock} unit(s) remaining for "${planItem.title}" (Size ${planItem.size}).`,
+              ? `"${planItem.title}" (${label}) just sold out. Please update your cart.`
+              : `Only ${latestStatus.availableStock} unit(s) remaining for "${planItem.title}" (${label}).`,
         });
       }
 
@@ -679,6 +1043,7 @@ export const createOrder = async (req, res) => {
         eligibleSubtotal: discountEvaluation.details?.eligibleSubtotal || 0,
         shippingFee: newOrder.shippingFee,
         totalAmount: newOrder.totalAmount,
+        items: newOrder.items,
         status: newOrder.status,
         inventoryStatus: newOrder.inventoryStatus,
         createdAt: newOrder.createdAt,

@@ -35,6 +35,11 @@ import {
   computeInventorySummary,
   normalizeSizeList,
   parseCommaSeparatedSizes,
+  normalizeColorName,
+  normalizeHexColor,
+  normalizeSku,
+  generateStableVariantId,
+  generateVariantSku,
 } from '@/lib/inventoryUtils';
 import { revalidateProductCache } from '@/app/actions/revalidateProduct';
 import {
@@ -476,12 +481,15 @@ export default function AdminDashboard() {
       productMedia: [],
       availableSizes: defaultSizes.join(', '),
       inventoryMode: 'size',
+      hasColorVariants: false,
+      confirmColorConversion: false,
       sizeVariants: defaultSizes.map((size) => ({
         size,
         stock: 0,
         reservedStock: 0,
         sku: '',
       })),
+      colorVariants: [],
       description: '',
       swipeCategory: '',
       featured: false,
@@ -531,10 +539,40 @@ export default function AdminDashboard() {
     }
     const initialImages = mergedInitialImages;
 
+    const isColorMode =
+      product.inventoryMode === 'color_size' ||
+      (Boolean(product.hasColorVariants) &&
+        Array.isArray(product.colorVariants) &&
+        product.colorVariants.length > 0);
+
     const isSizeMode =
+      !isColorMode &&
       product.inventoryMode === 'size' &&
       Array.isArray(product.sizeVariants) &&
       product.sizeVariants.length > 0;
+
+    const savedColorVariants = isColorMode
+      ? (product.colorVariants || []).map((c) => ({
+          colorId: String(c?.colorId || generateStableVariantId('col')).trim(),
+          name: normalizeColorName(c?.name),
+          hex: normalizeHexColor(c?.hex) || '#111827',
+          skuPrefix: String(c?.skuPrefix || '').trim().toUpperCase(),
+          images: Array.isArray(c?.images)
+            ? c.images.map((u) => String(u || '').trim()).filter(Boolean)
+            : [],
+          isActive: c?.isActive !== false,
+          sizeVariants: Array.isArray(c?.sizeVariants)
+            ? c.sizeVariants.map((sv) => ({
+                variantId: String(sv?.variantId || generateStableVariantId('var')).trim(),
+                size: String(sv?.size || '').trim().toUpperCase(),
+                sku: normalizeSku(sv?.sku),
+                stock: Math.max(0, Math.floor(Number(sv?.stock) || 0)),
+                reservedStock: Math.max(0, Math.floor(Number(sv?.reservedStock) || 0)),
+                isActive: sv?.isActive !== false,
+              }))
+            : [],
+        }))
+      : [];
 
     const savedVariants = isSizeMode
       ? product.sizeVariants.map((v) => ({
@@ -545,7 +583,11 @@ export default function AdminDashboard() {
         }))
       : [];
 
-    const initialSizes = isSizeMode
+    const initialSizes = isColorMode
+      ? normalizeSizeList(
+          savedColorVariants.flatMap((c) => (c.sizeVariants || []).map((sv) => sv.size))
+        ).join(', ')
+      : isSizeMode
       ? savedVariants.map((v) => v.size).join(', ')
       : Array.isArray(product.availableSizes)
       ? product.availableSizes
@@ -590,8 +632,11 @@ export default function AdminDashboard() {
             }))
         : [],
       availableSizes: initialSizes,
-      inventoryMode: isSizeMode ? 'size' : 'legacy',
+      inventoryMode: isColorMode ? 'color_size' : isSizeMode ? 'size' : 'legacy',
+      hasColorVariants: isColorMode,
+      confirmColorConversion: false,
       sizeVariants: savedVariants,
+      colorVariants: savedColorVariants,
       description: product.description ?? '',
       swipeCategory: product.swipeCategory ?? '',
       featured: Boolean(product.featured),
@@ -635,7 +680,12 @@ export default function AdminDashboard() {
     try {
       setIsSaving(true);
       const isObject = String(productFormData.category || '').toUpperCase().includes('OBJECT');
+      const isColorInventoryMode = productFormData.inventoryMode === 'color_size';
       const isSizeInventoryMode = productFormData.inventoryMode === 'size';
+      const cleanTitle = String(productFormData.title ?? '').toUpperCase().trim();
+      const cleanHandle =
+        String(productFormData.handle ?? '').trim() ||
+        cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
       const parsedSizes = isObject
         ? ['ONE SIZE']
         : Array.isArray(productFormData.availableSizes)
@@ -658,8 +708,72 @@ export default function AdminDashboard() {
       }
 
       let stockNum = 0;
+      let availableNum = 0;
       let cleanedSizeVariants = [];
-      if (isSizeInventoryMode) {
+      let cleanedColorVariants = [];
+      if (isColorInventoryMode) {
+        const rawColors = Array.isArray(productFormData.colorVariants)
+          ? productFormData.colorVariants
+          : [];
+        if (rawColors.length === 0) {
+          showToast('Please add at least one color variant.', 'error');
+          setIsSaving(false);
+          return;
+        }
+        const usedSkus = new Set();
+        cleanedColorVariants = rawColors.map((c) => {
+          const cleanColorName = normalizeColorName(c?.name);
+          const cleanHex = normalizeHexColor(c?.hex) || '#111827';
+          const cleanColorImages = Array.isArray(c?.images)
+            ? c.images.map((u) => String(u || '').trim()).filter(Boolean)
+            : [];
+          const rawSizes = Array.isArray(c?.sizeVariants) ? c.sizeVariants : [];
+          const cleanSizeRows = rawSizes.map((sv) => {
+            const sz = String(sv?.size || '').trim().toUpperCase();
+            let skuVal = normalizeSku(sv?.sku);
+            if (!skuVal) {
+              const base = generateVariantSku({
+                productHandle: cleanHandle,
+                productTitle: cleanTitle,
+                colorName: cleanColorName,
+                colorSkuPrefix: c?.skuPrefix,
+                size: sz,
+              });
+              let cand = base;
+              let n = 2;
+              while (usedSkus.has(cand)) {
+                cand = `${base}-${n}`;
+                n += 1;
+              }
+              skuVal = cand;
+            }
+            usedSkus.add(skuVal);
+            const rowStock = Math.max(0, Math.floor(Number(sv?.stock) || 0));
+            const rowReserved = Math.max(0, Math.floor(Number(sv?.reservedStock) || 0));
+            stockNum += rowStock;
+            if (c?.isActive !== false && sv?.isActive !== false) {
+              availableNum += Math.max(0, rowStock - rowReserved);
+            }
+            return {
+              variantId: String(sv?.variantId || generateStableVariantId('var')).trim(),
+              size: sz,
+              sku: skuVal,
+              stock: rowStock,
+              isActive: sv?.isActive !== false,
+            };
+          });
+
+          return {
+            colorId: String(c?.colorId || generateStableVariantId('col')).trim(),
+            name: cleanColorName,
+            hex: cleanHex,
+            skuPrefix: String(c?.skuPrefix || '').trim().toUpperCase(),
+            images: cleanColorImages,
+            isActive: c?.isActive !== false,
+            sizeVariants: cleanSizeRows,
+          };
+        });
+      } else if (isSizeInventoryMode) {
         const rawVariants = Array.isArray(productFormData.sizeVariants)
           ? productFormData.sizeVariants
           : [];
@@ -674,6 +788,11 @@ export default function AdminDashboard() {
           sku: typeof v?.sku === 'string' ? v.sku.trim() : '',
         }));
         stockNum = cleanedSizeVariants.reduce((sum, v) => sum + v.stock, 0);
+        availableNum = rawVariants.reduce((sum, v) => {
+          const s = Math.max(0, Math.floor(Number(v?.stock) || 0));
+          const r = Math.max(0, Math.floor(Number(v?.reservedStock) || 0));
+          return sum + Math.max(0, s - r);
+        }, 0);
       } else {
         const parsedStock = parseInt(productFormData.stock, 10);
         stockNum =
@@ -685,9 +804,9 @@ export default function AdminDashboard() {
             : productFormData.inStock !== false
             ? 50
             : 0;
+        availableNum = Math.max(0, stockNum - Math.max(0, Number(productFormData.reservedStock || 0)));
       }
 
-      const cleanTitle = String(productFormData.title ?? '').toUpperCase().trim();
       const cleanSubCat = String(productFormData.subCategory ?? '').trim();
 
       const trimmedMediaUrl = String(productFormData.productGif ?? '').trim();
@@ -703,11 +822,16 @@ export default function AdminDashboard() {
           mediaType: getProductMediaType(entryUrl, entryType),
         });
       }
+      const derivedColorSizes = isColorInventoryMode
+        ? normalizeSizeList(
+            cleanedColorVariants
+              .filter((c) => c.isActive !== false)
+              .flatMap((c) => c.sizeVariants.filter((sv) => sv.isActive !== false).map((sv) => sv.size))
+          )
+        : [];
       const payload = {
         title: cleanTitle,
-        handle:
-          String(productFormData.handle ?? '').trim() ||
-          cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
+        handle: cleanHandle,
         category: productFormData.category || 'VEYN-SELECTS',
         subCategory: cleanSubCat,
         fit: String(productFormData.fit ?? '').trim() || cleanSubCat.toLowerCase(),
@@ -722,20 +846,30 @@ export default function AdminDashboard() {
           : '',
         productMedia: cleanedExtraMedia,
         availableSizes:
-          isSizeInventoryMode && cleanedSizeVariants.length > 0
+          isColorInventoryMode && derivedColorSizes.length > 0
+            ? derivedColorSizes
+            : isSizeInventoryMode && cleanedSizeVariants.length > 0
             ? cleanedSizeVariants.map((v) => v.size)
             : parsedSizes.length > 0
             ? parsedSizes
             : ['28', '30', '32', '34', '36'],
-        inventoryMode: isSizeInventoryMode ? 'size' : 'legacy',
-        ...(isSizeInventoryMode ? { sizeVariants: cleanedSizeVariants } : {}),
+        inventoryMode: isColorInventoryMode ? 'color_size' : isSizeInventoryMode ? 'size' : 'legacy',
+        hasColorVariants: isColorInventoryMode,
+        ...(isColorInventoryMode
+          ? {
+              colorVariants: cleanedColorVariants,
+              confirmColorConversion: Boolean(productFormData.confirmColorConversion),
+            }
+          : isSizeInventoryMode
+          ? { sizeVariants: cleanedSizeVariants }
+          : {}),
         description: productFormData.description ?? '',
         swipeCategory:
           String(productFormData.swipeCategory ?? '').trim() || cleanSubCat.toLowerCase(),
         featured: Boolean(productFormData.featured),
         newArrival: Boolean(productFormData.newArrival),
         stock: stockNum,
-        inStock: stockNum > 0,
+        inStock: availableNum > 0,
         measurements: isObject ? null : (productFormData.measurements || null),
         sizeChartImage: isObject ? '' : (productFormData.sizeChartImage ?? ''),
         publishStatus: desiredPublishStatus,
@@ -843,9 +977,14 @@ export default function AdminDashboard() {
   };
 
   const handleToggleStock = async (product) => {
-    if (product?.inventoryMode === 'size') {
+    if (product?.inventoryMode === 'size' || product?.inventoryMode === 'color_size' || product?.hasColorVariants) {
       handleOpenEditProduct(product);
-      showToast('This product uses size-wise inventory. Update per-size quantities below.', 'info');
+      showToast(
+        product?.inventoryMode === 'color_size' || product?.hasColorVariants
+          ? 'This product uses color + size variants. Edit per-color variant stock below.'
+          : 'This product uses size-wise inventory. Update per-size quantities below.',
+        'info'
+      );
       return;
     }
     try {

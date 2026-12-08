@@ -11,8 +11,10 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import {
   computeInventorySummary,
   getFirstAvailableSize,
+  getFirstAvailableColor,
   getProductDisplaySizes,
   getSizeInventoryStatus,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
@@ -73,8 +75,14 @@ export default function CartDrawer() {
             const mainImg = p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg';
             const availableSizes = getProductDisplaySizes(p);
             const invSummary = computeInventorySummary(p);
-            const firstAvailableSize = getFirstAvailableSize(p) || availableSizes[0] || 'ONE SIZE';
-            const firstSizeStatus = getSizeInventoryStatus(p, firstAvailableSize);
+            const defaultColor = getFirstAvailableColor(p);
+            const firstAvailableSize =
+              getFirstAvailableSize(p, defaultColor?.colorId || null) || availableSizes[0] || 'ONE SIZE';
+            const firstSizeStatus = getSizeInventoryStatus(
+              p,
+              firstAvailableSize,
+              defaultColor?.colorId || null
+            );
 
             return {
               id: p._id || p.id,
@@ -82,14 +90,23 @@ export default function CartDrawer() {
               handle: p.handle || String(p.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
               title: p.title,
               size: firstAvailableSize,
+              colorId: firstSizeStatus.colorId || '',
+              colorName: firstSizeStatus.colorName || '',
+              colorHex: firstSizeStatus.colorHex || '',
+              color: firstSizeStatus.colorName || p.fit || p.subCategory || 'Standard',
+              variantId: firstSizeStatus.variantId || '',
+              sku: firstSizeStatus.sku || '',
+              inventoryMode: invSummary.inventoryMode,
               availableSizes,
               availableStock: firstSizeStatus.availableStock,
               maxStock: firstSizeStatus.availableStock,
               isSoldOut: !invSummary.inStock || !firstSizeStatus.canPurchase,
               price: rawPrice,
               comparePrice: rawCompare,
-              image: mainImg,
+              image: (firstSizeStatus.colorImages && firstSizeStatus.colorImages[0]) || mainImg,
               subCategory: p.subCategory || p.fit || p.category || 'DENIMS',
+              _rawProduct: p,
+              _defaultStatus: firstSizeStatus,
             };
           });
 
@@ -175,7 +192,13 @@ export default function CartDrawer() {
           fit: item.fit || '',
           swipeCategory: item.swipeCategory || '',
           isObject: Boolean(item.isObject),
-          variant: item.variant || item.fit || item.color || 'Standard',
+          variant: item.colorName || item.variant || item.fit || item.color || 'Standard',
+          color: item.colorName || item.color || 'Standard',
+          colorName: item.colorName || '',
+          colorHex: item.colorHex || '',
+          colorId: item.colorId || '',
+          variantId: item.variantId || '',
+          sku: item.sku || '',
           size: item.size || 'ONE SIZE',
           quantity: item.quantity || 1,
           availableStock: item.availableStock,
@@ -290,7 +313,26 @@ export default function CartDrawer() {
                           </button>
                         </div>
 
-                        <p className="cart-drawer__item-variant">Size: {item.size || '30'}</p>
+                        <p className="cart-drawer__item-variant">
+                          {item.colorName ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginRight: '8px' }}>
+                              <span
+                                style={{
+                                  width: '9px',
+                                  height: '9px',
+                                  borderRadius: '50%',
+                                  backgroundColor: item.colorHex || '#111827',
+                                  border: '1px solid rgba(0,0,0,0.2)',
+                                  display: 'inline-block',
+                                }}
+                                aria-hidden="true"
+                              />
+                              Color: {item.colorName} &bull;
+                            </span>
+                          ) : null}
+                          Size: {item.size || 'ONE SIZE'}
+                          {item.sku ? ` • SKU: ${item.sku}` : ''}
+                        </p>
 
                         <div className="cart-drawer__item-price-wrap">
                           <span className="cart-drawer__item-price">
@@ -439,12 +481,25 @@ export default function CartDrawer() {
                       className="cart-drawer__recommendations-add-btn"
                       disabled={currentUpsell.isSoldOut}
                       onClick={() =>
-                        addItem({
-                          ...currentUpsell,
-                          id: `${currentUpsell.handle || currentUpsell.productId || currentUpsell.id}-${currentUpsell.size || 'ONE SIZE'}`,
-                          size: currentUpsell.size || 'ONE SIZE',
-                          quantity: 1,
-                        })
+                        addItem(
+                          currentUpsell._rawProduct && currentUpsell._defaultStatus
+                            ? buildCartItemFromVariantStatus(
+                                currentUpsell._rawProduct,
+                                currentUpsell._defaultStatus,
+                                currentUpsell.size || 'ONE SIZE',
+                                {
+                                  price: currentUpsell.price,
+                                  comparePrice: currentUpsell.comparePrice,
+                                  image: currentUpsell.image,
+                                  quantity: 1,
+                                }
+                              )
+                            : {
+                                ...currentUpsell,
+                                size: currentUpsell.size || 'ONE SIZE',
+                                quantity: 1,
+                              }
+                        )
                       }
                       aria-label={`Add ${currentUpsell.title} to cart`}
                     >

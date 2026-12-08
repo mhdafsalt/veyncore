@@ -224,6 +224,52 @@ export default function AdminProducts({
                     <td>
                       {(() => {
                         const inv = computeInventorySummary(p);
+                        if (inv.inventoryMode === 'color_size' && inv.colorVariants.length > 0) {
+                          return (
+                            <div className="admin-products__size-stock-wrap">
+                              <button
+                                type="button"
+                                onClick={() => onEditProduct(p)}
+                                className={`admin-badge admin-badge--${
+                                  inv.inStock ? 'in-stock' : 'out-stock'
+                                } admin-products__stock-btn`}
+                                title="Color + size inventory — click to edit variant stock"
+                              >
+                                {inv.inStock
+                                  ? `✓ AVAIL ${inv.totalAvailableStock} / ${inv.totalPhysicalStock}`
+                                  : `✕ SOLD OUT (0 / ${inv.totalPhysicalStock})`}
+                              </button>
+                              <span className="admin-products__legacy-meta">
+                                {inv.activeColorsCount} COLOR{inv.activeColorsCount === 1 ? '' : 'S'}
+                                {inv.totalReservedStock > 0 ? ` • ${inv.totalReservedStock} res` : ''}
+                              </span>
+                              <div className="admin-products__size-chips">
+                                {inv.colorVariants.map((col) => (
+                                  <span
+                                    key={col.colorId || col.name}
+                                    className={`admin-products__size-chip ${
+                                      !col.isActive || col.totalAvailableStock <= 0
+                                        ? 'admin-products__size-chip--out'
+                                        : 'admin-products__size-chip--ok'
+                                    }`}
+                                    title={`${col.name}: ${col.sizeVariants
+                                      .map((sv) => `${sv.size}=${sv.availableStock}`)
+                                      .join(', ')}`}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                  >
+                                    <span
+                                      className="admin-products__color-dot"
+                                      style={{ backgroundColor: col.hex || '#111827' }}
+                                      aria-hidden="true"
+                                    />
+                                    {col.name}:{col.totalAvailableStock}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+
                         if (inv.inventoryMode === 'size' && inv.variants.length > 0) {
                           return (
                             <div className="admin-products__size-stock-wrap">

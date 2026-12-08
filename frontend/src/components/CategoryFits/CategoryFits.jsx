@@ -15,6 +15,7 @@ import {
   getProductDisplaySizes,
   getSizeInventoryStatus,
   extractProductInventoryFields,
+  buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
 import './CategoryFits.css';
 
@@ -118,25 +119,14 @@ function FitProductCard({
     const status = getSizeInventoryStatus(product, size);
     if (!status.canPurchase) return;
 
-    const addResult = addItem({
-      id: `${product._id || product.id || product.handle}-${size}`,
-      productId: product._id || product.id || product.handle,
-      handle: product.handle || product.id,
-      title: product.title,
-      category: product.category || 'VEYN-SELECTS',
-      subCategory: product.subCategory || '',
-      fit: product.fit || '',
-      swipeCategory: product.swipeCategory || '',
-      isObject: Boolean(product.isObject),
-      size: size,
-      availableStock: status.availableStock,
-      maxStock: status.availableStock,
-      inventoryMode: status.inventoryMode,
-      price: product.price || 1199,
-      comparePrice: product.comparePrice || 1699,
-      image: mainImage,
-      quantity: 1,
-    });
+    const addResult = addItem(
+      buildCartItemFromVariantStatus(product, status, size, {
+        price: product.price || 1199,
+        comparePrice: product.comparePrice || 1699,
+        image: mainImage,
+        quantity: 1,
+      })
+    );
 
     if (addResult && addResult.ok === false) return;
 

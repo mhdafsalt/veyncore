@@ -18,6 +18,86 @@ export const DEFAULT_SELECT_STORY =
 export const DEFAULT_OBJECTS_STORY =
   'VEYN OBJECTS: A curated selection of accessories and everyday essentials, chosen to complement your style and complete your identity. From subtle details to statement pieces, each object brings its own character, adding another dimension to the way you express yourself.';
 
+const colorSizeVariantSchema = new mongoose.Schema(
+  {
+    variantId: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    size: {
+      type: String,
+      required: true,
+      trim: true,
+      uppercase: true,
+    },
+    sku: {
+      type: String,
+      default: '',
+      trim: true,
+      uppercase: true,
+    },
+    stock: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
+    },
+    reservedStock: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  { _id: false }
+);
+
+const colorVariantSchema = new mongoose.Schema(
+  {
+    colorId: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    hex: {
+      type: String,
+      required: true,
+      trim: true,
+      uppercase: true,
+      default: '#111827',
+    },
+    skuPrefix: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: '',
+    },
+    images: {
+      type: [String],
+      default: [],
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    sizeVariants: {
+      type: [colorSizeVariantSchema],
+      default: [],
+    },
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     title: {
@@ -138,8 +218,12 @@ const productSchema = new mongoose.Schema(
     },
     inventoryMode: {
       type: String,
-      enum: ['legacy', 'size'],
+      enum: ['legacy', 'size', 'color_size'],
       default: 'legacy',
+    },
+    hasColorVariants: {
+      type: Boolean,
+      default: false,
     },
     stock: {
       type: Number,
@@ -187,6 +271,10 @@ const productSchema = new mongoose.Schema(
           { _id: false }
         ),
       ],
+      default: [],
+    },
+    colorVariants: {
+      type: [colorVariantSchema],
       default: [],
     },
     inStock: {
@@ -251,7 +339,56 @@ productSchema.pre('save', function (next) {
   if (this.category === 'VEYN-OBJECTS') {
     this.isObject = true;
   }
-  if (this.inventoryMode === 'size') {
+  if (this.inventoryMode === 'color_size' || (this.hasColorVariants && Array.isArray(this.colorVariants) && this.colorVariants.length > 0)) {
+    this.inventoryMode = 'color_size';
+    this.hasColorVariants = true;
+    const colors = Array.isArray(this.colorVariants) ? this.colorVariants : [];
+    const normalizedSizes = [];
+    const seenSizes = new Set();
+    let totalStock = 0;
+    let totalReserved = 0;
+    let totalAvailable = 0;
+
+    for (const color of colors) {
+      if (!color) continue;
+      color.name = String(color.name || '').trim();
+      color.hex = String(color.hex || '#111827').trim().toUpperCase();
+      color.isActive = color.isActive !== false;
+      color.images = Array.isArray(color.images)
+        ? color.images.map((img) => String(img || '').trim()).filter(Boolean)
+        : [];
+      const sizeRows = Array.isArray(color.sizeVariants) ? color.sizeVariants : [];
+
+      for (const sv of sizeRows) {
+        if (!sv) continue;
+        sv.size = String(sv.size || '').trim().toUpperCase();
+        sv.sku = String(sv.sku || '').trim().toUpperCase();
+        sv.stock = Math.max(0, Math.floor(Number(sv.stock) || 0));
+        sv.reservedStock = Math.max(0, Math.min(sv.stock, Math.floor(Number(sv.reservedStock) || 0)));
+        sv.isActive = sv.isActive !== false;
+        const avail = Math.max(0, sv.stock - sv.reservedStock);
+
+        totalStock += sv.stock;
+        totalReserved += sv.reservedStock;
+        if (color.isActive && sv.isActive) {
+          totalAvailable += avail;
+          if (sv.size && !seenSizes.has(sv.size)) {
+            seenSizes.add(sv.size);
+            normalizedSizes.push(sv.size);
+          }
+        }
+      }
+    }
+
+    if (normalizedSizes.length > 0) {
+      this.availableSizes = normalizedSizes;
+    }
+    this.stock = totalStock;
+    this.reservedStock = totalReserved;
+    this.availableStock = totalAvailable;
+    this.inStock = totalAvailable > 0;
+  } else if (this.inventoryMode === 'size') {
+    this.hasColorVariants = false;
     const variants = Array.isArray(this.sizeVariants) ? this.sizeVariants : [];
     const normalizedSizes = [];
     let totalStock = 0;
@@ -276,6 +413,7 @@ productSchema.pre('save', function (next) {
     this.availableStock = totalAvailable;
     this.inStock = totalAvailable > 0;
   } else {
+    this.hasColorVariants = false;
     const physical =
       this.stock !== undefined && this.stock !== null
         ? Math.max(0, Math.floor(Number(this.stock) || 0))

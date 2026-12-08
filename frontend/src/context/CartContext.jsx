@@ -4,7 +4,13 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { parseNumericPrice } from '@/lib/priceUtils';
 import { toCategorySlug } from '@/lib/categoryFilterUtils';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
-import { getSizeInventoryStatus, normalizeSizeName } from '@/lib/inventoryUtils';
+import {
+  getSizeInventoryStatus,
+  getVariantInventoryStatus,
+  normalizeSizeName,
+  normalizeColorName,
+  buildCartLineId,
+} from '@/lib/inventoryUtils';
 
 const CartContext = createContext(null);
 
@@ -269,19 +275,44 @@ export function CartProvider({ children }) {
         const freshProd = productMap.get(key);
         if (!freshProd) return cartItem;
 
-        const status = getSizeInventoryStatus(freshProd, cartItem.size);
+        const isColorProd =
+          freshProd.inventoryMode === 'color_size' ||
+          (freshProd.hasColorVariants &&
+            Array.isArray(freshProd.colorVariants) &&
+            freshProd.colorVariants.length > 0);
+        const status = isColorProd
+          ? getVariantInventoryStatus(freshProd, {
+              colorId: cartItem.colorId || '',
+              colorName: cartItem.colorName || cartItem.color || '',
+              variantId: cartItem.variantId || '',
+              size: cartItem.size,
+            })
+          : getSizeInventoryStatus(freshProd, cartItem.size);
         const avail = Math.max(0, Math.floor(Number(status.availableStock) || 0));
+        const label = isColorProd && (status.colorName || cartItem.colorName || cartItem.color)
+          ? `${status.colorName || cartItem.colorName || cartItem.color} / Size ${cartItem.size}`
+          : `Size ${cartItem.size}`;
         if (avail === 0) {
-          issues.push(`"${cartItem.title}" (Size ${cartItem.size}) is currently sold out.`);
+          issues.push(`"${cartItem.title}" (${label}) is currently sold out.`);
         } else if (cartItem.quantity > avail) {
           issues.push(
-            `Only ${avail} unit(s) available for "${cartItem.title}" (Size ${cartItem.size}). Quantity adjusted.`
+            `Only ${avail} unit(s) available for "${cartItem.title}" (${label}). Quantity adjusted.`
           );
         }
 
         return {
           ...cartItem,
           productId: freshProd._id || cartItem.productId,
+          ...(isColorProd && status.colorId
+            ? {
+                colorId: status.colorId,
+                colorName: status.colorName || cartItem.colorName,
+                color: status.colorName || cartItem.color,
+                colorHex: status.colorHex || cartItem.colorHex || '',
+                variantId: status.variantId || cartItem.variantId || '',
+                sku: status.sku || cartItem.sku || '',
+              }
+            : {}),
           availableStock: avail,
           maxStock: avail,
           quantity: avail > 0 ? Math.min(cartItem.quantity, avail) : cartItem.quantity,
@@ -321,13 +352,39 @@ export function CartProvider({ children }) {
 
   const addItem = (item, quantity = 1) => {
     const normalizedSize = normalizeSizeName(item.size || 'ONE SIZE') || 'ONE SIZE';
+    const itemColorId = String(item.colorId || '').trim();
+    const itemColorName = normalizeColorName(
+      item.colorName || (item.color && item.color !== 'Standard' ? item.color : '')
+    );
     const baseKey = item.productId || item.handle || item.id || 'item';
-    const compositeId = item.id ? item.id : `${baseKey}-${normalizedSize}`;
+    const compositeId = buildCartLineId(baseKey, {
+      colorId: itemColorId,
+      colorName: itemColorName,
+      size: normalizedSize,
+    });
     const incomingHandle = String(item.handle || '').trim().toLowerCase();
     const incomingPid = String(item.productId || '').trim();
+    const variantLabel = itemColorName
+      ? `${itemColorName} / Size ${normalizedSize}`
+      : `Size ${normalizedSize}`;
+
     const matchesTargetLine = (entry) => {
       const entrySize = normalizeSizeName(entry.size || 'ONE SIZE') || 'ONE SIZE';
       if (entrySize !== normalizedSize) return false;
+
+      const entryColorId = String(entry.colorId || '').trim();
+      const entryColorName = normalizeColorName(
+        entry.colorName || (entry.color && entry.color !== 'Standard' ? entry.color : '')
+      ).toLowerCase();
+      const hasAnyColor = Boolean(itemColorId || itemColorName || entryColorId || entryColorName);
+      if (hasAnyColor) {
+        if (itemColorId && entryColorId) {
+          if (itemColorId !== entryColorId) return false;
+        } else if (itemColorName.toLowerCase() !== entryColorName) {
+          return false;
+        }
+      }
+
       if (entry.id === compositeId) return true;
       const entryHandle = String(entry.handle || '').trim().toLowerCase();
       const entryPid = String(entry.productId || '').trim();
@@ -346,7 +403,7 @@ export function CartProvider({ children }) {
         : null;
 
     if (maxAvail === 0) {
-      const msg = `"${item.title || 'Item'}" (Size ${normalizedSize}) is currently sold out.`;
+      const msg = `"${item.title || 'Item'}" (${variantLabel}) is currently sold out.`;
       setStockNotice({ type: 'error', message: msg });
       return { ok: false, message: msg };
     }
@@ -354,7 +411,7 @@ export function CartProvider({ children }) {
     const existingNow = cartItems.find(matchesTargetLine);
     const existingQtyNow = existingNow ? Math.max(0, Number(existingNow.quantity) || 0) : 0;
     if (maxAvail !== null && existingQtyNow >= maxAvail) {
-      const msg = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (Size ${normalizedSize}). Maximum stock already in cart.`;
+      const msg = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (${variantLabel}). Maximum stock already in cart.`;
       setStockNotice({ type: 'warning', message: msg });
       setIsCartOpen(true);
       return { ok: false, message: msg };
@@ -362,7 +419,7 @@ export function CartProvider({ children }) {
 
     let resultNotice = null;
     if (maxAvail !== null && existingQtyNow + addQty > maxAvail) {
-      resultNotice = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (Size ${normalizedSize}). Adjusted to ${maxAvail}.`;
+      resultNotice = `Only ${maxAvail} unit(s) available for "${item.title || 'Item'}" (${variantLabel}). Adjusted to ${maxAvail}.`;
       setStockNotice({ type: 'warning', message: resultNotice });
     } else {
       setStockNotice(null);
@@ -402,6 +459,12 @@ export function CartProvider({ children }) {
           ...item,
           id: compositeId,
           size: normalizedSize,
+          colorId: itemColorId,
+          colorName: itemColorName,
+          colorHex: item.colorHex || '',
+          color: itemColorName || item.color || 'Standard',
+          variantId: item.variantId || '',
+          sku: item.sku || '',
           handle: item.handle || item.productId || item.id,
           productId: item.productId || item.id,
           price: cleanPrice,
@@ -487,7 +550,13 @@ export function CartProvider({ children }) {
           fit: item.fit || '',
           swipeCategory: item.swipeCategory || '',
           isObject: Boolean(item.isObject),
-          variant: item.variant || item.fit || item.color || 'Standard',
+          variant: item.colorName || item.variant || item.fit || item.color || 'Standard',
+          color: item.colorName || item.color || 'Standard',
+          colorName: item.colorName || '',
+          colorHex: item.colorHex || '',
+          colorId: item.colorId || '',
+          variantId: item.variantId || '',
+          sku: item.sku || '',
           size: item.size || 'ONE SIZE',
           quantity: item.quantity || 1,
           price: parseNumericPrice(item.price, 1299),
