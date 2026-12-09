@@ -9,6 +9,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import { getEffectiveProductBadge, isWithinNewTagWindow } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -18,34 +19,33 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
-const NEW_ARRIVALS_LIMIT = 12;
-const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=12';
+const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=500';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
 
 function mapProductsToNewArrivals(dbItems) {
   if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
+  const nowMs = Date.now();
 
-  // Deduplicate defensively and exclude soft-deleted/inactive items
+  // Deduplicate defensively and exclude soft-deleted/inactive/expired items (> 7 days)
   const uniqueMap = new Map();
   for (const item of dbItems) {
     if (!item || item.isDeleted === true || item.isActive === false) continue;
+    if (!isWithinNewTagWindow(item, nowMs)) continue;
     const key = String(item._id || item.id || item.handle || '');
     if (key && !uniqueMap.has(key)) {
       uniqueMap.set(key, item);
     }
   }
 
-  // Automatic latest-12 order: original createdAt descending, _id/id descending as deterministic tiebreaker
-  const combined = Array.from(uniqueMap.values())
-    .sort((a, b) => {
-      const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      if (dateB !== dateA) return dateB - dateA;
-      return String(b._id || b.id || '').localeCompare(String(a._id || a.id || ''));
-    })
-    .slice(0, NEW_ARRIVALS_LIMIT);
+  // Order strictly by publication/creation timestamp descending (no 12-item cutoff)
+  const combined = Array.from(uniqueMap.values()).sort((a, b) => {
+    const dateA = (a.publishedAt || a.createdAt) ? new Date(a.publishedAt || a.createdAt).getTime() : 0;
+    const dateB = (b.publishedAt || b.createdAt) ? new Date(b.publishedAt || b.createdAt).getTime() : 0;
+    if (dateB !== dateA) return dateB - dateA;
+    return String(b._id || b.id || '').localeCompare(String(a._id || a.id || ''));
+  });
 
   return combined.map((p) => ({
     id: p._id || p.id,
@@ -57,13 +57,14 @@ function mapProductsToNewArrivals(dbItems) {
     comparePrice: p.comparePrice,
     images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
     thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
-    badge: p.badge || '',
+    badge: getEffectiveProductBadge(p, nowMs),
     category: p.category || 'VEYN-SELECTS',
     subCategory: p.subCategory || '',
     fit: p.fit || '',
     swipeCategory: p.swipeCategory || '',
     isObject: Boolean(p.isObject),
     availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+    publishedAt: p.publishedAt || null,
     createdAt: p.createdAt || null,
     ...extractProductInventoryFields(p),
   }));
@@ -334,8 +335,9 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
   };
 
   const [products, setProducts] = useState(() => {
+    const nowMs = Date.now();
     if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
-      return cachedNewArrivalsProducts;
+      return cachedNewArrivalsProducts.filter((item) => isWithinNewTagWindow(item, nowMs));
     }
     const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
     if (existing && Array.isArray(existing) && existing.length > 0) {

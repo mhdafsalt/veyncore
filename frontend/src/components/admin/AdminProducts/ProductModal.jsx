@@ -33,6 +33,7 @@ import {
   SHADES_ACCESSORY_CATALOG,
   SHADES_ACCESSORY_DEFAULTS,
 } from '@/lib/shadesAccessories';
+import { getEffectiveProductBadge, getRemainingNewTagDuration } from '@/lib/newTagUtils';
 import './ProductModal.css';
 
 export default function ProductModal({
@@ -1305,6 +1306,45 @@ export default function ProductModal({
                 <option value="RESTOCKED">RESTOCKED</option>
                 <option value="OBJECT">OBJECT</option>
               </select>
+              {String(formData.badge || '').toUpperCase() === 'NEW' && (() => {
+                if (!editingProduct) {
+                  return (
+                    <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                      Automatically shows NEW for 7 days from publication, then becomes None.
+                    </span>
+                  );
+                }
+                if (editingProduct.publishStatus === 'draft') {
+                  return (
+                    <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                      Draft product — 7-day NEW window begins once published.
+                    </span>
+                  );
+                }
+                if (editingProduct.publishStatus === 'scheduled') {
+                  return (
+                    <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                      Scheduled — 7-day NEW window begins at scheduled publish time.
+                    </span>
+                  );
+                }
+                const remMs = getRemainingNewTagDuration(editingProduct);
+                const eff = getEffectiveProductBadge(editingProduct);
+                if (eff === 'NEW' && remMs > 0) {
+                  const daysLeft = Math.floor(remMs / (24 * 60 * 60 * 1000));
+                  const hrsLeft = Math.floor((remMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+                  return (
+                    <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#0369a1' }}>
+                      Active NEW badge ({daysLeft}d {hrsLeft}h left — editing does not reset timer).
+                    </span>
+                  );
+                }
+                return (
+                  <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                    7-day NEW window expired — currently displays None on storefront (editing preserves original publish date).
+                  </span>
+                );
+              })()}
             </div>
 
             {!isObjectCategory && inventoryMode !== 'color_size' && (

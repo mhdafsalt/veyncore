@@ -14,6 +14,7 @@ import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } fr
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -339,7 +340,8 @@ function AllDropsContent() {
         comparePrice: p.comparePrice,
         salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
         regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
-        badge: p.badge || '',
+        badge: getEffectiveProductBadge(p),
+        publishedAt: p.publishedAt || null,
         images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
         thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
         availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
@@ -431,7 +433,8 @@ function AllDropsContent() {
               comparePrice: p.comparePrice,
               salePrice: p.salePrice || `Rs. ${p.price.toLocaleString('en-IN')}.00`,
               regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
-              badge: p.badge || '',
+              badge: getEffectiveProductBadge(p),
+              publishedAt: p.publishedAt || null,
               images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
               thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
               availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
@@ -669,7 +672,7 @@ function AllDropsContent() {
     // Filter by badge if specified (e.g. ?badge=new)
     const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase() : null;
     if (badgeParam === 'new') {
-      result = result.filter((p) => p.badge === 'NEW' || p.newArrival);
+      result = result.filter((p) => getEffectiveProductBadge(p) === 'NEW');
     }
 
     // Filter by availability

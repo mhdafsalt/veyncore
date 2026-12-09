@@ -517,6 +517,7 @@ productSchema.index({ newArrival: 1, createdAt: -1 });
 productSchema.index({ isObject: 1, createdAt: -1 });
 productSchema.index({ inStock: 1 });
 productSchema.index({ publishStatus: 1, scheduledPublishAt: 1 });
+productSchema.index({ publishStatus: 1, publishedAt: -1, createdAt: -1 });
 productSchema.index({ swipeCategory: 1 });
 
 // Standalone price and timestamp sorting

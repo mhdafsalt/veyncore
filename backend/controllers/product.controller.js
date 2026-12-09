@@ -33,6 +33,12 @@ import {
   isShadesProduct,
   normalizeOptionalAccessories,
 } from '../utils/shadesAccessories.js';
+import {
+  buildSevenDayNewWindowFilter,
+  isWithinNewTagWindow,
+  resolveEffectiveProductBadge,
+  applyEffectiveProductTagline,
+} from '../utils/newTagUtils.js';
 
 const collectColorMediaAssets = (colorVariants = []) => {
   const assets = [];
@@ -375,11 +381,17 @@ const resolveProductScheduling = (body = {}, existingProduct = null) => {
     };
   }
 
+  const preservedPublishedAt = existingProduct
+    ? existingProduct.publishStatus === 'published' || !existingProduct.publishStatus
+      ? existingProduct.publishedAt || existingProduct.createdAt || new Date()
+      : new Date()
+    : new Date();
+
   return {
     updates: {
       publishStatus: 'published',
       scheduledPublishAt: null,
-      publishedAt: existingProduct?.publishedAt || new Date(),
+      publishedAt: preservedPublishedAt,
     },
   };
 };
@@ -623,8 +635,14 @@ export const getProducts = async (req, res) => {
       andConditions.push({ featured: true });
     }
 
+    const now = new Date();
+    await publishDueScheduledProducts(now);
+
     // Note: For newArrival === 'true', eligibility uses buildPublicProductVisibilityFilter
-    // ordered strictly by original creation timestamp (latest 12) rather than manual newArrival flags.
+    // and the automatic 7-day publication window (no maximum product count limit).
+    if (isNewArrivalsQuery) {
+      andConditions.push(buildSevenDayNewWindowFilter(now));
+    }
 
     // 6. Safe Search across title, handle, subCategory, fit, and swipeCategory
     if (search && String(search).trim()) {
@@ -641,9 +659,6 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    const now = new Date();
-    await publishDueScheduledProducts(now);
-
     // 7. Public storefront product visibility: exclude deleted, inactive, drafts, and un-elapsed scheduled items
     andConditions.push(buildPublicProductVisibilityFilter(now));
 
@@ -651,40 +666,31 @@ export const getProducts = async (req, res) => {
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const requestedLimit = parseInt(limit, 10);
-    const MAX_NEW_ARRIVALS = 12;
 
     if (isNewArrivalsQuery) {
-      const effectiveNewLimit = Math.min(
-        MAX_NEW_ARRIVALS,
-        Math.max(1, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : MAX_NEW_ARRIVALS)
+      const newArrivalsLimit = Math.min(
+        500,
+        Math.max(1, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 100)
       );
-      const skip = (pageNum - 1) * effectiveNewLimit;
-      if (skip >= MAX_NEW_ARRIVALS) {
-        res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.set('Pragma', 'no-cache');
-        res.set('Expires', '0');
-        return res.status(200).json({
-          success: true,
-          count: 0,
-          data: [],
-        });
-      }
-      const boundedLimit = Math.min(effectiveNewLimit, MAX_NEW_ARRIVALS - skip);
+      const skip = (pageNum - 1) * newArrivalsLimit;
       const products = await Product.find(filter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort({ publishedAt: -1, createdAt: -1, _id: -1 })
         .skip(skip)
-        .limit(boundedLimit)
+        .limit(newArrivalsLimit)
         .lean();
 
       const cleanedProducts = products
-        .filter((p) => isProductPubliclyVisible(p, now))
+        .filter((p) => isProductPubliclyVisible(p, now) && isWithinNewTagWindow(p, now))
         .map((p) =>
-          sanitizePublicProductInventory({
-            ...p,
-            details: sanitizeProductDetails(p.details),
-            shipping: sanitizeProductShipping(p.shipping),
-            selectStory: sanitizeProductSelectStory(p.selectStory, p),
-          })
+          applyEffectiveProductTagline(
+            sanitizePublicProductInventory({
+              ...p,
+              details: sanitizeProductDetails(p.details),
+              shipping: sanitizeProductShipping(p.shipping),
+              selectStory: sanitizeProductSelectStory(p.selectStory, p),
+            }),
+            now
+          )
         );
 
       res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -711,19 +717,22 @@ export const getProducts = async (req, res) => {
     }
 
     // 6. Pagination & High-performance Lean Query Execution
-    const limitNum = Math.min(100, Math.max(1, requestedLimit || 100));
+    const limitNum = Math.min(500, Math.max(1, requestedLimit || 100));
     const skip = (pageNum - 1) * limitNum;
 
     const products = await query.skip(skip).limit(limitNum).lean();
     const cleanedProducts = products
       .filter((p) => isProductPubliclyVisible(p, now))
       .map((p) =>
-        sanitizePublicProductInventory({
-          ...p,
-          details: sanitizeProductDetails(p.details),
-          shipping: sanitizeProductShipping(p.shipping),
-          selectStory: sanitizeProductSelectStory(p.selectStory, p),
-        })
+        applyEffectiveProductTagline(
+          sanitizePublicProductInventory({
+            ...p,
+            details: sanitizeProductDetails(p.details),
+            shipping: sanitizeProductShipping(p.shipping),
+            selectStory: sanitizeProductSelectStory(p.selectStory, p),
+          }),
+          now
+        )
       );
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -832,7 +841,10 @@ export const getProductByHandleOrId = async (req, res) => {
       });
     }
 
-    const prodObj = sanitizePublicProductInventory({ ...product });
+    const prodObj = applyEffectiveProductTagline(
+      sanitizePublicProductInventory({ ...product }),
+      now
+    );
     prodObj.details = sanitizeProductDetails(prodObj.details);
     prodObj.shipping = sanitizeProductShipping(prodObj.shipping);
     prodObj.selectStory = sanitizeProductSelectStory(prodObj.selectStory, prodObj);
@@ -907,6 +919,8 @@ export const getAdminProducts = async (req, res) => {
     const cleanedProducts = products.map((p) => ({
       ...p,
       details: sanitizeProductDetails(p.details),
+      effectiveBadge: resolveEffectiveProductBadge(p, now),
+      isNewTagActive: isWithinNewTagWindow(p, now),
     }));
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -1028,6 +1042,11 @@ export const createProduct = async (req, res) => {
     delete data._id;
     delete data.createdAt;
     delete data.updatedAt;
+    delete data.publishedAt;
+
+    if (data.badge === undefined || data.badge === null) {
+      data.badge = 'NEW';
+    }
 
     if (!data.title || !data.price) {
       return res.status(400).json({
@@ -1208,10 +1227,11 @@ export const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
     const updates = { ...req.body };
-    // Never allow product edits to mutate original creation timestamp or immutable identity
+    // Never allow product edits to mutate original creation/publication timestamp or immutable identity
     delete updates._id;
     delete updates.createdAt;
     delete updates.updatedAt;
+    delete updates.publishedAt;
 
     if (updates.title) {
       updates.title = String(updates.title).toUpperCase().trim();

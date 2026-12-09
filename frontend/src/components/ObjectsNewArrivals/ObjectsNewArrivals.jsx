@@ -8,6 +8,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -285,27 +286,20 @@ export default function ObjectsNewArrivals({ activeSizeCardKey, onSizeCardChange
 
     const fetchObjects = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=24&t=${Date.now()}`, {
+        const res = await fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=500&t=${Date.now()}`, {
           cache: 'no-store',
           signal: controller.signal,
         });
         const json = await res.json();
         const dbItems = res.ok && json.success && Array.isArray(json.data) ? json.data : [];
+        const nowMs = Date.now();
 
-        // Sort newest added products first
-        const sorted = [...dbItems].sort((a, b) => {
-          const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        // Sort newest added products first (no 12-item cutoff; badge respects 7-day expiry)
+        const combined = [...dbItems].sort((a, b) => {
+          const dateA = (a.publishedAt || a.createdAt) ? new Date(a.publishedAt || a.createdAt).getTime() : 0;
+          const dateB = (b.publishedAt || b.createdAt) ? new Date(b.publishedAt || b.createdAt).getTime() : 0;
           return dateB - dateA;
         });
-
-        // Priority condition: explicit new arrivals first, then other latest products
-        const markedArrivals = sorted.filter((p) => p.newArrival === true);
-        const otherLatest = sorted.filter((p) => !p.newArrival);
-        const dbList = [...markedArrivals, ...otherLatest];
-
-        // Ensure exactly latest 12 products
-        const combined = dbList.slice(0, 12);
 
         const mapped = combined.map((p) => ({
           id: p._id || p.id,
@@ -322,7 +316,9 @@ export default function ObjectsNewArrivals({ activeSizeCardKey, onSizeCardChange
           comparePrice: p.comparePrice,
           images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
           thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
-          badge: p.badge || (p.newArrival ? 'New' : ''),
+          badge: getEffectiveProductBadge(p, nowMs),
+          publishedAt: p.publishedAt || null,
+          createdAt: p.createdAt || null,
           availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
           ...extractProductInventoryFields(p),
         }));

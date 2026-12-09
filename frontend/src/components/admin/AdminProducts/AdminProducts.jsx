@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { FiTrash2 } from 'react-icons/fi';
 import { formatIstDateParts } from '@/lib/istDateUtils';
 import { computeInventorySummary } from '@/lib/inventoryUtils';
+import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import './AdminProducts.css';
 
 export default function AdminProducts({
@@ -214,13 +215,19 @@ export default function AdminProducts({
                       )}
                     </td>
                     <td>
-                      {p.badge ? (
-                        <span className="admin-badge admin-badge--badge">
-                          {p.badge}
-                        </span>
-                      ) : (
-                        <span style={{ color: '#94a3b8' }}>—</span>
-                      )}
+                      {(() => {
+                        const effectiveBadge =
+                          p.effectiveBadge !== undefined
+                            ? p.effectiveBadge
+                            : getEffectiveProductBadge(p);
+                        return effectiveBadge ? (
+                          <span className="admin-badge admin-badge--badge">
+                            {effectiveBadge}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94a3b8' }}>—</span>
+                        );
+                      })()}
                     </td>
                     <td>
                       {(() => {

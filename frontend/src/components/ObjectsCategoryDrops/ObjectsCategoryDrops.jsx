@@ -9,6 +9,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -678,7 +679,9 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
                 regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
                 price: p.price,
                 comparePrice: p.comparePrice,
-                badge: p.badge || '',
+                badge: getEffectiveProductBadge(p),
+                publishedAt: p.publishedAt || null,
+                createdAt: p.createdAt || null,
                 images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
                 thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
                 availableSizes:

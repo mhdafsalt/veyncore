@@ -37,6 +37,7 @@ import {
   getEnabledShadesAccessories,
   resolveSelectedAccessoriesFromEnabled,
 } from '@/lib/shadesAccessories';
+import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -1804,6 +1805,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   }, [hasColorSpecificImages, selectedColorMedia, product?.productMedia]);
 
   const currentUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
+  const effectiveProductBadge = useMemo(
+    () => getEffectiveProductBadge(product),
+    [product]
+  );
+
   const shareText = encodeURIComponent(`Check out ${product.title} on VEYNCORE`);
 
   return (
@@ -1827,7 +1833,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
           <ProductGallerySection
             productKey={galleryProductKey}
             productTitle={product?.title}
-            productBadge={product?.badge}
+            productBadge={effectiveProductBadge}
             productGif={hasColorSpecificImages ? '' : product?.productGif}
             productMediaType={hasColorSpecificImages ? '' : product?.productMediaType}
             productMedia={galleryProductMedia}
@@ -2463,7 +2469,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
             </div>
 
             <div className="product-related__grid">
-              {relatedProducts.map((rel) => (
+              {relatedProducts.map((rel) => {
+                const relBadge = getEffectiveProductBadge(rel);
+                return (
                 <article key={rel.handle} className="product-related-card">
                   <Link
                     href={`/products/${rel.handle}`}
@@ -2493,9 +2501,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       className="product-related-card__image"
                       loading="lazy"
                     />
-                    {rel.badge && (
+                    {relBadge && (
                       <span className="product-related-card__badge">
-                        <ProductBadgeContent badge={rel.badge} />
+                        <ProductBadgeContent badge={relBadge} />
                       </span>
                     )}
                   </Link>
@@ -2530,7 +2538,8 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
