@@ -527,10 +527,10 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
           }`}
           onClick={handleDirectWhatsAppClick}
           disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
-          aria-label="Direct WhatsApp Order"
+          aria-label="Order via WhatsApp"
         >
           <FaWhatsapp className="mobile-quick-buy__whatsapp-icon" size={20} aria-hidden="true" />
-          <span>{isAllSoldOut ? 'Currently Sold Out' : 'Direct WhatsApp Order'}</span>
+          <span>{isAllSoldOut ? 'Currently Sold Out' : 'Order via WhatsApp'}</span>
         </button>
       </div>
     </div>

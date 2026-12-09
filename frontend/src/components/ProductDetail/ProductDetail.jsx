@@ -2156,12 +2156,12 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       ? 'product-btn--disabled'
                       : ''
                   }`}
-                  aria-label="Direct WhatsApp Order"
+                  aria-label="Order via WhatsApp"
                   onClick={handleDirectWhatsAppClick}
                 >
                   <FaWhatsapp className="product-btn__whatsapp-icon" size={22} aria-hidden="true" />
                   <span className="product-btn__text">
-                    {isAllSoldOut || isSelectedColorSoldOut ? 'Currently Sold Out' : 'Direct WhatsApp Order'}
+                    {isAllSoldOut || isSelectedColorSoldOut ? 'Currently Sold Out' : 'Order via WhatsApp'}
                   </span>
                 </button>
               </div>

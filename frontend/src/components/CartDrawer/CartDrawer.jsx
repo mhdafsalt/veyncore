@@ -662,12 +662,12 @@ export default function CartDrawer() {
               <button
                 type="button"
                 className="cart-drawer__whatsapp-btn"
-                aria-label="Direct WhatsApp Order"
+                aria-label="Order via WhatsApp"
                 onClick={handleDirectWhatsAppClick}
               >
                 <FaWhatsapp className="cart-drawer__whatsapp-icon" size={24} aria-hidden="true" />
                 <span className="cart-drawer__whatsapp-btn-text">
-                  Direct WhatsApp Order
+                  Order via WhatsApp
                 </span>
               </button>
             </div>
