@@ -9,6 +9,8 @@ import analyticsRoutes from './analytics.routes.js';
 import launchSaleRoutes from './launchSale.routes.js';
 import orderRoutes from './order.routes.js';
 import couponRoutes from './coupon.routes.js';
+import whatsappRoutes from '../modules/whatsapp/routes/whatsapp.routes.js';
+import razorpayRoutes from '../modules/razorpay/routes/razorpay.routes.js';
 
 const router = Router();
 
@@ -23,5 +25,7 @@ router.use('/health', healthRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/launch-sales', launchSaleRoutes);
 router.use('/coupons', couponRoutes);
+router.use('/whatsapp', whatsappRoutes);
+router.use('/webhooks', razorpayRoutes);
 
 export default router;

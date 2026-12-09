@@ -39,7 +39,7 @@ const isKeralaPincode = (pincode) => {
 /**
  * Validate discount code against database Coupon records with full verified cart item matching
  */
-const evaluateDiscount = async (code, resolvedItems, subtotal) => {
+export const evaluateDiscount = async (code, resolvedItems, subtotal) => {
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!cleanCode || subtotal <= 0) {
     return { valid: false, code: '', amount: 0, details: null };
@@ -66,7 +66,7 @@ const VC_ORDER_FORMAT = /^VC-\d{8}-\d{4}$/;
 /**
  * Generate a guaranteed unique order reference.
  */
-const generateUniqueOrderNumber = async (requestedRef = '') => {
+export const generateUniqueOrderNumber = async (requestedRef = '') => {
   const cleanRequested = String(requestedRef || '').trim().toUpperCase();
   if (cleanRequested && VC_ORDER_FORMAT.test(cleanRequested)) {
     const exists = await Order.exists({ orderNumber: cleanRequested });
@@ -107,7 +107,7 @@ const syncProductSummaryFields = async (productDoc) => {
  * Atomically reserves requested quantity for a single product + color + size in MongoDB.
  * Uses conditional $expr so stock - reservedStock >= qty must hold at write time.
  */
-const atomicReserveStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
+export const atomicReserveStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0) return null;
@@ -268,7 +268,7 @@ const atomicReserveStock = async ({ productId, colorId = '', variantId = '', siz
 /**
  * Releases previously reserved stock cleanly (never lets reservedStock go negative).
  */
-const atomicReleaseReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
+export const atomicReleaseReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0 || !productId) return null;
@@ -398,7 +398,7 @@ const atomicReleaseReservedStock = async ({ productId, colorId = '', variantId =
 /**
  * Commits a reservation on order confirmation/processing (deducts physical stock & clears reservation).
  */
-const atomicCommitReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
+export const atomicCommitReservedStock = async ({ productId, colorId = '', variantId = '', size, quantity, inventoryMode }) => {
   const normalizedSize = normalizeSizeName(size) || 'ONE SIZE';
   const qty = Math.floor(Number(quantity) || 0);
   if (qty <= 0 || !productId) return null;

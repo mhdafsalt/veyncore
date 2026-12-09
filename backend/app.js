@@ -77,8 +77,17 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
-// Standard body-parsing middleware
-app.use(express.json());
+// Standard body-parsing middleware (capture rawBody only on webhook paths for HMAC signature verification)
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      const url = String(req.originalUrl || req.url || '');
+      if (url.includes('/whatsapp/webhook') || url.includes('/webhooks/razorpay')) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 
 // Database connection & route-gating middleware (optimized for Vercel Serverless)

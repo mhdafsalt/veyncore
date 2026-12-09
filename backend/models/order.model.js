@@ -310,8 +310,15 @@ const orderSchema = new mongoose.Schema(
     },
     paymentMethod: {
       type: String,
-      enum: ['whatsapp_cod', 'whatsapp_upi', 'manual'],
+      enum: ['whatsapp_cod', 'whatsapp_upi', 'manual', 'razorpay', 'razorpay_link', 'razorpay_qr'],
       default: 'whatsapp_cod',
+    },
+    paymentDetails: {
+      razorpayOrderId: { type: String, trim: true, default: '' },
+      razorpayPaymentId: { type: String, trim: true, default: '' },
+      razorpayPaymentLinkId: { type: String, trim: true, default: '' },
+      razorpayQrId: { type: String, trim: true, default: '' },
+      paidAt: { type: Date, default: null },
     },
     whatsappHandoffAt: {
       type: Date,
