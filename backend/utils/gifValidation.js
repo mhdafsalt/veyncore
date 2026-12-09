@@ -182,11 +182,11 @@ export const inspectUnifiedMediaBuffer = (file) => {
   }
 
   // Enforce strict category boundary so PNG/JPG cannot masquerade as .gif and images cannot masquerade as .mp4/.mov
-  const expectsGif = rawExt === 'gif' || mime === 'image/gif';
+  const expectsGif = rawExt === 'gif' || mime === 'image/gif' || mime === 'image/x-gif';
   const expectsVideo = rawExt === 'mp4' || rawExt === 'mov' || mime.startsWith('video/');
   const expectsStaticImage =
     ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(rawExt) ||
-    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif');
+    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif' && mime !== 'image/x-gif');
 
   if (expectsGif && detectedSig !== 'gif') {
     return {
@@ -208,7 +208,7 @@ export const inspectUnifiedMediaBuffer = (file) => {
   }
 
   if (detectedSig === 'gif') {
-    if (!isGenericMime && mime !== 'image/gif') {
+    if (!isGenericMime && mime !== 'image/gif' && mime !== 'image/x-gif') {
       return {
         valid: false,
         message: `${originalName}: Invalid MIME type "${mime}" for GIF file.`,

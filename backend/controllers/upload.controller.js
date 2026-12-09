@@ -129,7 +129,19 @@ const persistMediaBuffer = async (file, req, options = {}) => {
       cloudinaryOptions.format = 'gif';
     }
 
-    const cloudinaryResult = await uploadBufferToCloudinary(file.buffer, cloudinaryOptions);
+    let cloudinaryResult;
+    try {
+      cloudinaryResult = await uploadBufferToCloudinary(file.buffer, cloudinaryOptions);
+    } catch (cloudErr) {
+      const rawErrMsg = String(cloudErr?.message || '');
+      if (/file size too large/i.test(rawErrMsg) && /10485760/.test(rawErrMsg)) {
+        const sizeMb = (Number(file.size || 0) / (1024 * 1024)).toFixed(1);
+        throw new Error(
+          `${originalName}: ${sizeMb} MB exceeds the Cloudinary account's 10 MB image/GIF plan limit. Choose a GIF up to 10 MB or upgrade your Cloudinary plan to allow up to 15 MB.`
+        );
+      }
+      throw cloudErr;
+    }
 
     savedUrl = cloudinaryResult.secure_url;
     savedFullUrl = cloudinaryResult.secure_url;

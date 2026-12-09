@@ -143,11 +143,11 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
     return { valid: false, message: `${name}: Unsupported MIME type "${mime}".` };
   }
 
-  const expectsGif = ext === 'gif' || mime === 'image/gif';
+  const expectsGif = ext === 'gif' || mime === 'image/gif' || mime === 'image/x-gif';
   const expectsVideo = ext === 'mp4' || ext === 'mov' || mime.startsWith('video/');
   const expectsStaticImage =
     ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(ext) ||
-    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif');
+    (!isGenericMime && mime.startsWith('image/') && mime !== 'image/gif' && mime !== 'image/x-gif');
 
   if (expectsGif && sig !== 'gif') {
     return { valid: false, message: `${name}: Invalid GIF file signature.` };
@@ -166,7 +166,7 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
         message: `${name}: Animated GIFs cannot be added here. Allowed photo formats: ${allowedSummary}.`,
       };
     }
-    if (!isGenericMime && mime !== 'image/gif') {
+    if (!isGenericMime && mime !== 'image/gif' && mime !== 'image/x-gif') {
       return { valid: false, message: `${name}: Invalid MIME type for GIF.` };
     }
     if (size > MAX_IMAGE_OR_GIF_BYTES) {
@@ -410,13 +410,18 @@ const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) 
     '',
     onProgress,
     registerXhr,
-    entry.mediaCategory === 'mp4' ? 180000 : 120000
+    entry.mediaCategory === 'mp4' || entry.mediaCategory === 'gif' ? 180000 : 120000
   );
 
   if (!cloudResp.ok || !cloudResp.json?.secure_url) {
-    throw new Error(
-      cloudResp.json?.error?.message || `${entry.file.name}: Cloud media conversion failed.`
-    );
+    const rawCloudErr = String(cloudResp.json?.error?.message || '');
+    if (/file size too large/i.test(rawCloudErr) && /10485760/.test(rawCloudErr)) {
+      const sizeMb = (Number(entry.file.size || 0) / (1024 * 1024)).toFixed(1);
+      throw new Error(
+        `${entry.file.name}: ${sizeMb} MB exceeds the Cloudinary account's 10 MB image/GIF plan limit. Choose a GIF up to 10 MB or upgrade your Cloudinary plan to allow up to 15 MB.`
+      );
+    }
+    throw new Error(rawCloudErr || `${entry.file.name}: Cloud media upload failed.`);
   }
 
   const regResp = await fetch(`${API_BASE_URL}/api/upload/register-cloudinary`, {
@@ -513,36 +518,58 @@ export async function uploadMediaFilesBatch({
         onRegisterXhr
       );
 
-      const assets = Array.isArray(resp.json?.uploaded) ? resp.json.uploaded : [];
-      if (Array.isArray(resp.json?.failed)) {
-        for (const failItem of resp.json.failed) {
-          errors.push(failItem.message || `${failItem.filename}: Upload failed.`);
+      if (resp.status === 413) {
+        // Retry individually via direct signed Cloudinary upload if proxy rejected batch payload
+        for (let i = 0; i < validEntries.length; i += 1) {
+          const entry = validEntries[i];
+          try {
+            const directResult = await tryDirectCloudinaryUpload(entry, token, onProgress, onRegisterXhr);
+            if (directResult.supported && directResult.data?.url) {
+              uploadedEntries.push({
+                asset: directResult.data,
+                fingerprint: entry.fingerprint,
+                localFile: entry.file,
+                canLocalPreview: entry.canLocalPreview,
+              });
+            } else {
+              errors.push(`${entry.originalName}: Exceeds server upload size limit.`);
+            }
+          } catch (fallbackErr) {
+            errors.push(`${entry.originalName}: ${fallbackErr?.message || 'Upload failed.'}`);
+          }
         }
-      }
-      if (!resp.ok && assets.length === 0) {
-        throw new Error(resp.json?.message || 'Batch media upload failed.');
-      }
-
-      const matched = new Set();
-      for (const asset of assets) {
-        let matchIdx = validEntries.findIndex(
-          (v, idx) =>
-            !matched.has(idx) &&
-            (asset.originalName === v.file.name || asset.originalName === v.originalName)
-        );
-        if (matchIdx < 0) {
-          matchIdx = validEntries.findIndex((_, idx) => !matched.has(idx));
+      } else {
+        const assets = Array.isArray(resp.json?.uploaded) ? resp.json.uploaded : [];
+        if (Array.isArray(resp.json?.failed)) {
+          for (const failItem of resp.json.failed) {
+            errors.push(failItem.message || `${failItem.filename}: Upload failed.`);
+          }
         }
-        const entry = matchIdx >= 0 ? validEntries[matchIdx] : null;
-        if (matchIdx >= 0) matched.add(matchIdx);
+        if (!resp.ok && assets.length === 0) {
+          throw new Error(resp.json?.message || 'Batch media upload failed.');
+        }
 
-        if (asset?.url) {
-          uploadedEntries.push({
-            asset,
-            fingerprint: entry?.fingerprint || '',
-            localFile: entry?.file || null,
-            canLocalPreview: Boolean(entry?.canLocalPreview),
-          });
+        const matched = new Set();
+        for (const asset of assets) {
+          let matchIdx = validEntries.findIndex(
+            (v, idx) =>
+              !matched.has(idx) &&
+              (asset.originalName === v.file.name || asset.originalName === v.originalName)
+          );
+          if (matchIdx < 0) {
+            matchIdx = validEntries.findIndex((_, idx) => !matched.has(idx));
+          }
+          const entry = matchIdx >= 0 ? validEntries[matchIdx] : null;
+          if (matchIdx >= 0) matched.add(matchIdx);
+
+          if (asset?.url) {
+            uploadedEntries.push({
+              asset,
+              fingerprint: entry?.fingerprint || '',
+              localFile: entry?.file || null,
+              canLocalPreview: Boolean(entry?.canLocalPreview),
+            });
+          }
         }
       }
     } catch (batchErr) {
@@ -601,7 +628,7 @@ export async function uploadMediaFilesBatch({
             token,
             onFilePct,
             onRegisterXhr,
-            entry.mediaCategory === 'mp4' ? 180000 : 120000
+            entry.mediaCategory === 'mp4' || entry.mediaCategory === 'gif' ? 180000 : 120000
           );
 
           if (resp.status === 413) {
@@ -634,7 +661,11 @@ export async function uploadMediaFilesBatch({
           });
         }
       } catch (singleErr) {
-        errors.push(`${entry.originalName}: ${singleErr?.message || 'Upload failed.'}`);
+        const rawErrMsg = String(singleErr?.message || 'Upload failed.');
+        const hasNamePrefix =
+          entry.originalName &&
+          rawErrMsg.toLowerCase().startsWith(entry.originalName.toLowerCase());
+        errors.push(hasNamePrefix ? rawErrMsg : `${entry.originalName}: ${rawErrMsg}`);
       }
     }
   }

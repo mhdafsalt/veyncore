@@ -73,6 +73,7 @@ const fileFilter = (req, file, cb) => {
       mime === 'image/heif' ||
       mime === 'image/heif-sequence' ||
       mime === 'image/gif' ||
+      mime === 'image/x-gif' ||
       mime === 'video/mp4' ||
       mime === 'application/mp4' ||
       mime === 'video/quicktime' ||
