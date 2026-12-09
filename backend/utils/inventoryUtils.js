@@ -215,13 +215,13 @@ const getVideoPosterImageUrl = (url = '') => {
   return `${m[1]}so_0,w_800,c_limit,f_jpg/${m[2]}.jpg`;
 };
 
-const UNSUPPORTED_COLOR_MEDIA_EXT_RE = /\.(webm|avi|mkv|wmv|flv|ogv|mov|m4v)(?:\?|#|$)/i;
+const UNSUPPORTED_COLOR_MEDIA_EXT_RE = /\.(webm|avi|mkv|wmv|flv|ogv|m4v)(?:\?|#|$)/i;
 
 export const isColorVideoMediaUrl = (url = '') => {
   const s = String(url || '').trim().toLowerCase();
   if (!s) return false;
-  if (/^data:video\/mp4\b/i.test(s)) return true;
-  if (/\.mp4(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=mp4\b/i.test(s)) return true;
+  if (/^data:video\/(?:mp4|quicktime)\b/i.test(s)) return true;
+  if (/\.(?:mp4|mov)(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=(?:mp4|mov)\b/i.test(s)) return true;
   if (s.includes('/video/upload/') && !/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
   return false;
 };

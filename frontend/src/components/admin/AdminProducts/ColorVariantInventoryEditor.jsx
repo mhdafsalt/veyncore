@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
 import {
@@ -43,6 +44,8 @@ export default function ColorVariantInventoryEditor({
   const [sizeDrafts, setSizeDrafts] = useState({});
   const [urlDrafts, setUrlDrafts] = useState({});
   const [urlInputOpenMap, setUrlInputOpenMap] = useState({});
+  const [urlVerifyingColorId, setUrlVerifyingColorId] = useState('');
+  const [urlPreviewFailedMap, setUrlPreviewFailedMap] = useState({});
   const [uploadingColorId, setUploadingColorId] = useState('');
   const [uploadProgressMap, setUploadProgressMap] = useState({});
   const [uploadLabelMap, setUploadLabelMap] = useState({});
@@ -54,6 +57,7 @@ export default function ColorVariantInventoryEditor({
   const [dragOverTarget, setDragOverTarget] = useState(null);
   const [dropZoneActiveColorId, setDropZoneActiveColorId] = useState('');
 
+  const fileInputRefsMap = useRef(new Map());
   const localPreviewUrlsRef = useRef(new Map());
   const fingerprintByColorUrlRef = useRef(new Map());
   const uploadedFingerprintsByColorRef = useRef(new Map());
@@ -762,6 +766,12 @@ export default function ColorVariantInventoryEditor({
     } finally {
       activeUploadLockRef.current = false;
       activeXhrRef.current = null;
+      const inputEl = fileInputRefsMap.current.get(colorId);
+      if (inputEl) {
+        try {
+          inputEl.value = '';
+        } catch {}
+      }
       setUploadingColorId('');
       setUploadProgressMap((prev) => {
         const next = { ...prev };
@@ -776,30 +786,104 @@ export default function ColorVariantInventoryEditor({
     }
   };
 
-  const handleAddColorImageUrl = (colorId) => {
+  const handleAddColorImageUrl = async (colorId) => {
     const rawUrl = String(urlDrafts[colorId] || '').trim();
-    if (!rawUrl) return;
+    if (!rawUrl || urlVerifyingColorId) return;
     if (onInventoryError) onInventoryError('');
     setColorUploadErrors((prev) => ({ ...prev, [colorId]: [] }));
+    setColorUploadNotices((prev) => ({ ...prev, [colorId]: null }));
 
-    if (/^(javascript|vbscript|data:text):/i.test(rawUrl) || /\.(webm|avi|mkv|wmv|flv|ogv|mov|m4v)(?:\?|#|$)/i.test(rawUrl)) {
-      const errMsg = 'Unsupported URL format. Use JPG, PNG, WebP, GIF, or MP4 links.';
+    if (/^(javascript|vbscript|data:text):/i.test(rawUrl)) {
+      const errMsg = 'Unsafe URL scheme is not allowed.';
       setColorUploadErrors((prev) => ({ ...prev, [colorId]: [errMsg] }));
       return;
     }
 
-    const newItem = buildColorMediaItem(rawUrl, 0);
+    if (!rawUrl.startsWith('/') && !/^https?:\/\/\S+/i.test(rawUrl) && !/^data:(?:image|video)\//i.test(rawUrl)) {
+      const errMsg = 'Enter a valid https:// media URL or /uploads/ path pointing directly to an image, GIF, or MP4/MOV video.';
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: [errMsg] }));
+      return;
+    }
+
+    if (/\.(?:webm|avi|mkv|wmv|flv|ogv|m4v|svg|pdf|html?|php|aspx?)(?:\?|#|$)/i.test(rawUrl.split(/[?#]/)[0])) {
+      const errMsg = 'Unsupported URL format. Paste a direct JPG, PNG, WebP, GIF, MP4, or MOV media link (not a webpage or unsupported file).';
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: [errMsg] }));
+      return;
+    }
+
+    setUrlVerifyingColorId(colorId);
+    let verifiedEntry = null;
+    try {
+      const token =
+        typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
+      const res = await fetch(`${API_BASE_URL}/api/upload/verify-media-url`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ url: rawUrl, allowImages: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.valid) {
+        const msg =
+          json?.message ||
+          'This URL does not point to a valid, reachable image (JPG/PNG/WebP), GIF, or video (MP4/MOV).';
+        setColorUploadErrors((prev) => ({ ...prev, [colorId]: [msg] }));
+        setColorUploadNotices((prev) => ({
+          ...prev,
+          [colorId]: { type: 'error', text: msg },
+        }));
+        return;
+      }
+      verifiedEntry = {
+        url: json.url || rawUrl,
+        mediaType:
+          json.mediaType === 'mp4'
+            ? 'video'
+            : json.mediaType === 'gif'
+            ? 'gif'
+            : json.mediaType === 'image'
+            ? 'image'
+            : '',
+        format: json.format || '',
+      };
+    } catch {
+      const errMsg = 'Unable to verify that media URL right now. Please check the link and try again.';
+      setColorUploadErrors((prev) => ({ ...prev, [colorId]: [errMsg] }));
+      return;
+    } finally {
+      setUrlVerifyingColorId('');
+    }
+
+    const newItem = buildColorMediaItem(verifiedEntry || rawUrl, 0);
     if (!newItem) return;
 
+    let added = false;
     syncFormColorVariants((curr) =>
       curr.map((c) => {
         if (c.colorId !== colorId) return c;
         const existingMedia = getColorVariantMedia(c);
         if (existingMedia.some((m) => m.url === newItem.url)) return c;
+        added = true;
         return syncColorMediaArray(c, [...existingMedia, newItem]);
       })
     );
+    if (added) {
+      setColorUploadNotices((prev) => ({
+        ...prev,
+        [colorId]: {
+          type: 'success',
+          text: `✓ Added ${newItem.type === 'video' ? 'video' : newItem.type === 'gif' ? 'GIF' : 'image'} URL`,
+        },
+      }));
+    }
     setUrlDrafts((prev) => ({ ...prev, [colorId]: '' }));
+    setUrlPreviewFailedMap((prev) => {
+      const next = { ...prev };
+      delete next[colorId];
+      return next;
+    });
     setUrlInputOpenMap((prev) => ({ ...prev, [colorId]: false }));
   };
 
@@ -995,9 +1079,15 @@ export default function ColorVariantInventoryEditor({
           const colorUploadLabel = uploadLabelMap[color.colorId] || 'Uploading media...';
           const perColorErrors = colorUploadErrors[color.colorId] || [];
           const perColorNotice = colorUploadNotices[color.colorId] || null;
-          const imageInputId = `color-image-input-${color.colorId}`;
-          const gifInputId = `color-gif-input-${color.colorId}`;
-          const mp4InputId = `color-mp4-input-${color.colorId}`;
+          const mediaInputId = `color-unified-media-input-${color.colorId}`;
+          const draftUrl = String(urlDrafts[color.colorId] || '').trim();
+          const showDraftUrlPreview =
+            Boolean(urlInputOpenMap[color.colorId]) &&
+            Boolean(draftUrl) &&
+            (/^https?:\/\/\S+/i.test(draftUrl) || draftUrl.startsWith('/')) &&
+            !/\.(?:html?|php|aspx?|pdf)(?:\?|#|$)/i.test(draftUrl.split(/[?#]/)[0]) &&
+            !urlPreviewFailedMap[color.colorId];
+          const draftUrlIsVideo = showDraftUrlPreview && isColorVideoUrl(draftUrl);
 
           return (
             <section
@@ -1182,24 +1272,25 @@ export default function ColorVariantInventoryEditor({
 
                   <div className="color-variant-card__images-actions">
                     <label
-                      htmlFor={imageInputId}
-                      data-testid={`color-upload-images-btn-${color.colorId}`}
+                      htmlFor={mediaInputId}
+                      data-testid={`color-upload-media-btn-${color.colorId}`}
                       className={`color-variant-card__upload-btn ${
                         isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
                       }`}
                     >
                       <input
-                        id={imageInputId}
+                        id={mediaInputId}
+                        ref={(el) => {
+                          if (el) fileInputRefsMap.current.set(color.colorId, el);
+                          else fileInputRefsMap.current.delete(color.colorId);
+                        }}
                         type="file"
-                        accept="image/*,.jpg,.jpeg,.png,.webp,.heic,.heif"
+                        accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp4,.mov"
                         multiple
                         className="color-variant-card__file-input"
                         disabled={Boolean(uploadingColorId)}
                         onChange={(e) => {
                           const picked = e.target.files ? Array.from(e.target.files) : [];
-                          try {
-                            e.target.value = '';
-                          } catch {}
                           if (picked.length > 0) {
                             handleUploadColorImages(color.colorId, picked, {
                               allowGif: true,
@@ -1208,71 +1299,12 @@ export default function ColorVariantInventoryEditor({
                           }
                         }}
                       />
-                      {isColorUploading ? `Uploading (${colorPct}%)...` : '+ Upload Images'}
-                    </label>
-
-                    <label
-                      htmlFor={gifInputId}
-                      data-testid={`color-upload-gif-btn-${color.colorId}`}
-                      className={`color-variant-card__upload-btn color-variant-card__upload-btn--secondary ${
-                        isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
-                      }`}
-                    >
-                      <input
-                        id={gifInputId}
-                        type="file"
-                        accept="image/gif,.gif"
-                        multiple
-                        className="color-variant-card__file-input"
-                        disabled={Boolean(uploadingColorId)}
-                        onChange={(e) => {
-                          const picked = e.target.files ? Array.from(e.target.files) : [];
-                          try {
-                            e.target.value = '';
-                          } catch {}
-                          if (picked.length > 0) {
-                            handleUploadColorImages(color.colorId, picked, {
-                              allowGif: true,
-                              allowVideo: false,
-                            });
-                          }
-                        }}
-                      />
-                      + Upload GIF
-                    </label>
-
-                    <label
-                      htmlFor={mp4InputId}
-                      data-testid={`color-upload-mp4-btn-${color.colorId}`}
-                      className={`color-variant-card__upload-btn color-variant-card__upload-btn--secondary ${
-                        isColorUploading ? 'color-variant-card__upload-btn--busy' : ''
-                      }`}
-                    >
-                      <input
-                        id={mp4InputId}
-                        type="file"
-                        accept="video/mp4,video/quicktime,.mp4,.mov"
-                        multiple
-                        className="color-variant-card__file-input"
-                        disabled={Boolean(uploadingColorId)}
-                        onChange={(e) => {
-                          const picked = e.target.files ? Array.from(e.target.files) : [];
-                          try {
-                            e.target.value = '';
-                          } catch {}
-                          if (picked.length > 0) {
-                            handleUploadColorImages(color.colorId, picked, {
-                              allowGif: false,
-                              allowVideo: true,
-                            });
-                          }
-                        }}
-                      />
-                      + Upload MP4
+                      {isColorUploading ? `Uploading (${colorPct}%)...` : '+ Upload Media'}
                     </label>
 
                     <button
                       type="button"
+                      data-testid={`color-add-url-btn-${color.colorId}`}
                       className="color-variant-card__url-toggle-btn"
                       onClick={() =>
                         setUrlInputOpenMap((prev) => ({
@@ -1281,13 +1313,13 @@ export default function ColorVariantInventoryEditor({
                         }))
                       }
                     >
-                      {urlInputOpenMap[color.colorId] ? 'Hide Link Input' : '+ Add Media Link'}
+                      {urlInputOpenMap[color.colorId] ? 'Cancel URL' : '+ Add Media URL'}
                     </button>
                   </div>
                 </div>
 
                 <p className="color-variant-card__helper-text">
-                  Upload photos (JPG, PNG, WebP, HEIC), animated GIFs, or MP4/MOV videos for <strong>{colorLabel}</strong>. Drag thumbnails or use arrows to reorder. Only this color&apos;s media appears when customers choose <strong>{colorLabel}</strong>.
+                  Upload photos (JPG, PNG, WebP, HEIC/HEIF), animated GIFs, or MP4/MOV videos for <strong>{colorLabel}</strong>. Drag thumbnails or use arrows to reorder. Only this color&apos;s media appears when customers choose <strong>{colorLabel}</strong>.
                 </p>
 
                 {isColorUploading && (
@@ -1303,29 +1335,69 @@ export default function ColorVariantInventoryEditor({
                 )}
 
                 {urlInputOpenMap[color.colorId] && (
-                  <div className="color-variant-card__url-add">
-                    <input
-                      type="text"
-                      className="admin-form-input color-variant-card__url-input"
-                      placeholder={`Paste image, GIF, or MP4 URL for ${colorLabel}...`}
-                      value={urlDrafts[color.colorId] || ''}
-                      onChange={(e) =>
-                        setUrlDrafts((prev) => ({ ...prev, [color.colorId]: e.target.value }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddColorImageUrl(color.colorId);
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="product-modal__variant-action-btn"
-                      onClick={() => handleAddColorImageUrl(color.colorId)}
-                    >
-                      Add
-                    </button>
+                  <div className="color-variant-card__url-add-wrap">
+                    <div className="color-variant-card__url-add">
+                      <input
+                        type="url"
+                        inputMode="url"
+                        className="admin-form-input color-variant-card__url-input"
+                        placeholder={`Paste direct image, GIF, MP4, or MOV URL for ${colorLabel}...`}
+                        value={urlDrafts[color.colorId] || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setUrlDrafts((prev) => ({ ...prev, [color.colorId]: val }));
+                          setUrlPreviewFailedMap((prev) => {
+                            if (!prev[color.colorId]) return prev;
+                            const next = { ...prev };
+                            delete next[color.colorId];
+                            return next;
+                          });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddColorImageUrl(color.colorId);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="product-modal__variant-action-btn color-variant-card__url-submit-btn"
+                        disabled={!draftUrl || urlVerifyingColorId === color.colorId}
+                        onClick={() => handleAddColorImageUrl(color.colorId)}
+                      >
+                        {urlVerifyingColorId === color.colorId ? 'Checking...' : 'Add'}
+                      </button>
+                    </div>
+                    {showDraftUrlPreview && (
+                      <div className="color-variant-card__url-preview">
+                        {draftUrlIsVideo ? (
+                          <video
+                            src={draftUrl}
+                            muted
+                            playsInline
+                            controls
+                            preload="metadata"
+                            className="color-variant-card__url-preview-media"
+                            onError={() =>
+                              setUrlPreviewFailedMap((prev) => ({ ...prev, [color.colorId]: true }))
+                            }
+                          />
+                        ) : (
+                          <img
+                            src={draftUrl}
+                            alt={`Preview for ${colorLabel}`}
+                            className="color-variant-card__url-preview-media"
+                            onError={() =>
+                              setUrlPreviewFailedMap((prev) => ({ ...prev, [color.colorId]: true }))
+                            }
+                          />
+                        )}
+                        <span className="color-variant-card__url-preview-hint">
+                          Preview ({draftUrlIsVideo ? 'Video' : isColorGifUrl(draftUrl) ? 'GIF' : 'Image'}) — tap Add to attach to {colorLabel}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1475,7 +1547,7 @@ export default function ColorVariantInventoryEditor({
                   </div>
                 ) : (
                   <p className="color-variant-card__fallback-hint">
-                    No media added for {colorLabel} yet. Tap Upload Images, Upload GIF, or Upload MP4 from Photos or Files.
+                    No media added for {colorLabel} yet. Tap + Upload Media or + Add Media URL to add photos, GIFs, or videos.
                   </p>
                 )}
               </div>

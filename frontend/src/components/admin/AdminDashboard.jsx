@@ -100,6 +100,7 @@ export default function AdminDashboard() {
   // Product Modal State
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [productSubmitError, setProductSubmitError] = useState('');
   const [productFormData, setProductFormData] = useState({
     title: '',
     handle: '',
@@ -214,6 +215,7 @@ export default function AdminDashboard() {
     }
     setIsProductModalOpen(false);
     setEditingProduct(null);
+    setProductSubmitError('');
   }, [cleanupOrphanedSessionUrls]);
 
   // Fetch Overview Metrics
@@ -510,6 +512,7 @@ export default function AdminDashboard() {
       scheduledDate: '',
       scheduledTime: '',
     });
+    setProductSubmitError('');
     setIsProductModalOpen(true);
   };
 
@@ -662,21 +665,28 @@ export default function AdminDashboard() {
       scheduledDate: istInputs.date,
       scheduledTime: istInputs.time,
     });
+    setProductSubmitError('');
     setIsProductModalOpen(true);
   };
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
+    setProductSubmitError('');
     const desiredPublishStatus = productFormData.publishStatus || 'published';
     let scheduledPublishAtIso = null;
 
     if (desiredPublishStatus === 'scheduled') {
       if (!productFormData.scheduledDate || !productFormData.scheduledTime) {
-        showToast('Please select both a scheduled publish date and time (IST).', 'error');
+        const msg = 'Please select both a scheduled publish date and time (IST).';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
         return;
       }
       if (!isFutureIstDateTime(productFormData.scheduledDate, productFormData.scheduledTime)) {
-        showToast('Scheduled publish date and time must be in the future (IST).', 'error');
+        const msg = 'Scheduled publish date and time must be in the future (IST).';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
         return;
       }
       scheduledPublishAtIso = istDateTimeToUtcIso(
@@ -684,7 +694,9 @@ export default function AdminDashboard() {
         productFormData.scheduledTime
       );
       if (!scheduledPublishAtIso) {
-        showToast('Invalid scheduled date or time.', 'error');
+        const msg = 'Invalid scheduled date or time.';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
         return;
       }
     }
@@ -711,10 +723,10 @@ export default function AdminDashboard() {
         .filter(Boolean);
 
       if (!isColorInventoryMode && cleanedImages.length === 0) {
-        showToast(
-          'Please upload at least one image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.',
-          'error'
-        );
+        const msg =
+          'Please upload at least one image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
         setIsSaving(false);
         return;
       }
@@ -729,7 +741,9 @@ export default function AdminDashboard() {
           ? productFormData.colorVariants
           : [];
         if (rawColors.length === 0) {
-          showToast('Please add at least one color variant.', 'error');
+          const msg = 'Please add at least one color variant.';
+          setProductSubmitError(msg);
+          showToast(msg, 'error');
           setIsSaving(false);
           return;
         }
@@ -791,10 +805,10 @@ export default function AdminDashboard() {
         cleanedImages = derivedColorMedia.images;
         derivedColorThumbnail = derivedColorMedia.thumbnail;
         if (cleanedImages.length === 0) {
-          showToast(
-            'Please upload at least one image, GIF, or MP4 inside one of your product colors.',
-            'error'
-          );
+          const msg =
+            'Please upload at least one image, GIF, or MP4 inside one of your product colors.';
+          setProductSubmitError(msg);
+          showToast(msg, 'error');
           setIsSaving(false);
           return;
         }
@@ -803,7 +817,9 @@ export default function AdminDashboard() {
           ? productFormData.sizeVariants
           : [];
         if (rawVariants.length === 0) {
-          showToast('Please configure at least one size variant stock row.', 'error');
+          const msg = 'Please configure at least one size variant stock row.';
+          setProductSubmitError(msg);
+          showToast(msg, 'error');
           setIsSaving(false);
           return;
         }
@@ -965,16 +981,21 @@ export default function AdminDashboard() {
             ? 'Product updated successfully.'
             : 'Product created and listed live!';
         showToast(successMsg, 'success');
+        setProductSubmitError('');
         unsavedMediaUrlsRef.current.clear();
         setIsProductModalOpen(false);
         setEditingProduct(null);
         fetchProducts();
         fetchOverview();
       } else {
-        showToast(data.message || 'Operation failed', 'error');
+        const errMsg = data?.message || 'Unable to save product. Please review your fields and try again.';
+        setProductSubmitError(errMsg);
+        showToast(errMsg, 'error');
       }
     } catch (err) {
-      showToast('Error saving product', 'error');
+      const errMsg = err?.message || 'Network error while saving product. Your form data has been kept.';
+      setProductSubmitError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setIsSaving(false);
     }
@@ -1933,6 +1954,8 @@ export default function AdminDashboard() {
         setFormData={setProductFormData}
         onSubmit={handleSaveProduct}
         isSaving={isSaving}
+        submitError={productSubmitError}
+        onClearSubmitError={() => setProductSubmitError('')}
         siteContent={siteContent}
         products={products}
         onTrackSessionUpload={handleTrackSessionUpload}

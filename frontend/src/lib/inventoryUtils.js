@@ -132,8 +132,8 @@ const computeVariantAvailableStock = (variant) => {
 export const isColorVideoUrl = (url = '') => {
   const s = String(url || '').trim().toLowerCase();
   if (!s) return false;
-  if (/^data:video\/mp4\b/i.test(s)) return true;
-  if (/\.mp4(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=mp4\b/i.test(s)) return true;
+  if (/^data:video\/(?:mp4|quicktime)\b/i.test(s)) return true;
+  if (/\.(?:mp4|mov)(?:\?|#|$)/i.test(s) || /[?&](?:format|f)=(?:mp4|mov)\b/i.test(s)) return true;
   if (s.includes('/video/upload/') && !/(?:^|[\/,])f_gif(?:$|[\/,])/i.test(s)) return true;
   return false;
 };

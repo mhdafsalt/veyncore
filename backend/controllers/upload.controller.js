@@ -24,6 +24,7 @@ import {
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
     const rawUrl = req.body?.url;
+    const allowImages = Boolean(allowMp4 && req.body?.allowImages);
     if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
       return res.status(200).json({
         success: true,
@@ -34,7 +35,7 @@ const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
     }
 
     const result = allowMp4
-      ? await verifyRemoteMediaResource(rawUrl, { allowMp4: true })
+      ? await verifyRemoteMediaResource(rawUrl, { allowMp4: true, allowImages })
       : await verifyRemoteGifResource(rawUrl);
 
     if (!result.valid) {

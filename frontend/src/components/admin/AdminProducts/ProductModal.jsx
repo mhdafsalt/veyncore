@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import UnifiedProductMediaUploader from './UnifiedProductMediaUploader';
 import {
   parseSizes,
@@ -44,6 +44,8 @@ export default function ProductModal({
   setFormData,
   onSubmit,
   isSaving = false,
+  submitError = '',
+  onClearSubmitError = null,
   siteContent = null,
   products = [],
   onTrackSessionUpload = null,
@@ -56,9 +58,12 @@ export default function ProductModal({
   const [isMediaUploading, setIsMediaUploading] = useState(false);
   const [mediaSubmitError, setMediaSubmitError] = useState('');
   const [inventoryError, setInventoryError] = useState('');
+  const [formValidationError, setFormValidationError] = useState('');
+  const [invalidFieldKey, setInvalidFieldKey] = useState('');
   const [pendingRemovalConfirm, setPendingRemovalConfirm] = useState(null);
   const [pendingColorConversion, setPendingColorConversion] = useState(null);
   const [customSizeDraft, setCustomSizeDraft] = useState('');
+  const formBodyRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -68,6 +73,8 @@ export default function ProductModal({
       setIsMediaUploading(false);
       setMediaSubmitError('');
       setInventoryError('');
+      setFormValidationError('');
+      setInvalidFieldKey('');
       setPendingRemovalConfirm(null);
       setPendingColorConversion(null);
       setCustomSizeDraft('');
@@ -976,11 +983,89 @@ export default function ProductModal({
     });
   };
 
+  const scrollToFormElement = (elementId, { focus = false } = {}) => {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    try {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch {
+      el.scrollIntoView();
+    }
+    if (focus && typeof el.focus === 'function') {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        try {
+          el.focus();
+        } catch {}
+      }
+    }
+  };
+
+  const failValidation = (e, message, { fieldKey = '', scrollToId = '', focus = false } = {}) => {
+    e.preventDefault();
+    setFormValidationError(message);
+    setInvalidFieldKey(fieldKey);
+    if (scrollToId) {
+      scrollToFormElement(scrollToId, { focus });
+    }
+  };
+
   const handleFormSubmit = (e) => {
-    if (isMediaUploading) {
+    if (isSaving) {
       e.preventDefault();
-      setMediaSubmitError('Please wait while images finish uploading.');
-      setInventoryError('Please wait while color images finish uploading.');
+      return;
+    }
+
+    setFormValidationError('');
+    setInvalidFieldKey('');
+    if (typeof onClearSubmitError === 'function') onClearSubmitError();
+
+    if (!String(formData.title || '').trim()) {
+      failValidation(e, 'Please enter a Product Title.', {
+        fieldKey: 'title',
+        scrollToId: 'product-title-input',
+        focus: true,
+      });
+      return;
+    }
+
+    if (!String(formData.handle || '').trim()) {
+      failValidation(e, 'Please enter a URL Handle / Slug (or tap Dynamic Auto-Generate).', {
+        fieldKey: 'handle',
+        scrollToId: 'product-handle-input',
+        focus: true,
+      });
+      return;
+    }
+
+    if (!String(formData.subCategory || '').trim()) {
+      failValidation(e, 'Please select a Subcategory / Fit.', {
+        fieldKey: 'subCategory',
+        scrollToId: 'product-subcategory-select',
+        focus: true,
+      });
+      return;
+    }
+
+    const parsedPrice = Number(formData.price);
+    if (formData.price === '' || formData.price === null || formData.price === undefined || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      failValidation(e, 'Please enter a valid Sale Price (0 or higher).', {
+        fieldKey: 'price',
+        scrollToId: 'product-price-input',
+        focus: true,
+      });
+      return;
+    }
+
+    if (isMediaUploading) {
+      const msg = 'Please wait while media files finish uploading.';
+      setMediaSubmitError(msg);
+      setInventoryError(msg);
+      failValidation(e, msg, {
+        scrollToId: inventoryMode === 'color_size' ? 'product-inventory-section' : 'unified-product-media-section',
+      });
       return;
     }
 
@@ -989,10 +1074,10 @@ export default function ProductModal({
         .map((img) => (typeof img === 'string' ? img.trim() : ''))
         .filter(Boolean);
       if (validStaticImages.length === 0) {
-        e.preventDefault();
-        setMediaSubmitError(
-          'Please upload at least one product image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.'
-        );
+        const msg =
+          'Please upload at least one product image (JPG, JPEG, PNG, or WEBP) for the main product thumbnail.';
+        setMediaSubmitError(msg);
+        failValidation(e, msg, { scrollToId: 'unified-product-media-section' });
         return;
       }
     }
@@ -1000,91 +1085,99 @@ export default function ProductModal({
 
     if ((formData.publishStatus || 'published') === 'scheduled') {
       if (!formData.scheduledDate || !formData.scheduledTime) {
-        e.preventDefault();
-        setScheduleError('Please select both Scheduled Publish Date and Scheduled Publish Time (IST).');
+        const msg = 'Please select both Scheduled Publish Date and Scheduled Publish Time (IST).';
+        setScheduleError(msg);
+        failValidation(e, msg, { fieldKey: 'schedule', scrollToId: 'product-scheduling-section' });
         return;
       }
       if (!isFutureIstDateTime(formData.scheduledDate, formData.scheduledTime)) {
-        e.preventDefault();
-        setScheduleError('Scheduled Publish Date & Time must be in the future (IST / Asia/Kolkata).');
+        const msg = 'Scheduled Publish Date & Time must be in the future (IST / Asia/Kolkata).';
+        setScheduleError(msg);
+        failValidation(e, msg, { fieldKey: 'schedule', scrollToId: 'product-scheduling-section' });
         return;
       }
     }
     setScheduleError('');
 
     if (pendingRemovalConfirm) {
-      e.preventDefault();
-      setInventoryError('Please confirm or cancel the pending size removal before saving.');
+      const msg = 'Please confirm or cancel the pending size removal before saving.';
+      setInventoryError(msg);
+      failValidation(e, msg, { scrollToId: 'product-inventory-section' });
       return;
     }
 
     if (pendingColorConversion) {
-      e.preventDefault();
-      setInventoryError('Please confirm or cancel the pending Color Variants conversion before saving.');
+      const msg = 'Please confirm or cancel the pending Color Variants conversion before saving.';
+      setInventoryError(msg);
+      failValidation(e, msg, { scrollToId: 'product-inventory-section' });
       return;
     }
 
     if (inventoryMode === 'color_size') {
       const colorValidation = validateColorVariantsForAdmin(colorVariants);
       if (!colorValidation.ok) {
-        e.preventDefault();
-        setInventoryError(colorValidation.errors[0] || 'Please fix errors in Product Colors before saving.');
+        const msg = colorValidation.errors[0] || 'Please fix errors in Product Colors before saving.';
+        setInventoryError(msg);
+        failValidation(e, msg, { scrollToId: 'product-inventory-section' });
         return;
       }
       const derivedColorMedia = deriveProductImagesFromColors(colorVariants, formData.images);
       if (derivedColorMedia.images.length === 0) {
-        e.preventDefault();
-        setInventoryError(
-          'Please upload at least one image inside one of your product colors (for example, Red).'
-        );
+        const msg = 'Please upload at least one image, GIF, or video inside one of your product colors.';
+        setInventoryError(msg);
+        failValidation(e, msg, { scrollToId: 'product-inventory-section' });
         return;
       }
     } else if (inventoryMode === 'size') {
       if (!isObjectCategory) {
         const parsedSizes = parseCommaSeparatedSizes(formData.availableSizes || '');
         if (parsedSizes.length === 0) {
-          e.preventDefault();
-          setInventoryError('At least one size is required.');
+          const msg = 'At least one size is required.';
+          setInventoryError(msg);
+          failValidation(e, msg, { scrollToId: 'product-inventory-section' });
           return;
         }
         const { removedWithInventory } = reconcileSizeVariantsWithSizes(parsedSizes, sizeVariants);
         if (removedWithInventory.length > 0) {
-          e.preventDefault();
+          const msg = 'Please confirm removing size(s) that still have stock or reservations.';
           setPendingRemovalConfirm({
             nextSizesText: parsedSizes.join(', '),
             nextSizesList: parsedSizes,
             removedWithInventory,
             nextVariants: reconcileSizeVariantsWithSizes(parsedSizes, sizeVariants).nextVariants,
           });
-          setInventoryError('Please confirm removing size(s) that still have stock or reservations.');
+          setInventoryError(msg);
+          failValidation(e, msg, { scrollToId: 'product-inventory-section' });
           return;
         }
       }
 
       if (sizeVariants.length === 0) {
-        e.preventDefault();
-        setInventoryError('Configure at least one size inventory row before saving.');
+        const msg = 'Configure at least one size inventory row before saving.';
+        setInventoryError(msg);
+        failValidation(e, msg, { scrollToId: 'product-inventory-section' });
         return;
       }
 
       for (const v of sizeVariants) {
         if (v.stock === '' || v.stock === null || v.stock === undefined) {
-          e.preventDefault();
-          setInventoryError(`Enter a valid whole stock number (0 or higher) for size ${v.size}.`);
+          const msg = `Enter a valid whole stock number (0 or higher) for size ${v.size}.`;
+          setInventoryError(msg);
+          failValidation(e, msg, { scrollToId: 'product-inventory-section' });
           return;
         }
         const numStock = Number(v.stock);
         if (!Number.isInteger(numStock) || numStock < 0) {
-          e.preventDefault();
-          setInventoryError(`Stock for size ${v.size} must be a non-negative integer.`);
+          const msg = `Stock for size ${v.size} must be a non-negative integer.`;
+          setInventoryError(msg);
+          failValidation(e, msg, { scrollToId: 'product-inventory-section' });
           return;
         }
         const reserved = Math.max(0, Number(v.reservedStock) || 0);
         if (numStock < reserved) {
-          e.preventDefault();
-          setInventoryError(
-            `Stock for size ${v.size} (${numStock}) cannot be less than reserved units (${reserved}).`
-          );
+          const msg = `Stock for size ${v.size} (${numStock}) cannot be less than reserved units (${reserved}).`;
+          setInventoryError(msg);
+          failValidation(e, msg, { scrollToId: 'product-inventory-section' });
           return;
         }
       }
@@ -1097,26 +1190,29 @@ export default function ProductModal({
         !Number.isInteger(legacyStockNum) ||
         legacyStockNum < 0
       ) {
-        e.preventDefault();
-        setInventoryError('Legacy stock quantity must be a non-negative whole number.');
+        const msg = 'Legacy stock quantity must be a non-negative whole number.';
+        setInventoryError(msg);
+        failValidation(e, msg, { scrollToId: 'product-inventory-section' });
         return;
       }
       if (legacyStockNum < legacyReserved) {
-        e.preventDefault();
-        setInventoryError(
-          `Stock (${legacyStockNum}) cannot be less than reserved units (${legacyReserved}).`
-        );
+        const msg = `Stock (${legacyStockNum}) cannot be less than reserved units (${legacyReserved}).`;
+        setInventoryError(msg);
+        failValidation(e, msg, { scrollToId: 'product-inventory-section' });
         return;
       }
     }
 
     setInventoryError('');
+    setFormValidationError('');
     onSubmit(e);
   };
 
+  const activeBannerError = formValidationError || submitError || '';
+
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
-      <div className="admin-modal admin-modal--lg" onClick={(e) => e.stopPropagation()}>
+      <div className="admin-modal admin-modal--lg product-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
           <h3 className="admin-modal__title">
             {editingProduct ? 'EDIT PRODUCT' : 'CREATE NEW PRODUCT'}
@@ -1131,64 +1227,81 @@ export default function ProductModal({
           </button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="admin-modal__form">
-          {/* Main Info */}
-          <div className="admin-form-grid">
-            <div className="admin-form-group">
-              <label className="admin-form-label">PRODUCT TITLE *</label>
-              <input
-                type="text"
-                className="admin-form-input"
-                value={formData.title ?? ''}
-                onChange={handleTitleChange}
-                placeholder="e.g. VEXO BLUE BAGGY"
-                required
-                style={{ textTransform: 'uppercase' }}
-              />
-            </div>
+        <form onSubmit={handleFormSubmit} className="product-modal__form-shell" noValidate>
+          <div className="admin-modal__form" ref={formBodyRef}>
+            {/* Main Info */}
+            <div className="admin-form-grid">
+              <div className="admin-form-group">
+                <label className="admin-form-label" htmlFor="product-title-input">PRODUCT TITLE *</label>
+                <input
+                  id="product-title-input"
+                  type="text"
+                  className={`admin-form-input ${
+                    invalidFieldKey === 'title' ? 'product-modal__field-error-highlight' : ''
+                  }`}
+                  value={formData.title ?? ''}
+                  onChange={(e) => {
+                    if (invalidFieldKey === 'title') {
+                      setInvalidFieldKey('');
+                      setFormValidationError('');
+                    }
+                    handleTitleChange(e);
+                  }}
+                  placeholder="e.g. VEXO BLUE BAGGY"
+                  style={{ textTransform: 'uppercase' }}
+                />
+              </div>
 
-            <div className="admin-form-group">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '4px',
-                }}
-              >
-                <label className="admin-form-label" style={{ marginBottom: 0 }}>
-                  URL HANDLE / SLUG *
-                </label>
-                <button
-                  type="button"
-                  onClick={handleAutoGenerateSlug}
+              <div className="admin-form-group">
+                <div
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#0284c7',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    padding: 0,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '3px',
+                    justifyContent: 'space-between',
+                    marginBottom: '4px',
                   }}
-                  title="Auto-generate slug from current title"
                 >
-                  ⚡ Dynamic Auto-Generate
-                </button>
+                  <label className="admin-form-label" htmlFor="product-handle-input" style={{ marginBottom: 0 }}>
+                    URL HANDLE / SLUG *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAutoGenerateSlug}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#0284c7',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                    }}
+                    title="Auto-generate slug from current title"
+                  >
+                    ⚡ Dynamic Auto-Generate
+                  </button>
+                </div>
+                <input
+                  id="product-handle-input"
+                  type="text"
+                  className={`admin-form-input ${
+                    invalidFieldKey === 'handle' ? 'product-modal__field-error-highlight' : ''
+                  }`}
+                  value={formData.handle || ''}
+                  onChange={(e) => {
+                    if (invalidFieldKey === 'handle') {
+                      setInvalidFieldKey('');
+                      setFormValidationError('');
+                    }
+                    handleSlugChange(e);
+                  }}
+                  placeholder="e.g. vexo-blue-baggy"
+                />
               </div>
-              <input
-                type="text"
-                className="admin-form-input"
-                value={formData.handle || ''}
-                onChange={handleSlugChange}
-                placeholder="e.g. vexo-blue-baggy"
-                required
-              />
             </div>
-          </div>
 
           {/* Category & Subcategory */}
           <div className="admin-form-grid">
@@ -1232,12 +1345,20 @@ export default function ProductModal({
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">SUBCATEGORY / FIT *</label>
+              <label className="admin-form-label" htmlFor="product-subcategory-select">SUBCATEGORY / FIT *</label>
               <select
-                className="admin-form-select"
+                id="product-subcategory-select"
+                className={`admin-form-select ${
+                  invalidFieldKey === 'subCategory' ? 'product-modal__field-error-highlight' : ''
+                }`}
                 value={(formData.subCategory || '').toUpperCase()}
-                onChange={(e) => handleSelectSubCategory(e.target.value)}
-                required
+                onChange={(e) => {
+                  if (invalidFieldKey === 'subCategory') {
+                    setInvalidFieldKey('');
+                    setFormValidationError('');
+                  }
+                  handleSelectSubCategory(e.target.value);
+                }}
               >
                 <option value="">SELECT SUBCATEGORY / FIT</option>
                 {formData.subCategory &&
@@ -1258,16 +1379,23 @@ export default function ProductModal({
           {/* Pricing */}
           <div className="admin-form-grid">
             <div className="admin-form-group">
-              <label className="admin-form-label">SALE PRICE (INR ₹) *</label>
+              <label className="admin-form-label" htmlFor="product-price-input">SALE PRICE (INR ₹) *</label>
               <input
+                id="product-price-input"
                 type="number"
-                className="admin-form-input"
+                inputMode="decimal"
+                className={`admin-form-input ${
+                  invalidFieldKey === 'price' ? 'product-modal__field-error-highlight' : ''
+                }`}
                 value={formData.price ?? ''}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, price: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (invalidFieldKey === 'price') {
+                    setInvalidFieldKey('');
+                    setFormValidationError('');
+                  }
+                  setFormData((prev) => ({ ...prev, price: e.target.value }));
+                }}
                 placeholder="1499"
-                required
                 min="0"
               />
             </div>
@@ -2135,7 +2263,6 @@ export default function ProductModal({
                         }));
                       }}
                       placeholder="e.g. 50"
-                      required
                       style={{
                         height: '38px',
                         fontWeight: 600,
@@ -2372,7 +2499,6 @@ export default function ProductModal({
                           scheduledDate: e.target.value,
                         }));
                       }}
-                      required
                     />
                   </div>
 
@@ -2395,7 +2521,6 @@ export default function ProductModal({
                           scheduledTime: e.target.value,
                         }));
                       }}
-                      required
                     />
                   </div>
                 </div>
@@ -2418,8 +2543,15 @@ export default function ProductModal({
               </>
             )}
           </div>
+          </div>
 
-          <div className="admin-modal__footer">
+          {activeBannerError && (
+            <div className="product-modal__submit-error-bar" role="alert" id="product-modal-submit-error">
+              ⚠️ {activeBannerError}
+            </div>
+          )}
+
+          <div className="admin-modal__footer product-modal__footer">
             <button
               type="button"
               className="admin-btn admin-btn--outline"
@@ -2431,10 +2563,12 @@ export default function ProductModal({
             <button
               type="submit"
               className="admin-btn admin-btn--black"
-              disabled={isSaving}
+              disabled={isSaving || isMediaUploading}
             >
               {isSaving
                 ? 'Saving...'
+                : isMediaUploading
+                ? 'Uploading Media...'
                 : editingProduct
                 ? 'Save Changes'
                 : 'Save Product'}
