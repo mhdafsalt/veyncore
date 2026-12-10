@@ -968,7 +968,7 @@ export const buildCartItemFromVariantStatus = (product, status, size, overrides 
         .filter((a) => a && (a.key === 'zipper' || a.key === 'ogKit'))
         .map((a) => ({
           key: a.key,
-          label: a.label || (a.key === 'zipper' ? 'Zipper' : 'OG Kit'),
+          label: a.label === 'OG Kit' ? 'Brand Kit' : a.label || (a.key === 'zipper' ? 'Zipper' : 'Brand Kit'),
           price: Math.max(0, Math.round(Number(a.price) || 0)),
         }))
     : [];

@@ -5,7 +5,7 @@
 
 export const SHADES_ACCESSORY_CATALOG = [
   { key: 'zipper', label: 'Zipper', defaultPrice: 50 },
-  { key: 'ogKit', label: 'OG Kit', defaultPrice: 200 },
+  { key: 'ogKit', label: 'Brand Kit', defaultPrice: 200 },
 ];
 
 export const SHADES_ACCESSORY_DEFAULTS = {
