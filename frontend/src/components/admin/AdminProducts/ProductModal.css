@@ -1017,14 +1017,9 @@
   max-width: 100%;
 }
 
-.unified-media-box--gif {
-  background: #faf7ff;
-  border-color: #e9d5ff;
-}
-
-.unified-media-box--video {
-  background: #f4f9ff;
-  border-color: #bae6fd;
+.unified-media-box--media {
+  background: #f5f7ff;
+  border-color: #c7d2fe;
 }
 
 .unified-media-box__header {
@@ -1033,6 +1028,23 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.unified-media-box__title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.unified-media-box__sub-counts {
+  font-size: 11px;
+  color: #475569;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
 }
 
 .unified-media-box__title {
@@ -1132,20 +1144,55 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.unified-media-dropzone__btn--gif {
-  background: #5b21b6;
-  border-color: #5b21b6;
-}
-
-.unified-media-dropzone__btn--video {
-  background: #0369a1;
-  border-color: #0369a1;
+.unified-media-dropzone__btn--media {
+  background: #3730a3;
+  border-color: #3730a3;
 }
 
 .unified-media-dropzone__btn:disabled,
 .unified-media-dropzone__btn--busy {
   opacity: 0.65;
   cursor: wait;
+}
+
+.unified-media-file-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.unified-media-file-progress-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.unified-media-file-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #1e293b;
+}
+
+.unified-media-file-progress-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.unified-media-file-progress-pct {
+  flex-shrink: 0;
+  color: #475569;
+  font-weight: 700;
+}
+
+.unified-media-file-progress-item .unified-media-progress {
+  margin-top: 0;
 }
 
 .unified-media-progress {
@@ -1161,6 +1208,14 @@
   height: 100%;
   background: #0f172a;
   transition: width 0.2s ease;
+}
+
+.unified-media-progress__bar--done {
+  background: #059669;
+}
+
+.unified-media-progress__bar--error {
+  background: #dc2626;
 }
 
 .unified-media-summary {
@@ -1478,6 +1533,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.unified-media-card__filesize {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: -3px;
 }
 
 .unified-media-card__actions {

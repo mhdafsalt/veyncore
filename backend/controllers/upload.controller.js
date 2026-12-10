@@ -10,6 +10,7 @@ import {
   deleteFromCloudinary,
   createCloudinarySignedUploadParams,
   verifyCloudinaryResponseSignature,
+  getLiveCloudinaryMediaLimits,
 } from '../config/cloudinary.js';
 import {
   isValidGifSignature,
@@ -295,10 +296,14 @@ export const handleSingleUpload = async (req, res) => {
     if (unified) {
       const limitProfile = String(req.query?.limitProfile || req.body?.limitProfile || 'color').toLowerCase();
       const rawSectionCat = String(req.query?.sectionCategory || req.body?.sectionCategory || '').trim().toLowerCase();
-      const allowedCategories = ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
-        ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
-        : null;
-      const check = inspectUnifiedMediaBuffer(req.file, { limitProfile, allowedCategories });
+      const allowedCategories =
+        rawSectionCat === 'media'
+          ? ['gif', 'mp4']
+          : ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
+          ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
+          : null;
+      const liveLimits = await getLiveCloudinaryMediaLimits();
+      const check = inspectUnifiedMediaBuffer(req.file, { limitProfile, allowedCategories, liveLimits });
       if (!check.valid) {
         return res.status(400).json({
           success: false,
@@ -422,12 +427,16 @@ export const handleUnifiedMultiUpload = async (req, res) => {
     let mp4Count = 0;
     const limitProfile = String(req.query?.limitProfile || req.body?.limitProfile || 'color').toLowerCase();
     const rawSectionCat = String(req.query?.sectionCategory || req.body?.sectionCategory || '').trim().toLowerCase();
-    const allowedCategories = ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
-      ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
-      : null;
+    const allowedCategories =
+      rawSectionCat === 'media'
+        ? ['gif', 'mp4']
+        : ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
+        ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
+        : null;
+    const liveLimits = await getLiveCloudinaryMediaLimits();
 
     for (const file of files) {
-      const check = inspectUnifiedMediaBuffer(file, { limitProfile, allowedCategories });
+      const check = inspectUnifiedMediaBuffer(file, { limitProfile, allowedCategories, liveLimits });
       if (!check.valid) {
         failed.push({
           filename: file.originalname || 'unknown',
@@ -540,7 +549,8 @@ export const handleCloudinarySignature = async (req, res) => {
       });
     }
 
-    const limits = resolveUploadLimits(limitProfile);
+    const liveLimits = await getLiveCloudinaryMediaLimits();
+    const limits = resolveUploadLimits(limitProfile, liveLimits);
     const maxBytes =
       rawCategory === 'mp4'
         ? limits.maxVideoBytes
@@ -553,15 +563,11 @@ export const handleCloudinarySignature = async (req, res) => {
         rawCategory === 'mp4'
           ? limits.videoLimitLabel
           : rawCategory === 'gif'
-          ? limits.isUnified
-            ? '15 MB'
-            : '10 MB'
-          : limits.isUnified
-          ? '15 MB'
-          : '10 MB';
+          ? limits.gifLimitLabel
+          : limits.imageLimitLabel;
       return res.status(400).json({
         success: false,
-        message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} upload limit.`,
+        message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} Cloudinary account limit.`,
       });
     }
 
@@ -608,6 +614,44 @@ export const handleCloudinarySignature = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to prepare direct media upload.',
+    });
+  }
+};
+
+/**
+ * GET /api/upload/limits
+ * Admin only: returns live Cloudinary account upload limits (image/GIF/video caps) without exposing credentials.
+ */
+export const handleGetUploadLimits = async (req, res) => {
+  try {
+    const forceRefresh = String(req.query?.refresh || '').toLowerCase() === 'true';
+    const live = await getLiveCloudinaryMediaLimits({ forceRefresh });
+    return res.status(200).json({
+      success: true,
+      source: live.source,
+      plan: live.plan,
+      limits: {
+        imageMaxBytes: live.imageMaxBytes,
+        gifMaxBytes: live.gifMaxBytes,
+        videoMaxBytes: live.videoMaxBytes,
+        imageMaxPx: live.imageMaxPx,
+        assetMaxTotalPx: live.assetMaxTotalPx,
+        standardUploadMaxBytes: live.standardUploadMaxBytes,
+      },
+    });
+  } catch {
+    return res.status(200).json({
+      success: true,
+      source: 'fallback',
+      plan: 'Fallback',
+      limits: {
+        imageMaxBytes: 10 * 1024 * 1024,
+        gifMaxBytes: 10 * 1024 * 1024,
+        videoMaxBytes: 100 * 1024 * 1024,
+        imageMaxPx: 25000000,
+        assetMaxTotalPx: 50000000,
+        standardUploadMaxBytes: 100 * 1024 * 1024,
+      },
     });
   }
 };

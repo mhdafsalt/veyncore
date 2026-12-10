@@ -23,8 +23,89 @@ if (isCloudinaryConfigured()) {
   });
 }
 
+export const FALLBACK_CLOUDINARY_MEDIA_LIMITS = {
+  imageMaxBytes: 10 * 1024 * 1024, // 10 MiB (10,485,760 B)
+  gifMaxBytes: 10 * 1024 * 1024, // GIF is uploaded as Cloudinary image resource
+  videoMaxBytes: 100 * 1024 * 1024, // 100 MiB (104,857,600 B)
+  imageMaxPx: 25000000,
+  assetMaxTotalPx: 50000000,
+  standardUploadMaxBytes: 100 * 1024 * 1024,
+};
+
+let cachedLimitsEntry = null;
+let inFlightLimitsPromise = null;
+const LIMITS_CACHE_TTL_MS = 5 * 60 * 1000;
+
 /**
- * Upload a file buffer directly to Cloudinary using upload_stream
+ * Queries authenticated Cloudinary Admin API usage (`cloudinary.api.usage()`)
+ * to inspect actual account media_limits without exposing any credentials.
+ * Safely caches results and falls back to documented Free-tier ceilings if unreachable.
+ */
+export const getLiveCloudinaryMediaLimits = async ({ forceRefresh = false } = {}) => {
+  if (!isCloudinaryConfigured()) {
+    return {
+      source: 'fallback',
+      plan: 'Unconfigured',
+      ...FALLBACK_CLOUDINARY_MEDIA_LIMITS,
+    };
+  }
+
+  if (!forceRefresh && cachedLimitsEntry && Date.now() - cachedLimitsEntry.fetchedAt < LIMITS_CACHE_TTL_MS) {
+    return cachedLimitsEntry.data;
+  }
+
+  if (inFlightLimitsPromise) {
+    return inFlightLimitsPromise;
+  }
+
+  inFlightLimitsPromise = (async () => {
+    try {
+      const usage = await cloudinary.api.usage();
+      const ml = usage?.media_limits || {};
+      const imageMaxBytes =
+        Number(ml.image_max_size_bytes) > 0
+          ? Number(ml.image_max_size_bytes)
+          : FALLBACK_CLOUDINARY_MEDIA_LIMITS.imageMaxBytes;
+      const videoMaxBytes =
+        Number(ml.video_max_size_bytes) > 0
+          ? Number(ml.video_max_size_bytes)
+          : FALLBACK_CLOUDINARY_MEDIA_LIMITS.videoMaxBytes;
+
+      const data = {
+        source: 'cloudinary-usage-api',
+        plan: String(usage?.plan || 'Unknown'),
+        imageMaxBytes,
+        gifMaxBytes: imageMaxBytes, // GIF is classified as an image resource on Cloudinary
+        videoMaxBytes,
+        imageMaxPx:
+          Number(ml.image_max_px) > 0
+            ? Number(ml.image_max_px)
+            : FALLBACK_CLOUDINARY_MEDIA_LIMITS.imageMaxPx,
+        assetMaxTotalPx:
+          Number(ml.asset_max_total_px) > 0
+            ? Number(ml.asset_max_total_px)
+            : FALLBACK_CLOUDINARY_MEDIA_LIMITS.assetMaxTotalPx,
+        standardUploadMaxBytes: FALLBACK_CLOUDINARY_MEDIA_LIMITS.standardUploadMaxBytes,
+      };
+      cachedLimitsEntry = { fetchedAt: Date.now(), data };
+      return data;
+    } catch {
+      if (cachedLimitsEntry) return cachedLimitsEntry.data;
+      return {
+        source: 'fallback',
+        plan: 'Fallback',
+        ...FALLBACK_CLOUDINARY_MEDIA_LIMITS,
+      };
+    } finally {
+      inFlightLimitsPromise = null;
+    }
+  })();
+
+  return inFlightLimitsPromise;
+};
+
+/**
+ * Upload a file buffer directly to Cloudinary using upload_stream (or chunked upload if >100MB video).
  * Avoids writing any temporary files to disk, making it 100% serverless-safe.
  * @param {Buffer} buffer File buffer from multer memoryStorage
  * @param {Object} options Cloudinary upload options
@@ -36,24 +117,34 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
       return reject(new Error('Cloudinary credentials are not configured in environment variables.'));
     }
 
+    const useChunkedVideo =
+      options.resourceType === 'video' &&
+      Buffer.isBuffer(buffer) &&
+      buffer.length > FALLBACK_CLOUDINARY_MEDIA_LIMITS.standardUploadMaxBytes;
+
     const uploadOptions = {
       folder: options.folder || 'veyncore_uploads',
       resource_type: options.resourceType || 'auto',
       public_id: options.publicId,
       overwrite: options.overwrite !== false,
       use_filename: true,
+      ...(useChunkedVideo ? { chunk_size: 20 * 1024 * 1024 } : {}),
       ...(options.format ? { format: options.format } : {}),
       ...(options.angle ? { angle: options.angle } : {}),
       ...(options.quality ? { quality: options.quality } : {}),
       ...(options.transformation ? { transformation: options.transformation } : {}),
     };
 
-    const stream = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
+    const callback = (error, result) => {
       if (error) {
         return reject(error);
       }
       resolve(result);
-    });
+    };
+
+    const stream = useChunkedVideo
+      ? cloudinary.uploader.upload_chunked_stream(uploadOptions, callback)
+      : cloudinary.uploader.upload_stream(uploadOptions, callback);
 
     stream.end(buffer);
   });

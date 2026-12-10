@@ -4,8 +4,58 @@ import { API_BASE_URL } from '@/lib/constants';
 
 export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
-export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
-export const MAX_UNIFIED_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
+export const MAX_UNIFIED_VIDEO_BYTES = 100 * 1024 * 1024;
+export const CLOUDINARY_STANDARD_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+const CLOUDINARY_CHUNK_BYTES = 20 * 1024 * 1024;
+
+export const FALLBACK_UPLOAD_LIMITS = {
+  imageMaxBytes: MAX_IMAGE_OR_GIF_BYTES,
+  gifMaxBytes: MAX_IMAGE_OR_GIF_BYTES,
+  videoMaxBytes: MAX_UNIFIED_VIDEO_BYTES,
+  standardUploadMaxBytes: CLOUDINARY_STANDARD_UPLOAD_MAX_BYTES,
+};
+
+export const formatLimitMbLabel = (bytes = 0) => {
+  const mb = Number(bytes || 0) / (1024 * 1024);
+  if (!Number.isFinite(mb) || mb <= 0) return '10';
+  return mb % 1 === 0 ? String(mb) : mb.toFixed(1).replace(/\.0$/, '');
+};
+
+export async function fetchLiveUploadLimits(token = '') {
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '');
+  try {
+    const resp = await fetch(`${API_BASE_URL}/api/upload/limits`, {
+      method: 'GET',
+      headers: {
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      cache: 'no-store',
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (resp.ok && json?.success && json?.limits) {
+      return {
+        source: json.source || 'cloudinary-usage-api',
+        plan: json.plan || 'Unknown',
+        limits: {
+          imageMaxBytes: Number(json.limits.imageMaxBytes) || FALLBACK_UPLOAD_LIMITS.imageMaxBytes,
+          gifMaxBytes: Number(json.limits.gifMaxBytes) || FALLBACK_UPLOAD_LIMITS.gifMaxBytes,
+          videoMaxBytes: Number(json.limits.videoMaxBytes) || FALLBACK_UPLOAD_LIMITS.videoMaxBytes,
+          standardUploadMaxBytes:
+            Number(json.limits.standardUploadMaxBytes) || FALLBACK_UPLOAD_LIMITS.standardUploadMaxBytes,
+        },
+      };
+    }
+  } catch {
+    // Fallback cleanly below
+  }
+  return {
+    source: 'fallback',
+    plan: 'Fallback',
+    limits: { ...FALLBACK_UPLOAD_LIMITS },
+  };
+}
 export const SINGLE_REQUEST_BATCH_LIMIT = 3.5 * 1024 * 1024; // Serverless-safe batch ceiling
 const MAX_CLIENT_CANVAS_SIDE = 2048; // Safe below iOS Safari's ~16MP canvas memory cap
 
@@ -125,16 +175,18 @@ export const validateMediaFileClient = async (
     maxVideoBytes = null,
   } = {}
 ) => {
-  const isUnifiedProfile = String(limitProfile || '').toLowerCase() === 'unified';
+  const isUnifiedProfile =
+    String(limitProfile || '').toLowerCase() === 'unified' ||
+    String(limitProfile || '').toLowerCase() === 'live';
   const effectiveImageLimit =
     maxImageBytes || (isUnifiedProfile ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES);
   const effectiveGifLimit =
     maxGifBytes || (isUnifiedProfile ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES);
   const effectiveVideoLimit =
     maxVideoBytes || (isUnifiedProfile ? MAX_UNIFIED_VIDEO_BYTES : MAX_MP4_BYTES);
-  const imageLimitMb = Math.round(effectiveImageLimit / (1024 * 1024));
-  const gifLimitMb = Math.round(effectiveGifLimit / (1024 * 1024));
-  const videoLimitMb = Math.round(effectiveVideoLimit / (1024 * 1024));
+  const imageLimitMb = formatLimitMbLabel(effectiveImageLimit);
+  const gifLimitMb = formatLimitMbLabel(effectiveGifLimit);
+  const videoLimitMb = formatLimitMbLabel(effectiveVideoLimit);
 
   const name = String(file?.name || '').trim() || 'media-file';
   const dotIdx = name.lastIndexOf('.');
@@ -425,6 +477,38 @@ export const sendFormDataWithProgress = (
     xhr.send(formData);
   });
 
+const sendChunkToCloudinary = ({ uploadUrl, fields, chunkBlob, start, end, total, uploadId, onChunkProgress, registerXhr }) =>
+  new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    if (registerXhr) registerXhr(xhr);
+    xhr.open('POST', uploadUrl, true);
+    xhr.timeout = 240000;
+    xhr.setRequestHeader('X-Unique-Upload-Id', uploadId);
+    xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${total}`);
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && typeof onChunkProgress === 'function') {
+        const overallPct = Math.round(((start + evt.loaded) / total) * 100);
+        onChunkProgress(Math.min(99, overallPct));
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const json = JSON.parse(xhr.responseText || '{}');
+        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json });
+      } catch {
+        reject(new Error(`Invalid chunk upload response (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error during chunked video upload.'));
+    xhr.ontimeout = () => reject(new Error('Chunked video upload timed out.'));
+    xhr.onabort = () => reject(new Error('Upload cancelled.'));
+
+    const fd = new FormData();
+    Object.entries(fields || {}).forEach(([k, v]) => fd.append(k, String(v)));
+    fd.append('file', chunkBlob);
+    xhr.send(fd);
+  });
+
 const tryDirectCloudinaryUpload = async (
   entry,
   token,
@@ -454,27 +538,50 @@ const tryDirectCloudinaryUpload = async (
     return { supported: false };
   }
 
-  const cloudForm = new FormData();
-  Object.entries(sigJson.fields || {}).forEach(([k, v]) => {
-    cloudForm.append(k, String(v));
-  });
-  cloudForm.append('file', entry.file);
+  let cloudResp;
+  if (entry.mediaCategory === 'mp4' && entry.file.size > CLOUDINARY_STANDARD_UPLOAD_MAX_BYTES) {
+    // Chunked Content-Range upload ONLY for >100MB videos when permitted by account
+    const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const total = entry.file.size;
+    for (let start = 0; start < total; start += CLOUDINARY_CHUNK_BYTES) {
+      const end = Math.min(total, start + CLOUDINARY_CHUNK_BYTES);
+      const chunkBlob = entry.file.slice(start, end);
+      cloudResp = await sendChunkToCloudinary({
+        uploadUrl: sigJson.uploadUrl,
+        fields: sigJson.fields,
+        chunkBlob,
+        start,
+        end,
+        total,
+        uploadId,
+        onChunkProgress: onProgress,
+        registerXhr,
+      });
+      if (!cloudResp.ok) break;
+    }
+  } else {
+    const cloudForm = new FormData();
+    Object.entries(sigJson.fields || {}).forEach(([k, v]) => {
+      cloudForm.append(k, String(v));
+    });
+    cloudForm.append('file', entry.file);
 
-  const cloudResp = await sendFormDataWithProgress(
-    sigJson.uploadUrl,
-    cloudForm,
-    '',
-    onProgress,
-    registerXhr,
-    entry.mediaCategory === 'mp4' || entry.mediaCategory === 'gif' ? 180000 : 120000
-  );
+    cloudResp = await sendFormDataWithProgress(
+      sigJson.uploadUrl,
+      cloudForm,
+      '',
+      onProgress,
+      registerXhr,
+      entry.mediaCategory === 'mp4' || entry.mediaCategory === 'gif' ? 240000 : 120000
+    );
+  }
 
-  if (!cloudResp.ok || !cloudResp.json?.secure_url) {
-    const rawCloudErr = String(cloudResp.json?.error?.message || '');
+  if (!cloudResp?.ok || !cloudResp?.json?.secure_url) {
+    const rawCloudErr = String(cloudResp?.json?.error?.message || '');
     if (/file size too large/i.test(rawCloudErr) && /10485760/.test(rawCloudErr)) {
       const sizeMb = (Number(entry.file.size || 0) / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
       throw new Error(
-        `${entry.file.name} (${sizeMb} MB): Exceeds the Cloudinary account's 10 MB image/GIF plan limit. Choose a file up to 10 MB or upgrade your Cloudinary plan to allow up to 15 MB.`
+        `${entry.file.name} (${sizeMb} MB): Exceeds the Cloudinary account's 10 MB image/GIF plan limit.`
       );
     }
     throw new Error(rawCloudErr || `${entry.file.name}: Cloud media upload failed.`);
@@ -517,8 +624,10 @@ export async function uploadMediaFilesBatch({
   maxImageBytes = null,
   maxGifBytes = null,
   maxVideoBytes = null,
+  preferPerFileProgress = false,
   isDuplicateFingerprint = null,
   onProgress = null,
+  onFileProgress = null,
   onStatusLabel = null,
   onRegisterXhr = null,
 }) {
@@ -553,8 +662,10 @@ export async function uploadMediaFilesBatch({
     batchFingerprints.add(fp);
 
     const prepared = await prepareUploadEntry(rawFile, check);
+    const trackId = `${Date.now()}-${validEntries.length}-${rawFile.name}`;
     validEntries.push({
       ...prepared,
+      trackId,
       fingerprint: fp,
       originalName: rawFile.name || prepared.file.name || 'media',
     });
@@ -568,6 +679,20 @@ export async function uploadMediaFilesBatch({
     };
   }
 
+  const emitFileProgress = (entry, pct, status = 'uploading') => {
+    if (typeof onFileProgress === 'function') {
+      onFileProgress({
+        id: entry.trackId,
+        name: entry.originalName,
+        size: entry.file.size,
+        mediaCategory: entry.mediaCategory,
+        pct,
+        status,
+      });
+    }
+  };
+  validEntries.forEach((entry) => emitFileProgress(entry, 0, 'queued'));
+
   const token =
     typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
   const totalBatchBytes = validEntries.reduce((sum, item) => sum + Number(item.file.size || 0), 0);
@@ -580,7 +705,9 @@ export async function uploadMediaFilesBatch({
   if (sectionCategory) uploadQuery.set('sectionCategory', sectionCategory);
   const querySuffix = uploadQuery.toString() ? `?${uploadQuery.toString()}` : '';
 
-  if (totalBatchBytes <= SINGLE_REQUEST_BATCH_LIMIT) {
+  const useBatchEndpoint = !preferPerFileProgress && totalBatchBytes <= SINGLE_REQUEST_BATCH_LIMIT;
+
+  if (useBatchEndpoint) {
     if (onStatusLabel) onStatusLabel(`Uploading ${validEntries.length} file(s)...`);
     const batchForm = new FormData();
     validEntries.forEach((entry) => batchForm.append('files', entry.file));
@@ -590,7 +717,10 @@ export async function uploadMediaFilesBatch({
         `${API_BASE_URL}/api/upload/unified${querySuffix}`,
         batchForm,
         token,
-        onProgress,
+        (batchPct) => {
+          if (typeof onProgress === 'function') onProgress(batchPct);
+          validEntries.forEach((entry) => emitFileProgress(entry, batchPct, 'uploading'));
+        },
         onRegisterXhr
       );
 
@@ -598,9 +728,17 @@ export async function uploadMediaFilesBatch({
         // Retry individually via direct signed Cloudinary upload if proxy rejected batch payload
         for (let i = 0; i < validEntries.length; i += 1) {
           const entry = validEntries[i];
+          emitFileProgress(entry, 5, 'uploading');
           try {
-            const directResult = await tryDirectCloudinaryUpload(entry, token, onProgress, onRegisterXhr, { limitProfile });
+            const directResult = await tryDirectCloudinaryUpload(
+              entry,
+              token,
+              (p) => emitFileProgress(entry, p, 'uploading'),
+              onRegisterXhr,
+              { limitProfile }
+            );
             if (directResult.supported && directResult.data?.url) {
+              emitFileProgress(entry, 100, 'done');
               uploadedEntries.push({
                 asset: directResult.data,
                 fingerprint: entry.fingerprint,
@@ -608,9 +746,11 @@ export async function uploadMediaFilesBatch({
                 canLocalPreview: entry.canLocalPreview,
               });
             } else {
+              emitFileProgress(entry, 0, 'error');
               errors.push(`${entry.originalName}: Exceeds server upload size limit.`);
             }
           } catch (fallbackErr) {
+            emitFileProgress(entry, 0, 'error');
             errors.push(`${entry.originalName}: ${fallbackErr?.message || 'Upload failed.'}`);
           }
         }
@@ -622,6 +762,7 @@ export async function uploadMediaFilesBatch({
           }
         }
         if (!resp.ok && assets.length === 0) {
+          validEntries.forEach((entry) => emitFileProgress(entry, 0, 'error'));
           throw new Error(resp.json?.message || 'Batch media upload failed.');
         }
 
@@ -637,6 +778,7 @@ export async function uploadMediaFilesBatch({
           }
           const entry = matchIdx >= 0 ? validEntries[matchIdx] : null;
           if (matchIdx >= 0) matched.add(matchIdx);
+          if (entry) emitFileProgress(entry, 100, 'done');
 
           if (asset?.url) {
             uploadedEntries.push({
@@ -649,6 +791,7 @@ export async function uploadMediaFilesBatch({
         }
       }
     } catch (batchErr) {
+      validEntries.forEach((entry) => emitFileProgress(entry, 0, 'error'));
       errors.push(batchErr?.message || 'Upload failed.');
     }
   } else {
@@ -657,7 +800,9 @@ export async function uploadMediaFilesBatch({
       if (onStatusLabel) {
         onStatusLabel(`Uploading ${i + 1} of ${validEntries.length}: ${entry.originalName}`);
       }
+      emitFileProgress(entry, 5, 'uploading');
       const onFilePct = (filePct) => {
+        emitFileProgress(entry, Math.max(5, filePct), 'uploading');
         if (typeof onProgress === 'function') {
           onProgress(Math.round(((i + filePct / 100) / validEntries.length) * 100));
         }
@@ -734,6 +879,7 @@ export async function uploadMediaFilesBatch({
         }
 
         if (assetData?.url) {
+          emitFileProgress(entry, 100, 'done');
           uploadedEntries.push({
             asset: assetData,
             fingerprint: entry.fingerprint,
@@ -742,6 +888,7 @@ export async function uploadMediaFilesBatch({
           });
         }
       } catch (singleErr) {
+        emitFileProgress(entry, 0, 'error');
         const rawErrMsg = String(singleErr?.message || 'Upload failed.');
         const hasNamePrefix =
           entry.originalName &&

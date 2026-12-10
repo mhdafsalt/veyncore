@@ -55,19 +55,31 @@ const formatBytesLabel = (bytes = 0) => {
 
 export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
-export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
-export const MAX_UNIFIED_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
+export const MAX_UNIFIED_VIDEO_BYTES = 100 * 1024 * 1024;
 
-export const resolveUploadLimits = (limitProfile = 'color') => {
-  const isUnified = String(limitProfile || '').toLowerCase() === 'unified';
+export const resolveUploadLimits = (limitProfile = 'color', liveLimits = null) => {
+  const mode = String(limitProfile || 'color').toLowerCase();
+  const isLiveOrUnified = mode === 'unified' || mode === 'live';
+  const liveImageMax =
+    Number(liveLimits?.imageMaxBytes) > 0 ? Number(liveLimits.imageMaxBytes) : MAX_IMAGE_OR_GIF_BYTES;
+  const liveGifMax =
+    Number(liveLimits?.gifMaxBytes) > 0 ? Number(liveLimits.gifMaxBytes) : liveImageMax;
+  const liveVideoMax =
+    Number(liveLimits?.videoMaxBytes) > 0 ? Number(liveLimits.videoMaxBytes) : MAX_UNIFIED_VIDEO_BYTES;
+
+  const maxImageBytes = isLiveOrUnified ? liveImageMax : Math.min(MAX_IMAGE_OR_GIF_BYTES, liveImageMax);
+  const maxGifBytes = isLiveOrUnified ? liveGifMax : Math.min(MAX_IMAGE_OR_GIF_BYTES, liveGifMax);
+  const maxVideoBytes = isLiveOrUnified ? liveVideoMax : Math.min(MAX_MP4_BYTES, liveVideoMax);
+
   return {
-    isUnified,
-    maxImageBytes: isUnified ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES,
-    maxGifBytes: isUnified ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES,
-    maxVideoBytes: isUnified ? MAX_UNIFIED_VIDEO_BYTES : MAX_MP4_BYTES,
-    imageLimitLabel: isUnified ? '15 MB' : '10 MB Cloudinary Free-plan',
-    gifLimitLabel: isUnified ? '15 MB' : '10 MB Cloudinary Free-plan',
-    videoLimitLabel: isUnified ? '50 MB' : '15 MB',
+    isUnified: isLiveOrUnified,
+    maxImageBytes,
+    maxGifBytes,
+    maxVideoBytes,
+    imageLimitLabel: formatBytesLabel(maxImageBytes),
+    gifLimitLabel: formatBytesLabel(maxGifBytes),
+    videoLimitLabel: formatBytesLabel(maxVideoBytes),
   };
 };
 
@@ -173,13 +185,13 @@ export const detectUnifiedSignatureFromBuffer = (buf) => {
  */
 export const inspectUnifiedMediaBuffer = (
   file,
-  { limitProfile = 'color', allowedCategories = null } = {}
+  { limitProfile = 'color', allowedCategories = null, liveLimits = null } = {}
 ) => {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
     return { valid: false, message: 'Empty or unreadable file.' };
   }
 
-  const limits = resolveUploadLimits(limitProfile);
+  const limits = resolveUploadLimits(limitProfile, liveLimits);
   const allowedSet =
     Array.isArray(allowedCategories) && allowedCategories.length > 0
       ? new Set(allowedCategories.map((c) => String(c || '').toLowerCase()))
