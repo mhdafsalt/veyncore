@@ -2011,41 +2011,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     })}
                   </div>
                 </div>
-
-                {/* Quantity Stepper */}
-                <div className="product-quantity-selector">
-                  <label className="product-quantity-selector__label" htmlFor="pdp-quantity">
-                    Quantity
-                  </label>
-                  <div className="product-quantity-stepper">
-                    <button
-                      type="button"
-                      className="product-quantity-stepper__btn"
-                      onClick={handleQuantityDecrease}
-                      aria-label="Decrease quantity"
-                      disabled={isAllSoldOut || isSelectedColorSoldOut || quantity <= 1}
-                    >
-                      −
-                    </button>
-                    <span className="product-quantity-stepper__value" id="pdp-quantity">
-                      {isAllSoldOut || isSelectedColorSoldOut ? 0 : quantity}
-                    </span>
-                    <button
-                      type="button"
-                      className="product-quantity-stepper__btn"
-                      onClick={handleQuantityIncrease}
-                      aria-label="Increase quantity"
-                      disabled={
-                        isAllSoldOut ||
-                        isSelectedColorSoldOut ||
-                        !selectedSizeStatus?.canPurchase ||
-                        quantity >= maxSelectableQty
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
               </div>
 
               {/* SHADES ONLY: Optional Accessories Add-ons */}
@@ -2054,7 +2019,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   <div className="product-accessories__header">
                     <h2 className="product-accessories__title">COMPLETE YOUR LOOK</h2>
                     <p className="product-accessories__subtitle">
-                      Add optional accessories to your sunglasses
+                      Add optional accessories to your sunglasses{' '}
+                      <span className="product-accessories__subtitle-sep" aria-hidden="true">|</span>{' '}
+                      <span className="product-accessories__subtitle-note">Images shown above.</span>
                     </p>
                   </div>
 
@@ -2124,31 +2091,62 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
               {/* CTA Action Buttons */}
               <div className="product-actions">
-                <button
-                  type="button"
-                  disabled={isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase}
-                  className={`product-btn product-btn--add ${
-                    addedAnimation ? 'product-btn--added' : ''
-                  } ${
-                    isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase
-                      ? 'product-btn--disabled'
-                      : ''
-                  }`}
-                  onClick={handleAddToCart}
-                >
-                  {isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase ? (
-                    <span>SOLD OUT</span>
-                  ) : addedAnimation ? (
-                    <span className="product-btn__content">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      Added to Cart!
+                <div className="product-cart-row">
+                  <div className="product-quantity-stepper" role="group" aria-label="Quantity">
+                    <button
+                      type="button"
+                      className="product-quantity-stepper__btn"
+                      onClick={handleQuantityDecrease}
+                      aria-label="Decrease quantity"
+                      disabled={isAllSoldOut || isSelectedColorSoldOut || quantity <= 1}
+                    >
+                      −
+                    </button>
+                    <span className="product-quantity-stepper__value" id="pdp-quantity" aria-live="polite">
+                      {isAllSoldOut || isSelectedColorSoldOut ? 0 : quantity}
                     </span>
-                  ) : (
-                    <span>Add to Cart &bull; {formatPrice(formatINR(finalUnitPrice))}</span>
-                  )}
-                </button>
+                    <button
+                      type="button"
+                      className="product-quantity-stepper__btn"
+                      onClick={handleQuantityIncrease}
+                      aria-label="Increase quantity"
+                      disabled={
+                        isAllSoldOut ||
+                        isSelectedColorSoldOut ||
+                        !selectedSizeStatus?.canPurchase ||
+                        quantity >= maxSelectableQty
+                      }
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase}
+                    className={`product-btn product-btn--add ${
+                      addedAnimation ? 'product-btn--added' : ''
+                    } ${
+                      isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase
+                        ? 'product-btn--disabled'
+                        : ''
+                    }`}
+                    onClick={handleAddToCart}
+                  >
+                    {isAllSoldOut || isSelectedColorSoldOut || !selectedSizeStatus?.canPurchase ? (
+                      <span>SOLD OUT</span>
+                    ) : addedAnimation ? (
+                      <span className="product-btn__content">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        Added to Cart!
+                      </span>
+                    ) : (
+                      <span>Add to Cart &bull; {formatPrice(formatINR(finalUnitPrice))}</span>
+                    )}
+                  </button>
+                </div>
 
                 <button
                   type="button"
