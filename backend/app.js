@@ -82,7 +82,11 @@ app.use(
   express.json({
     verify: (req, _res, buf) => {
       const url = String(req.originalUrl || req.url || '');
-      if (url.includes('/whatsapp/webhook') || url.includes('/webhooks/razorpay')) {
+      if (
+        url.includes('/whatsapp/webhook') ||
+        url.includes('/webhooks/whatsapp') ||
+        url.includes('/webhooks/razorpay')
+      ) {
         req.rawBody = buf;
       }
     },
@@ -96,7 +100,8 @@ app.use(async (req, res, next) => {
     req.method === 'OPTIONS' ||
     req.path === '/' ||
     req.path.startsWith('/api/health') ||
-    req.path.startsWith('/health');
+    req.path.startsWith('/health') ||
+    (req.method === 'GET' && req.path.includes('/webhooks/whatsapp'));
 
   // Allow non-database routes and preflight checks to proceed without blocking
   if (isNonDbRoute) {

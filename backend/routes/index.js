@@ -11,6 +11,7 @@ import orderRoutes from './order.routes.js';
 import couponRoutes from './coupon.routes.js';
 import whatsappRoutes from '../modules/whatsapp/routes/whatsapp.routes.js';
 import razorpayRoutes from '../modules/razorpay/routes/razorpay.routes.js';
+import whatsappWebhookRoutes from './whatsappWebhook.routes.js';
 
 const router = Router();
 
@@ -26,6 +27,7 @@ router.use('/analytics', analyticsRoutes);
 router.use('/launch-sales', launchSaleRoutes);
 router.use('/coupons', couponRoutes);
 router.use('/whatsapp', whatsappRoutes);
+router.use('/webhooks/whatsapp', whatsappWebhookRoutes);
 router.use('/webhooks', razorpayRoutes);
 
 export default router;
