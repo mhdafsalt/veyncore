@@ -1,6 +1,7 @@
 'use client';
 
 import { API_BASE_URL } from '@/lib/constants';
+import { compressGifIfNeeded } from '@/lib/gifCompressionUtils';
 
 export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
@@ -169,6 +170,7 @@ export const validateMediaFileClient = async (
     allowImages = true,
     allowGif = true,
     allowVideo = true,
+    allowGifCompression = true,
     limitProfile = 'color',
     maxImageBytes = null,
     maxGifBytes = null,
@@ -255,12 +257,28 @@ export const validateMediaFileClient = async (
       return { valid: false, message: `${name}: Invalid MIME type for GIF.` };
     }
     if (size > effectiveGifLimit) {
+      if (allowGifCompression) {
+        return {
+          valid: true,
+          needsCompression: true,
+          mediaCategory: 'gif',
+          sourceFormat: 'gif',
+          canLocalPreview: true,
+          maxTargetBytes: effectiveGifLimit,
+        };
+      }
       return {
         valid: false,
         message: `${name} (${sizeLabel}): Exceeds the ${gifLimitMb} MB GIF upload limit.`,
       };
     }
-    return { valid: true, mediaCategory: 'gif', sourceFormat: 'gif', canLocalPreview: true };
+    return {
+      valid: true,
+      needsCompression: false,
+      mediaCategory: 'gif',
+      sourceFormat: 'gif',
+      canLocalPreview: true,
+    };
   }
 
   if (sig === 'mp4' || sig === 'mov') {
@@ -514,7 +532,7 @@ const tryDirectCloudinaryUpload = async (
   token,
   onProgress,
   registerXhr,
-  { limitProfile = 'color' } = {}
+  { limitProfile = 'color', sectionCategory = '' } = {}
 ) => {
   const sigResp = await fetch(`${API_BASE_URL}/api/upload/cloudinary-signature`, {
     method: 'POST',
@@ -528,6 +546,7 @@ const tryDirectCloudinaryUpload = async (
       sourceFormat: entry.sourceFormat,
       size: entry.file.size,
       limitProfile,
+      sectionCategory,
     }),
   });
   const sigJson = await sigResp.json().catch(() => ({}));
@@ -602,8 +621,10 @@ const tryDirectCloudinaryUpload = async (
       resource_type: cloudResp.json.resource_type,
       bytes: cloudResp.json.bytes,
       pages: cloudResp.json.pages,
-      originalName: entry.file.name || 'media',
+      originalName: entry.originalName || entry.file.name || 'media',
       mediaCategory: entry.mediaCategory,
+      limitProfile,
+      sectionCategory,
     }),
   });
   const regJson = await regResp.json().catch(() => ({}));
@@ -636,18 +657,49 @@ export async function uploadMediaFilesBatch({
   const validEntries = [];
   const batchFingerprints = new Set();
 
-  for (const rawFile of selectedFiles) {
+  let effectiveImageLimit = maxImageBytes;
+  let effectiveGifLimit = maxGifBytes;
+  let effectiveVideoLimit = maxVideoBytes;
+  if (
+    String(limitProfile || '').toLowerCase() === 'live' &&
+    (!effectiveImageLimit || !effectiveGifLimit || !effectiveVideoLimit)
+  ) {
+    const liveData = await fetchLiveUploadLimits();
+    effectiveImageLimit = effectiveImageLimit || liveData.limits.imageMaxBytes;
+    effectiveGifLimit = effectiveGifLimit || liveData.limits.gifMaxBytes;
+    effectiveVideoLimit = effectiveVideoLimit || liveData.limits.videoMaxBytes;
+  }
+
+  const emitRawFileStatus = (fileState) => {
+    if (typeof onFileProgress === 'function') {
+      onFileProgress(fileState);
+    }
+  };
+
+  const preValidated = [];
+  for (let i = 0; i < selectedFiles.length; i += 1) {
+    const rawFile = selectedFiles[i];
     const check = await validateMediaFileClient(rawFile, {
       allowImages,
       allowGif,
       allowVideo,
       limitProfile,
-      maxImageBytes,
-      maxGifBytes,
-      maxVideoBytes,
+      maxImageBytes: effectiveImageLimit,
+      maxGifBytes: effectiveGifLimit,
+      maxVideoBytes: effectiveVideoLimit,
     });
+    const trackId = `${Date.now()}-${i}-${rawFile.name || 'media'}`;
     if (!check.valid) {
       rejectedErrors.push(check.message);
+      emitRawFileStatus({
+        id: trackId,
+        name: rawFile.name || 'media',
+        size: Number(rawFile.size || 0),
+        mediaCategory: rawFile.type?.startsWith('video/') ? 'mp4' : 'gif',
+        pct: 0,
+        status: 'error',
+        statusText: check.message,
+      });
       continue;
     }
 
@@ -656,13 +708,147 @@ export async function uploadMediaFilesBatch({
       batchFingerprints.has(fp) ||
       (typeof isDuplicateFingerprint === 'function' && isDuplicateFingerprint(fp))
     ) {
-      rejectedErrors.push(`${rawFile.name}: Duplicate file skipped.`);
+      const dupMsg = `${rawFile.name}: Duplicate file skipped.`;
+      rejectedErrors.push(dupMsg);
+      emitRawFileStatus({
+        id: trackId,
+        name: rawFile.name || 'media',
+        size: Number(rawFile.size || 0),
+        mediaCategory: check.mediaCategory,
+        pct: 0,
+        status: 'error',
+        statusText: dupMsg,
+      });
       continue;
     }
     batchFingerprints.add(fp);
+    preValidated.push({ rawFile, check, fp, trackId });
+  }
 
-    const prepared = await prepareUploadEntry(rawFile, check);
-    const trackId = `${Date.now()}-${validEntries.length}-${rawFile.name}`;
+  // Register initial per-file state before heavy work starts
+  preValidated.forEach(({ rawFile, check, trackId }) => {
+    emitRawFileStatus({
+      id: trackId,
+      name: rawFile.name || 'media',
+      size: Number(rawFile.size || 0),
+      mediaCategory: check.mediaCategory,
+      pct: check.needsCompression ? 5 : 0,
+      status: check.needsCompression ? 'compressing' : 'queued',
+      statusText: check.needsCompression ? 'Preparing GIF compression...' : 'Queued for upload',
+    });
+  });
+
+  for (const candidate of preValidated) {
+    const { rawFile, check, fp, trackId } = candidate;
+    let prepared;
+
+    if (check.needsCompression && check.mediaCategory === 'gif') {
+      const targetGifLimit = check.maxTargetBytes || effectiveGifLimit || MAX_UNIFIED_IMAGE_OR_GIF_BYTES;
+      if (onStatusLabel) {
+        onStatusLabel(`Optimizing ${rawFile.name} (${formatFileSizeLabel(rawFile.size)})...`);
+      }
+
+      const compResult = await compressGifIfNeeded(rawFile, {
+        maxGifBytes: targetGifLimit,
+        onStatus: (label) => {
+          if (onStatusLabel) onStatusLabel(label);
+          emitRawFileStatus({
+            id: trackId,
+            name: rawFile.name || 'animation.gif',
+            size: Number(rawFile.size || 0),
+            originalSize: Number(rawFile.size || 0),
+            mediaCategory: 'gif',
+            pct: 40,
+            status: 'compressing',
+            statusText: label,
+          });
+        },
+        onProgress: (compPct) => {
+          emitRawFileStatus({
+            id: trackId,
+            name: rawFile.name || 'animation.gif',
+            size: Number(rawFile.size || 0),
+            originalSize: Number(rawFile.size || 0),
+            mediaCategory: 'gif',
+            pct: compPct,
+            status: 'compressing',
+            statusText: `Compressing GIF (${compPct}%)...`,
+          });
+        },
+      });
+
+      if (!compResult.ok || !compResult.file) {
+        const failMsg =
+          compResult.message ||
+          `${rawFile.name}: GIF remains larger than the allowed upload limit after optimization. Please select a smaller GIF.`;
+        rejectedErrors.push(failMsg);
+        emitRawFileStatus({
+          id: trackId,
+          name: rawFile.name || 'animation.gif',
+          size: compResult.finalSize || Number(rawFile.size || 0),
+          originalSize: Number(rawFile.size || 0),
+          mediaCategory: 'gif',
+          pct: 0,
+          status: 'error',
+          statusText: failMsg,
+        });
+        continue;
+      }
+
+      const verifiedCheck = await validateMediaFileClient(compResult.file, {
+        allowImages: false,
+        allowGif: true,
+        allowVideo: false,
+        allowGifCompression: false,
+        limitProfile,
+        maxGifBytes: targetGifLimit,
+      });
+      if (!verifiedCheck.valid) {
+        const failMsg =
+          verifiedCheck.message ||
+          `${rawFile.name}: Compressed GIF still failed validation. Please select a smaller GIF.`;
+        rejectedErrors.push(failMsg);
+        emitRawFileStatus({
+          id: trackId,
+          name: rawFile.name || 'animation.gif',
+          size: compResult.file.size,
+          originalSize: Number(rawFile.size || 0),
+          mediaCategory: 'gif',
+          pct: 0,
+          status: 'error',
+          statusText: failMsg,
+        });
+        continue;
+      }
+
+      prepared = {
+        file: compResult.file,
+        mediaCategory: 'gif',
+        sourceFormat: 'gif',
+        canLocalPreview: true,
+        wasClientConverted: false,
+        wasCompressed: true,
+        originalSize: rawFile.size,
+        compressedSize: compResult.file.size,
+        compressionPassLabel: compResult.passLabel || '',
+      };
+
+      emitRawFileStatus({
+        id: trackId,
+        name: rawFile.name || compResult.file.name || 'animation.gif',
+        size: compResult.file.size,
+        originalSize: rawFile.size,
+        compressedSize: compResult.file.size,
+        wasCompressed: true,
+        mediaCategory: 'gif',
+        pct: 100,
+        status: 'uploading',
+        statusText: `Compressed ${formatFileSizeLabel(rawFile.size)} → ${formatFileSizeLabel(compResult.file.size)} · Ready`,
+      });
+    } else {
+      prepared = await prepareUploadEntry(rawFile, check);
+    }
+
     validEntries.push({
       ...prepared,
       trackId,
@@ -679,19 +865,38 @@ export async function uploadMediaFilesBatch({
     };
   }
 
-  const emitFileProgress = (entry, pct, status = 'uploading') => {
+  const emitFileProgress = (entry, pct, status = 'uploading', customStatusText = '') => {
     if (typeof onFileProgress === 'function') {
+      const compressedPrefix = entry.wasCompressed
+        ? `Compressed ${formatFileSizeLabel(entry.originalSize)} → ${formatFileSizeLabel(entry.file.size)} · `
+        : '';
+      const defaultStatusText =
+        status === 'done'
+          ? `${compressedPrefix}Uploaded`
+          : status === 'error'
+          ? customStatusText || 'Upload failed'
+          : `${compressedPrefix}${pct}%`;
       onFileProgress({
         id: entry.trackId,
         name: entry.originalName,
         size: entry.file.size,
+        originalSize: entry.originalSize || entry.file.size,
+        compressedSize: entry.compressedSize || entry.file.size,
+        wasCompressed: Boolean(entry.wasCompressed),
         mediaCategory: entry.mediaCategory,
         pct,
         status,
+        statusText: customStatusText || defaultStatusText,
       });
     }
   };
-  validEntries.forEach((entry) => emitFileProgress(entry, 0, 'queued'));
+  validEntries.forEach((entry) =>
+    emitFileProgress(
+      entry,
+      entry.wasCompressed ? 10 : 0,
+      entry.wasCompressed ? 'uploading' : 'queued'
+    )
+  );
 
   const token =
     typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
@@ -735,7 +940,7 @@ export async function uploadMediaFilesBatch({
               token,
               (p) => emitFileProgress(entry, p, 'uploading'),
               onRegisterXhr,
-              { limitProfile }
+              { limitProfile, sectionCategory }
             );
             if (directResult.supported && directResult.data?.url) {
               emitFileProgress(entry, 100, 'done');
@@ -744,14 +949,19 @@ export async function uploadMediaFilesBatch({
                 fingerprint: entry.fingerprint,
                 localFile: entry.file,
                 canLocalPreview: entry.canLocalPreview,
+                wasCompressed: Boolean(entry.wasCompressed),
+                originalSize: entry.originalSize || entry.file.size,
+                compressedSize: entry.file.size,
               });
             } else {
-              emitFileProgress(entry, 0, 'error');
-              errors.push(`${entry.originalName}: Exceeds server upload size limit.`);
+              const limitErr = `${entry.originalName}: Exceeds server upload size limit.`;
+              emitFileProgress(entry, 0, 'error', limitErr);
+              errors.push(limitErr);
             }
           } catch (fallbackErr) {
-            emitFileProgress(entry, 0, 'error');
-            errors.push(`${entry.originalName}: ${fallbackErr?.message || 'Upload failed.'}`);
+            const fbErr = `${entry.originalName}: ${fallbackErr?.message || 'Upload failed.'}`;
+            emitFileProgress(entry, 0, 'error', fbErr);
+            errors.push(fbErr);
           }
         }
       } else {
@@ -786,6 +996,9 @@ export async function uploadMediaFilesBatch({
               fingerprint: entry?.fingerprint || '',
               localFile: entry?.file || null,
               canLocalPreview: Boolean(entry?.canLocalPreview),
+              wasCompressed: Boolean(entry?.wasCompressed),
+              originalSize: entry?.originalSize || entry?.file?.size || 0,
+              compressedSize: entry?.file?.size || 0,
             });
           }
         }
@@ -817,7 +1030,7 @@ export async function uploadMediaFilesBatch({
             token,
             onFilePct,
             onRegisterXhr,
-            { limitProfile }
+            { limitProfile, sectionCategory }
           );
           if (directResult.supported && directResult.data?.url) {
             assetData = directResult.data;
@@ -862,7 +1075,7 @@ export async function uploadMediaFilesBatch({
               token,
               onFilePct,
               onRegisterXhr,
-              { limitProfile }
+              { limitProfile, sectionCategory }
             );
             if (fallbackDirect.supported && fallbackDirect.data?.url) {
               assetData = fallbackDirect.data;
@@ -885,15 +1098,19 @@ export async function uploadMediaFilesBatch({
             fingerprint: entry.fingerprint,
             localFile: entry.file,
             canLocalPreview: entry.canLocalPreview,
+            wasCompressed: Boolean(entry.wasCompressed),
+            originalSize: entry.originalSize || entry.file.size,
+            compressedSize: entry.file.size,
           });
         }
       } catch (singleErr) {
-        emitFileProgress(entry, 0, 'error');
         const rawErrMsg = String(singleErr?.message || 'Upload failed.');
         const hasNamePrefix =
           entry.originalName &&
           rawErrMsg.toLowerCase().startsWith(entry.originalName.toLowerCase());
-        errors.push(hasNamePrefix ? rawErrMsg : `${entry.originalName}: ${rawErrMsg}`);
+        const formattedErr = hasNamePrefix ? rawErrMsg : `${entry.originalName}: ${rawErrMsg}`;
+        emitFileProgress(entry, 0, 'error', formattedErr);
+        errors.push(formattedErr);
       }
     }
   }

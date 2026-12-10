@@ -1214,6 +1214,10 @@
   background: #059669;
 }
 
+.unified-media-progress__bar--compressing {
+  background: #d97706;
+}
+
 .unified-media-progress__bar--error {
   background: #dc2626;
 }

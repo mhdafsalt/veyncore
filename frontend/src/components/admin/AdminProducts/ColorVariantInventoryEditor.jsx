@@ -770,10 +770,13 @@ export default function ColorVariantInventoryEditor({
       } else if (errors.length > 0) {
         setChannelUploadNotices((prev) => ({
           ...prev,
-          [channelKey]: {
-            type: 'error',
-            text: 'Upload could not be completed. Check the message below.',
-          },
+          [channelKey]:
+            errors.length === 1
+              ? null
+              : {
+                  type: 'error',
+                  text: `${errors.length} files could not be uploaded:`,
+                },
         }));
       } else if (uploadedMediaItems.length > 0) {
         setChannelUploadNotices((prev) => ({

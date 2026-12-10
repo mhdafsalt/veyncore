@@ -224,17 +224,22 @@ const persistMediaBuffer = async (file, req, options = {}) => {
 
   let mediaRecord = null;
   try {
-    mediaRecord = await Media.create({
-      filename,
-      url: savedUrl,
-      fullUrl: savedFullUrl,
-      publicId,
-      size: file.size,
-      mimetype: storedMime,
-      resourceType: resolvedResourceType,
-      format: resolvedFormat,
-      storage: storageType,
-    });
+    mediaRecord = await Media.findOne(
+      publicId ? { $or: [{ publicId }, { url: savedUrl }] } : { url: savedUrl }
+    );
+    if (!mediaRecord) {
+      mediaRecord = await Media.create({
+        filename,
+        url: savedUrl,
+        fullUrl: savedFullUrl,
+        publicId,
+        size: file.size,
+        mimetype: storedMime,
+        resourceType: resolvedResourceType,
+        format: resolvedFormat,
+        storage: storageType,
+      });
+    }
   } catch (dbErr) {
     console.warn('[Upload Controller] MongoDB Media recording warning:', dbErr.message);
   }
@@ -540,12 +545,30 @@ export const handleCloudinarySignature = async (req, res) => {
     const rawCategory = String(req.body?.mediaCategory || 'image').toLowerCase();
     const sourceFormat = String(req.body?.sourceFormat || '').toLowerCase();
     const limitProfile = String(req.body?.limitProfile || 'color').toLowerCase();
+    const rawSectionCat = String(req.body?.sectionCategory || '').trim().toLowerCase();
     const size = Number(req.body?.size || 0);
 
     if (!['image', 'gif', 'mp4'].includes(rawCategory)) {
       return res.status(400).json({
         success: false,
         message: 'Invalid media category for signed upload.',
+      });
+    }
+
+    if (
+      (rawSectionCat === 'image' && rawCategory !== 'image') ||
+      (rawSectionCat === 'media' && rawCategory === 'image')
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `${originalName}: This media type is not permitted in the selected upload section.`,
+      });
+    }
+
+    if (!Number.isFinite(size) || size <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: `${originalName}: Invalid file size.`,
       });
     }
 
@@ -692,6 +715,46 @@ export const handleRegisterCloudinaryUpload = async (req, res) => {
     const resourceType = req.body?.resource_type === 'video' ? 'video' : 'image';
     const bytes = Number(req.body?.bytes || 0);
     const pages = req.body?.pages ?? null;
+    const limitProfile = String(req.body?.limitProfile || 'live').toLowerCase();
+    const rawSectionCat = String(req.body?.sectionCategory || '').trim().toLowerCase();
+
+    if (
+      (rawSectionCat === 'image' && mediaCategory !== 'image') ||
+      (rawSectionCat === 'media' && mediaCategory === 'image') ||
+      (mediaCategory === 'gif' && (format !== 'gif' || resourceType !== 'image')) ||
+      (mediaCategory === 'mp4' && resourceType !== 'video')
+    ) {
+      await deleteFromCloudinary(publicId, resourceType).catch(() => {});
+      return res.status(400).json({
+        success: false,
+        message: `${originalName}: Uploaded asset format (${format || resourceType}) does not match expected ${mediaCategory.toUpperCase()} media type.`,
+      });
+    }
+
+    const liveLimits = await getLiveCloudinaryMediaLimits();
+    const limits = resolveUploadLimits(limitProfile, liveLimits);
+    const maxAllowedBytes =
+      mediaCategory === 'mp4'
+        ? limits.maxVideoBytes
+        : mediaCategory === 'gif'
+        ? limits.maxGifBytes
+        : limits.maxImageBytes;
+
+    if (bytes > maxAllowedBytes) {
+      await deleteFromCloudinary(publicId, resourceType).catch(() => {});
+      const sizeMb = (bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
+      const limitLabel =
+        mediaCategory === 'mp4'
+          ? limits.videoLimitLabel
+          : mediaCategory === 'gif'
+          ? limits.gifLimitLabel
+          : limits.imageLimitLabel;
+      return res.status(400).json({
+        success: false,
+        message: `${originalName} (${sizeMb} MB): Exceeds the verified ${limitLabel} Cloudinary upload limit.`,
+      });
+    }
+
     const filename = path.basename(secureUrl.split('?')[0]) || `${path.basename(publicId)}.${format}`;
     const storedMime =
       resourceType === 'video' || format === 'mp4'
@@ -701,24 +764,31 @@ export const handleRegisterCloudinaryUpload = async (req, res) => {
         : `image/${format === 'jpg' ? 'jpeg' : format}`;
 
     let mediaRecord = null;
+    let duplicatePrevented = false;
     try {
-      mediaRecord = await Media.create({
-        filename,
-        url: secureUrl,
-        fullUrl: secureUrl,
-        publicId,
-        size: bytes,
-        mimetype: storedMime,
-        resourceType,
-        format,
-        storage: 'cloudinary',
-      });
+      mediaRecord = await Media.findOne({ $or: [{ publicId }, { url: secureUrl }] });
+      if (mediaRecord) {
+        duplicatePrevented = true;
+      } else {
+        mediaRecord = await Media.create({
+          filename,
+          url: secureUrl,
+          fullUrl: secureUrl,
+          publicId,
+          size: bytes,
+          mimetype: storedMime,
+          resourceType,
+          format,
+          storage: 'cloudinary',
+        });
+      }
     } catch (dbErr) {
       console.warn('[Upload Controller] MongoDB Media recording warning:', dbErr.message);
     }
 
     return res.status(200).json({
       success: true,
+      duplicatePrevented,
       data: {
         id: mediaRecord?._id || null,
         originalName,

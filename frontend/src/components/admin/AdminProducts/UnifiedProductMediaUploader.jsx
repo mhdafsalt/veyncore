@@ -243,10 +243,18 @@ export default function UnifiedProductMediaUploader({
         });
 
         const uploadedAssets = [];
+        const compressedAssets = [];
         for (const item of uploadedEntries) {
           const asset = item.asset;
           if (!asset?.url) continue;
-          uploadedAssets.push(asset);
+          uploadedAssets.push({ asset, item });
+          if (item.wasCompressed) {
+            compressedAssets.push({
+              name: asset.originalName || asset.filename || 'GIF',
+              originalSize: item.originalSize,
+              compressedSize: item.compressedSize,
+            });
+          }
           if (item.fingerprint) {
             processedFingerprintsRef.current.add(item.fingerprint);
             fingerprintByUrlRef.current.set(asset.url, item.fingerprint);
@@ -268,12 +276,14 @@ export default function UnifiedProductMediaUploader({
           const addedStaticUrls = [];
           const addedDynamicItems = [];
 
-          for (const asset of uploadedAssets) {
+          for (const { asset, item } of uploadedAssets) {
             const url = String(asset.url || '').trim();
             if (!url) continue;
             newMetaMap[url] = {
               name: asset.originalName || asset.filename || '',
-              size: Number(asset.size || 0),
+              size: Number(asset.size || item.compressedSize || 0),
+              originalSize: Number(item.originalSize || 0),
+              wasCompressed: Boolean(item.wasCompressed),
               convertedFrom: asset.convertedFrom || '',
             };
             if (onTrackSessionUpload) {
@@ -352,20 +362,20 @@ export default function UnifiedProductMediaUploader({
             ...prev,
             [sectionKey]: {
               type: 'warning',
-              text: `${uploadedAssets.length} uploaded cleanly, ${errors.length} could not be added.`,
+              text: `${uploadedAssets.length} uploaded cleanly, ${errors.length} failed — see details below.`,
             },
           }));
           setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: null }));
         } else if (errors.length > 0) {
           setNoticeBySection((prev) => ({
             ...prev,
-            [sectionKey]: {
-              type: 'error',
-              text:
-                errors.length === 1
-                  ? 'Upload could not be completed. Review the message below.'
-                  : `${errors.length} files could not be uploaded. Review the messages below.`,
-            },
+            [sectionKey]:
+              errors.length === 1
+                ? null
+                : {
+                    type: 'error',
+                    text: `${errors.length} files could not be uploaded:`,
+                  },
           }));
           setRetryFilesBySection((prev) => ({
             ...prev,
@@ -374,11 +384,17 @@ export default function UnifiedProductMediaUploader({
         } else if (uploadedAssets.length > 0) {
           setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: null }));
           const unitLabel = sectionKey === 'image' ? 'image' : 'media file';
+          const compressedSuffix =
+            compressedAssets.length === 1
+              ? ` (optimized ${formatFileSizeLabel(compressedAssets[0].originalSize)} → ${formatFileSizeLabel(compressedAssets[0].compressedSize)})`
+              : compressedAssets.length > 1
+              ? ` (${compressedAssets.length} GIFs optimized)`
+              : '';
           setNoticeBySection((prev) => ({
             ...prev,
             [sectionKey]: {
               type: 'success',
-              text: `✓ ${uploadedAssets.length} ${unitLabel}${uploadedAssets.length > 1 ? 's' : ''} uploaded`,
+              text: `✓ ${uploadedAssets.length} ${unitLabel}${uploadedAssets.length > 1 ? 's' : ''} uploaded${compressedSuffix}`,
             },
           }));
         }
@@ -510,8 +526,11 @@ export default function UnifiedProductMediaUploader({
   });
 
   const renderPerFileProgress = (sectionKey) => {
-    if (!uploadingBySection[sectionKey]) return null;
     const list = fileProgressBySection[sectionKey] || [];
+    const showPostStatuses =
+      !uploadingBySection[sectionKey] &&
+      list.some((f) => f.wasCompressed || (list.length > 1 && f.status === 'error'));
+    if (!uploadingBySection[sectionKey] && !showPostStatuses) return null;
     if (list.length === 0) {
       return (
         <div className="unified-media-progress" aria-label="Upload progress">
@@ -528,8 +547,15 @@ export default function UnifiedProductMediaUploader({
                 {f.name}
               </span>
               <span className="unified-media-file-progress-pct">
-                {f.size > 0 ? `${formatFileSizeLabel(f.size)} · ` : ''}
-                {f.status === 'done' ? '✓ 100%' : f.status === 'error' ? 'Failed' : `${f.pct}%`}
+                {f.status === 'compressing'
+                  ? f.statusText || `Compressing (${f.pct}%)`
+                  : f.status === 'done'
+                  ? f.wasCompressed
+                    ? `✓ ${formatFileSizeLabel(f.originalSize)} → ${formatFileSizeLabel(f.size)}`
+                    : `✓ ${f.size > 0 ? formatFileSizeLabel(f.size) : '100%'}`
+                  : f.status === 'error'
+                  ? 'Failed'
+                  : `${f.size > 0 ? `${formatFileSizeLabel(f.size)} · ` : ''}${f.pct}%`}
               </span>
             </div>
             <div className="unified-media-progress">
@@ -539,9 +565,11 @@ export default function UnifiedProductMediaUploader({
                     ? 'unified-media-progress__bar--error'
                     : f.status === 'done'
                     ? 'unified-media-progress__bar--done'
+                    : f.status === 'compressing'
+                    ? 'unified-media-progress__bar--compressing'
                     : ''
                 }`}
-                style={{ width: `${Math.min(100, Math.max(4, f.pct))}%` }}
+                style={{ width: `${f.status === 'error' ? 100 : Math.min(100, Math.max(4, f.pct))}%` }}
               />
             </div>
           </div>
@@ -715,7 +743,10 @@ export default function UnifiedProductMediaUploader({
                   </span>
                   {fileSizeBytes > 0 && (
                     <span className="unified-media-card__filesize">
-                      {formatFileSizeLabel(fileSizeBytes)}
+                      {uploadedMetaMap[mediaItem.url]?.wasCompressed &&
+                      uploadedMetaMap[mediaItem.url]?.originalSize > fileSizeBytes
+                        ? `${formatFileSizeLabel(fileSizeBytes)} (from ${formatFileSizeLabel(uploadedMetaMap[mediaItem.url].originalSize)})`
+                        : formatFileSizeLabel(fileSizeBytes)}
                     </span>
                   )}
 
@@ -801,11 +832,13 @@ export default function UnifiedProductMediaUploader({
             <label htmlFor="unified-media-file-input" className="unified-media-dropzone__text">
               <strong>
                 {uploadingBySection.media
-                  ? 'Uploading media files...'
+                  ? (fileProgressBySection.media || []).some((f) => f.status === 'compressing')
+                    ? 'Optimizing GIF before upload...'
+                    : 'Uploading media files...'
                   : 'Select or drop animated GIFs and videos'}
               </strong>
               <span>
-                GIF (max {gifLimitMb} MB) &amp; MP4, MOV (max {videoLimitMb} MB) • Select GIFs &amp; videos together from Photos, Gallery &amp; Files
+                GIF (auto-compressed if &gt; {gifLimitMb} MB) &amp; MP4, MOV (max {videoLimitMb} MB) • Select GIFs &amp; videos together
               </span>
             </label>
 
@@ -897,7 +930,10 @@ export default function UnifiedProductMediaUploader({
                   </span>
                   {fileSizeBytes > 0 && (
                     <span className="unified-media-card__filesize">
-                      {formatFileSizeLabel(fileSizeBytes)}
+                      {uploadedMetaMap[mediaItem.url]?.wasCompressed &&
+                      uploadedMetaMap[mediaItem.url]?.originalSize > fileSizeBytes
+                        ? `${formatFileSizeLabel(fileSizeBytes)} (from ${formatFileSizeLabel(uploadedMetaMap[mediaItem.url].originalSize)})`
+                        : formatFileSizeLabel(fileSizeBytes)}
                     </span>
                   )}
 
