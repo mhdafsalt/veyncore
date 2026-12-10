@@ -105,7 +105,7 @@ const imageUpload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 15 * 1024 * 1024, // 15MB limit for images and GIFs
+    fileSize: 10 * 1024 * 1024, // 10MB Cloudinary Free plan limit for images and GIFs
   },
 });
 
@@ -113,7 +113,7 @@ const productMediaUpload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 15 * 1024 * 1024, // Consistent 15MB max cap across Images, GIFs, MP4, and MOV
+    fileSize: 15 * 1024 * 1024, // 15MB app cap for MP4/MOV videos (controller enforces 10MB for images/GIFs)
   },
 });
 
@@ -132,6 +132,7 @@ const handleSingleImageUpload = (req, res, next) => {
   const unified = String(req.query?.unified || '').toLowerCase() === 'true';
   const useLargeLimit = productMediaOnly || unified;
   const uploader = useLargeLimit ? productMediaUpload : imageUpload;
+  const limitLabel = useLargeLimit ? '15 MB' : '10 MB';
 
   uploader.single('image')(req, res, (err) => {
     if (err) {
@@ -139,7 +140,7 @@ const handleSingleImageUpload = (req, res, next) => {
         success: false,
         message:
           err.code === 'LIMIT_FILE_SIZE'
-            ? 'File size exceeds the 15 MB upload limit. Please choose a smaller file.'
+            ? `File size exceeds the ${limitLabel} upload limit. Please choose a smaller file.`
             : err.message || 'Invalid file upload.',
       });
     }

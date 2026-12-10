@@ -2,7 +2,7 @@
 
 import { API_BASE_URL } from '@/lib/constants';
 
-export const MAX_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
+export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
 export const SINGLE_REQUEST_BATCH_LIMIT = 3.5 * 1024 * 1024; // Serverless-safe batch ceiling
 const MAX_CLIENT_CANVAS_SIDE = 2048; // Safe below iOS Safari's ~16MP canvas memory cap
@@ -184,7 +184,7 @@ export const validateMediaFileClient = async (
     if (size > MAX_IMAGE_OR_GIF_BYTES) {
       return {
         valid: false,
-        message: `${name} (${sizeLabel}): Exceeds the 15 MB GIF upload limit.`,
+        message: `${name} (${sizeLabel}): Exceeds the 10 MB GIF upload limit.`,
       };
     }
     return { valid: true, mediaCategory: 'gif', sourceFormat: 'gif', canLocalPreview: true };
@@ -231,7 +231,7 @@ export const validateMediaFileClient = async (
   if (size > MAX_IMAGE_OR_GIF_BYTES) {
     return {
       valid: false,
-      message: `${name} (${sizeLabel}): Exceeds the 15 MB image upload limit.`,
+      message: `${name} (${sizeLabel}): Exceeds the 10 MB image upload limit.`,
     };
   }
 

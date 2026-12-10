@@ -538,7 +538,7 @@ export default function UnifiedProductMediaUploader({
           >
             <strong>{isUploading ? progressLabel || 'Uploading files...' : 'Select or drop product media files'}</strong>
             <span>
-              JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF &amp; MP4, MOV (max 15MB per file) • Photos &amp; Files supported
+              JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF (max 10MB) &amp; MP4, MOV (max 15MB) • Photos &amp; Files supported
             </span>
           </label>
 

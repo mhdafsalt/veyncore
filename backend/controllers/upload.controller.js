@@ -315,10 +315,11 @@ export const handleSingleUpload = async (req, res) => {
             'Invalid file format. Please upload a valid animated GIF file (.gif). Static images cannot be used in the Product GIF field.',
         });
       }
-      if (req.file.size > 15 * 1024 * 1024) {
+      if (req.file.size > MAX_IMAGE_OR_GIF_BYTES) {
+        const mb = (req.file.size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
         return res.status(400).json({
           success: false,
-          message: 'GIF size exceeds the 15MB upload limit. Please choose a smaller GIF.',
+          message: `${req.file.originalname || 'GIF'} (${mb} MB): GIF size exceeds the 10 MB upload limit. Please choose a smaller GIF.`,
         });
       }
       detectedMediaType = 'gif';
@@ -341,7 +342,7 @@ export const handleSingleUpload = async (req, res) => {
         const mb = (req.file.size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
         return res.status(400).json({
           success: false,
-          message: `${req.file.originalname || 'GIF'} (${mb} MB): GIF size exceeds the 15 MB upload limit. Please choose a smaller GIF.`,
+          message: `${req.file.originalname || 'GIF'} (${mb} MB): GIF size exceeds the 10 MB upload limit. Please choose a smaller GIF.`,
         });
       }
       if (isMp4File && req.file.size > MAX_MP4_BYTES) {
@@ -530,9 +531,10 @@ export const handleCloudinarySignature = async (req, res) => {
     const maxBytes = rawCategory === 'mp4' ? MAX_MP4_BYTES : MAX_IMAGE_OR_GIF_BYTES;
     if (size > maxBytes) {
       const sizeMb = (size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
+      const limitLabel = rawCategory === 'mp4' ? '15 MB' : '10 MB';
       return res.status(400).json({
         success: false,
-        message: `${originalName} (${sizeMb} MB): Exceeds the 15 MB upload limit.`,
+        message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} upload limit.`,
       });
     }
 

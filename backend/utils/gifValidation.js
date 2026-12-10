@@ -53,7 +53,7 @@ const formatBytesLabel = (bytes = 0) => {
   return `${(num / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')} MB`;
 };
 
-export const MAX_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
+export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
 
 export const isValidJpgSignature = (buf) => {
@@ -224,7 +224,7 @@ export const inspectUnifiedMediaBuffer = (file) => {
     if (size > MAX_IMAGE_OR_GIF_BYTES) {
       return {
         valid: false,
-        message: `${originalName} (${formatBytesLabel(size)}): GIF size exceeds the 15 MB limit.`,
+        message: `${originalName} (${formatBytesLabel(size)}): GIF size exceeds the 10 MB Cloudinary Free-plan limit.`,
       };
     }
     return {
@@ -289,7 +289,7 @@ export const inspectUnifiedMediaBuffer = (file) => {
   if (size > MAX_IMAGE_OR_GIF_BYTES) {
     return {
       valid: false,
-      message: `${originalName} (${formatBytesLabel(size)}): Image size exceeds the 15 MB limit.`,
+      message: `${originalName} (${formatBytesLabel(size)}): Image size exceeds the 10 MB Cloudinary Free-plan limit.`,
     };
   }
 

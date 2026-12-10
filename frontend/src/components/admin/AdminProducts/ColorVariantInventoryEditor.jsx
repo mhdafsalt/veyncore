@@ -1425,7 +1425,7 @@ export default function ColorVariantInventoryEditor({
                   </div>
 
                   <p className="color-variant-card__helper-text">
-                    Photos only (JPG, JPEG, PNG, WebP, HEIC, HEIF — max 15 MB per file) for <strong>{colorLabel}</strong>. Drag or use arrows to reorder and mark your Primary image.
+                    Photos only (JPG, JPEG, PNG, WebP, HEIC, HEIF — max 10 MB per image) for <strong>{colorLabel}</strong>. Drag or use arrows to reorder and mark your Primary image.
                   </p>
 
                   {isImageUploading && (
@@ -1773,7 +1773,7 @@ export default function ColorVariantInventoryEditor({
                   </div>
 
                   <p className="color-variant-card__helper-text">
-                    Animated GIFs (.gif) or videos (.mp4, .mov — max 15 MB per file) for <strong>{colorLabel}</strong>. All {colorLabel} photos, GIFs, and videos appear together in the storefront gallery.
+                    Animated GIFs (.gif — max 10 MB) or videos (.mp4, .mov — max 15 MB) for <strong>{colorLabel}</strong>. All {colorLabel} photos, GIFs, and videos appear together in the storefront gallery.
                   </p>
 
                   {isMotionUploading && (
