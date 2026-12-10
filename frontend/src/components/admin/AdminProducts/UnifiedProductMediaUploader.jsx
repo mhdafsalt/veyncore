@@ -743,10 +743,7 @@ export default function UnifiedProductMediaUploader({
                   </span>
                   {fileSizeBytes > 0 && (
                     <span className="unified-media-card__filesize">
-                      {uploadedMetaMap[mediaItem.url]?.wasCompressed &&
-                      uploadedMetaMap[mediaItem.url]?.originalSize > fileSizeBytes
-                        ? `${formatFileSizeLabel(fileSizeBytes)} (from ${formatFileSizeLabel(uploadedMetaMap[mediaItem.url].originalSize)})`
-                        : formatFileSizeLabel(fileSizeBytes)}
+                      {formatFileSizeLabel(fileSizeBytes)}
                     </span>
                   )}
 
