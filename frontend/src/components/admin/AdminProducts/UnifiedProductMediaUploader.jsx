@@ -4,6 +4,8 @@ import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react'
 import { getProductMediaType, optimizeImageUrl } from '@/lib/imageUtils';
 import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
 
+const SECTION_KEYS = ['image', 'gif', 'video'];
+
 const getReadableFilename = (url = '', nameMap = {}) => {
   const cleanUrl = String(url || '').trim();
   if (!cleanUrl) return 'media';
@@ -24,113 +26,14 @@ const getVideoPosterThumbnailUrl = (videoUrl = '') => {
     /^(https?:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+,[^/]+\/)?(.+?)\.(mp4|mov|webm)(?:\?.*)?$/i
   );
   if (!cloudinaryVideoMatch) return '';
-  return `${cloudinaryVideoMatch[1]}so_0,w_120,h_120,c_fill,f_jpg/${cloudinaryVideoMatch[2]}.jpg`;
+  return `${cloudinaryVideoMatch[1]}so_0,w_320,h_320,c_fill,f_jpg/${cloudinaryVideoMatch[2]}.jpg`;
 };
 
-const sendFormDataWithProgress = (
-  url,
-  formData,
-  token,
-  onProgress,
-  registerXhr,
-  timeoutMs = 120000
-) =>
-  new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    if (registerXhr) registerXhr(xhr);
-    xhr.open('POST', url, true);
-    xhr.timeout = timeoutMs;
-    if (token) {
-      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    }
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable && typeof onProgress === 'function') {
-        onProgress(Math.round((evt.loaded / evt.total) * 100));
-      }
-    };
-    xhr.onload = () => {
-      try {
-        const json = JSON.parse(xhr.responseText || '{}');
-        resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json });
-      } catch {
-        reject(new Error(`Invalid server response (${xhr.status})`));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Network error while uploading media.'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out. Check your connection and retry.'));
-    xhr.onabort = () => reject(new Error('Upload cancelled.'));
-    xhr.send(formData);
-  });
-
-const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) => {
-  const sigResp = await fetch(`${API_BASE_URL}/api/upload/cloudinary-signature`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({
-      originalName: entry.file.name || 'media',
-      mediaCategory: entry.mediaCategory,
-      sourceFormat: entry.sourceFormat,
-      size: entry.file.size,
-    }),
-  });
-  const sigJson = await sigResp.json().catch(() => ({}));
-  if (!sigResp.ok) {
-    throw new Error(sigJson?.message || 'Failed to prepare direct upload.');
-  }
-  if (!sigJson?.directUploadSupported) {
-    return { supported: false };
-  }
-
-  const cloudForm = new FormData();
-  Object.entries(sigJson.fields || {}).forEach(([k, v]) => {
-    cloudForm.append(k, String(v));
-  });
-  cloudForm.append('file', entry.file);
-
-  const cloudResp = await sendFormDataWithProgress(
-    sigJson.uploadUrl,
-    cloudForm,
-    '',
-    onProgress,
-    registerXhr,
-    entry.mediaCategory === 'mp4' ? 180000 : 120000
-  );
-
-  if (!cloudResp.ok || !cloudResp.json?.secure_url) {
-    throw new Error(
-      cloudResp.json?.error?.message || `${entry.file.name}: Cloud media conversion failed.`
-    );
-  }
-
-  const regResp = await fetch(`${API_BASE_URL}/api/upload/register-cloudinary`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({
-      public_id: cloudResp.json.public_id,
-      version: cloudResp.json.version,
-      signature: cloudResp.json.signature,
-      secure_url: cloudResp.json.secure_url,
-      format: cloudResp.json.format,
-      resource_type: cloudResp.json.resource_type,
-      bytes: cloudResp.json.bytes,
-      pages: cloudResp.json.pages,
-      originalName: entry.file.name || 'media',
-      mediaCategory: entry.mediaCategory,
-    }),
-  });
-  const regJson = await regResp.json().catch(() => ({}));
-  if (!regResp.ok || !regJson?.success || !regJson?.data?.url) {
-    throw new Error(regJson?.message || `${entry.file.name}: Could not verify uploaded asset.`);
-  }
-
-  return { supported: true, data: regJson.data };
-};
+const createEmptyMap = (defaultValue) => ({
+  image: defaultValue,
+  gif: defaultValue,
+  video: defaultValue,
+});
 
 export default function UnifiedProductMediaUploader({
   formData,
@@ -141,36 +44,57 @@ export default function UnifiedProductMediaUploader({
   submitError = '',
   onClearSubmitError,
 }) {
-  const [isDragging, setIsDragging] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [progressLabel, setProgressLabel] = useState('');
-  const [fileErrors, setFileErrors] = useState([]);
-  const [statusNotice, setStatusNotice] = useState(null);
+  const [draggingSection, setDraggingSection] = useState('');
+  const [uploadingBySection, setUploadingBySection] = useState(() => createEmptyMap(false));
+  const [progressBySection, setProgressBySection] = useState(() => createEmptyMap(0));
+  const [labelBySection, setLabelBySection] = useState(() => createEmptyMap(''));
+  const [errorsBySection, setErrorsBySection] = useState(() => createEmptyMap([]));
+  const [noticeBySection, setNoticeBySection] = useState(() => createEmptyMap(null));
+  const [retryFilesBySection, setRetryFilesBySection] = useState(() => createEmptyMap(null));
   const [uploadedNamesMap, setUploadedNamesMap] = useState({});
-  const [failedVideoThumbs, setFailedVideoThumbs] = useState({});
+  const [failedImagePreviews, setFailedImagePreviews] = useState({});
+  const [failedVideoPreviews, setFailedVideoPreviews] = useState({});
 
-  const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const gifInputRef = useRef(null);
+  const videoInputRef = useRef(null);
+  const inputRefsBySection = useMemo(
+    () => ({
+      image: imageInputRef,
+      gif: gifInputRef,
+      video: videoInputRef,
+    }),
+    []
+  );
+
   const processedFingerprintsRef = useRef(new Set());
   const fingerprintByUrlRef = useRef(new Map());
   const localPreviewUrlsRef = useRef(new Map());
-  const activeUploadLockRef = useRef(false);
-  const activeXhrRef = useRef(null);
+  const activeLocksRef = useRef(createEmptyMap(false));
+  const activeXhrsRef = useRef(createEmptyMap(null));
+
+  const isAnyUploading = useMemo(
+    () => SECTION_KEYS.some((key) => Boolean(uploadingBySection[key])),
+    [uploadingBySection]
+  );
 
   useEffect(() => {
     if (typeof onUploadStateChange === 'function') {
-      onUploadStateChange({ isUploading });
+      onUploadStateChange({ isUploading: isAnyUploading });
     }
-  }, [isUploading, onUploadStateChange]);
+  }, [isAnyUploading, onUploadStateChange]);
 
   useEffect(() => {
     const localPreviewMap = localPreviewUrlsRef.current;
+    const xhrsMap = activeXhrsRef.current;
     return () => {
-      if (activeXhrRef.current) {
-        try {
-          activeXhrRef.current.abort();
-        } catch {}
-      }
+      SECTION_KEYS.forEach((key) => {
+        if (xhrsMap[key]) {
+          try {
+            xhrsMap[key].abort();
+          } catch {}
+        }
+      });
       localPreviewMap.forEach((blobUrl) => {
         try {
           URL.revokeObjectURL(blobUrl);
@@ -216,39 +140,64 @@ export default function UnifiedProductMediaUploader({
     return list;
   }, [formData?.productGif, formData?.productMediaType, formData?.productMedia]);
 
-  const counts = useMemo(() => {
-    const gifCount = dynamicMediaItems.filter((m) => m.mediaType === 'gif').length;
-    const mp4Count = dynamicMediaItems.filter((m) => m.mediaType === 'mp4').length;
-    return {
-      total: staticImages.length + dynamicMediaItems.length,
-      images: staticImages.length,
-      gif: gifCount,
-      mp4: mp4Count,
-    };
-  }, [staticImages, dynamicMediaItems]);
+  const gifItems = useMemo(
+    () => dynamicMediaItems.filter((item) => item.mediaType === 'gif'),
+    [dynamicMediaItems]
+  );
 
-  const processSelectedFiles = useCallback(
-    async (rawFileList) => {
-      if (!rawFileList || rawFileList.length === 0) return;
-      if (activeUploadLockRef.current) return;
+  const videoItems = useMemo(
+    () => dynamicMediaItems.filter((item) => item.mediaType === 'mp4'),
+    [dynamicMediaItems]
+  );
 
-      activeUploadLockRef.current = true;
-      setIsUploading(true);
-      setUploadProgress(0);
-      setFileErrors([]);
-      setStatusNotice(null);
-      if (onClearSubmitError) onClearSubmitError();
+  const processSectionFiles = useCallback(
+    async (sectionKey, rawFileList, { isRetry = false } = {}) => {
+      const fileArray = Array.from(rawFileList || []);
+      if (fileArray.length === 0) return;
+      if (activeLocksRef.current[sectionKey]) return;
+
+      activeLocksRef.current[sectionKey] = true;
+      setUploadingBySection((prev) => ({ ...prev, [sectionKey]: true }));
+      setProgressBySection((prev) => ({ ...prev, [sectionKey]: 5 }));
+      setLabelBySection((prev) => ({
+        ...prev,
+        [sectionKey]:
+          sectionKey === 'image'
+            ? 'Checking selected images...'
+            : sectionKey === 'gif'
+            ? 'Checking GIF files...'
+            : 'Checking video files...',
+      }));
+      setErrorsBySection((prev) => ({ ...prev, [sectionKey]: [] }));
+      setNoticeBySection((prev) => ({ ...prev, [sectionKey]: null }));
+      if (!isRetry) {
+        setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: null }));
+      }
+      if (sectionKey === 'image' && onClearSubmitError) {
+        onClearSubmitError();
+      }
+
+      const sectionRules =
+        sectionKey === 'image'
+          ? { allowImages: true, allowGif: false, allowVideo: false, sectionCategory: 'image' }
+          : sectionKey === 'gif'
+          ? { allowImages: false, allowGif: true, allowVideo: false, sectionCategory: 'gif' }
+          : { allowImages: false, allowGif: false, allowVideo: true, sectionCategory: 'mp4' };
 
       try {
-        const { uploadedEntries, errors } = await uploadMediaFilesBatch({
-          files: rawFileList,
-          allowGif: true,
-          allowVideo: true,
-          isDuplicateFingerprint: (fp) => processedFingerprintsRef.current.has(fp),
-          onProgress: (pct) => setUploadProgress(pct),
-          onStatusLabel: (label) => setProgressLabel(label),
+        const { uploadedEntries, errors, hasUploadFailure } = await uploadMediaFilesBatch({
+          files: fileArray,
+          ...sectionRules,
+          limitProfile: 'unified',
+          isDuplicateFingerprint: isRetry
+            ? () => false
+            : (fp) => processedFingerprintsRef.current.has(fp),
+          onProgress: (pct) =>
+            setProgressBySection((prev) => ({ ...prev, [sectionKey]: Math.max(5, pct) })),
+          onStatusLabel: (label) =>
+            setLabelBySection((prev) => ({ ...prev, [sectionKey]: label })),
           onRegisterXhr: (xhr) => {
-            activeXhrRef.current = xhr;
+            activeXhrsRef.current[sectionKey] = xhr;
           },
         });
 
@@ -287,20 +236,19 @@ export default function UnifiedProductMediaUploader({
             if (onTrackSessionUpload) {
               onTrackSessionUpload(url);
             }
-            const cat =
-              asset.mediaCategory ||
-              (asset.mediaType === 'mp4' ? 'mp4' : asset.mediaType === 'gif' ? 'gif' : 'image');
-            if (cat === 'mp4' || cat === 'gif') {
-              addedDynamicItems.push({ url, mediaType: cat });
-            } else {
+            if (sectionKey === 'image') {
               addedStaticUrls.push(url);
+            } else {
+              addedDynamicItems.push({
+                url,
+                mediaType: sectionKey === 'video' ? 'mp4' : 'gif',
+              });
             }
           }
 
           setUploadedNamesMap((prev) => ({ ...prev, ...newNameMap }));
 
           setFormData((prev) => {
-            // Preserve existing static images & thumbnail first; append newly uploaded images in exact order
             const existingStatic = (Array.isArray(prev.images) ? prev.images : [])
               .map((u) => (typeof u === 'string' ? u.trim() : ''))
               .filter(Boolean);
@@ -313,7 +261,6 @@ export default function UnifiedProductMediaUploader({
               }
             }
 
-            // Preserve existing GIF/MP4 items in order; append newly uploaded GIF/MP4
             const existingDynamic = [];
             const seenDyn = new Set();
             const curPrimary = typeof prev.productGif === 'string' ? prev.productGif.trim() : '';
@@ -353,40 +300,66 @@ export default function UnifiedProductMediaUploader({
           });
         }
 
-        setFileErrors(errors);
+        setErrorsBySection((prev) => ({ ...prev, [sectionKey]: errors }));
         if (errors.length > 0 && uploadedAssets.length > 0) {
-          setStatusNotice({
-            type: 'warning',
-            text: `${uploadedAssets.length} uploaded, ${errors.length} failed.`,
-          });
+          setNoticeBySection((prev) => ({
+            ...prev,
+            [sectionKey]: {
+              type: 'warning',
+              text: `${uploadedAssets.length} uploaded cleanly, ${errors.length} could not be added.`,
+            },
+          }));
+          setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: null }));
         } else if (errors.length > 0) {
-          setStatusNotice({
-            type: 'error',
-            text:
-              uploadedAssets.length === 0 && errors.length > 0
-                ? errors.length === 1
-                  ? 'Upload failed (1 file error).'
-                  : `Upload failed (${errors.length} file errors).`
-                : 'Upload failed.',
-          });
-        } else {
-          setStatusNotice({
-            type: 'success',
-            text: `✓ ${uploadedAssets.length} file${uploadedAssets.length > 1 ? 's' : ''} uploaded`,
-          });
+          setNoticeBySection((prev) => ({
+            ...prev,
+            [sectionKey]: {
+              type: 'error',
+              text:
+                errors.length === 1
+                  ? 'Upload failed (1 error). Review the message below.'
+                  : `Upload failed (${errors.length} errors). Review the messages below.`,
+            },
+          }));
+          setRetryFilesBySection((prev) => ({
+            ...prev,
+            [sectionKey]: hasUploadFailure ? fileArray : null,
+          }));
+        } else if (uploadedAssets.length > 0) {
+          setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: null }));
+          const unitLabel =
+            sectionKey === 'image' ? 'image' : sectionKey === 'gif' ? 'GIF' : 'video';
+          setNoticeBySection((prev) => ({
+            ...prev,
+            [sectionKey]: {
+              type: 'success',
+              text: `✓ ${uploadedAssets.length} ${unitLabel}${uploadedAssets.length > 1 ? 's' : ''} uploaded`,
+            },
+          }));
         }
+      } catch (err) {
+        const msg = err?.message || 'Upload failed. Please try again.';
+        setErrorsBySection((prev) => ({ ...prev, [sectionKey]: [msg] }));
+        setNoticeBySection((prev) => ({
+          ...prev,
+          [sectionKey]: { type: 'error', text: msg },
+        }));
+        setRetryFilesBySection((prev) => ({ ...prev, [sectionKey]: fileArray }));
       } finally {
-        activeUploadLockRef.current = false;
-        activeXhrRef.current = null;
-        setIsUploading(false);
-        setProgressLabel('');
-        setUploadProgress(0);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
+        activeLocksRef.current[sectionKey] = false;
+        activeXhrsRef.current[sectionKey] = null;
+        setUploadingBySection((prev) => ({ ...prev, [sectionKey]: false }));
+        setProgressBySection((prev) => ({ ...prev, [sectionKey]: 0 }));
+        setLabelBySection((prev) => ({ ...prev, [sectionKey]: '' }));
+        const inputEl = inputRefsBySection[sectionKey]?.current;
+        if (inputEl) {
+          try {
+            inputEl.value = '';
+          } catch {}
         }
       }
     },
-    [onClearSubmitError, onTrackSessionUpload, setFormData]
+    [inputRefsBySection, onClearSubmitError, onTrackSessionUpload, setFormData]
   );
 
   const handleSetPrimaryImage = (targetIndex) => {
@@ -439,25 +412,24 @@ export default function UnifiedProductMediaUploader({
     }
   };
 
-  const handleRemoveDynamicMedia = (targetIndex) => {
-    const removedItem = dynamicMediaItems[targetIndex];
+  const handleRemoveDynamicMediaByUrl = (targetUrl) => {
+    if (!targetUrl) return;
     if (onClearSubmitError) onClearSubmitError();
-    if (removedItem?.url) {
-      const fp = fingerprintByUrlRef.current.get(removedItem.url);
-      if (fp) {
-        processedFingerprintsRef.current.delete(fp);
-        fingerprintByUrlRef.current.delete(removedItem.url);
-      }
-      const localPreview = localPreviewUrlsRef.current.get(removedItem.url);
-      if (localPreview) {
-        try {
-          URL.revokeObjectURL(localPreview);
-        } catch {}
-        localPreviewUrlsRef.current.delete(removedItem.url);
-      }
+    const fp = fingerprintByUrlRef.current.get(targetUrl);
+    if (fp) {
+      processedFingerprintsRef.current.delete(fp);
+      fingerprintByUrlRef.current.delete(targetUrl);
     }
+    const localPreview = localPreviewUrlsRef.current.get(targetUrl);
+    if (localPreview) {
+      try {
+        URL.revokeObjectURL(localPreview);
+      } catch {}
+      localPreviewUrlsRef.current.delete(targetUrl);
+    }
+
     setFormData((prev) => {
-      const nextList = dynamicMediaItems.filter((_, idx) => idx !== targetIndex);
+      const nextList = dynamicMediaItems.filter((item) => item.url !== targetUrl);
       const nextPrimary = nextList[0] || null;
       return {
         ...prev,
@@ -466,274 +438,498 @@ export default function UnifiedProductMediaUploader({
         productMedia: nextList.slice(1),
       };
     });
-    if (removedItem?.url && onRemoveSessionUpload) {
-      onRemoveSessionUpload(removedItem.url);
+    if (onRemoveSessionUpload) {
+      onRemoveSessionUpload(targetUrl);
     }
   };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  };
+  const makeDropHandlers = (sectionKey) => ({
+    onDragOver: (e) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (draggingSection !== sectionKey) setDraggingSection(sectionKey);
+      }
+    },
+    onDragLeave: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (draggingSection === sectionKey) setDraggingSection('');
+    },
+    onDrop: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDraggingSection('');
+      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+        processSectionFiles(sectionKey, e.dataTransfer.files);
+      }
+    },
+  });
 
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  };
+  const renderSectionFeedback = (sectionKey, extraSubmitError = '') => {
+    const notice = noticeBySection[sectionKey];
+    const errors = errorsBySection[sectionKey] || [];
+    const retryFiles = retryFilesBySection[sectionKey];
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      processSelectedFiles(e.dataTransfer.files);
-    }
+    return (
+      <>
+        {notice && (
+          <div
+            className={`unified-media-summary ${
+              notice.type === 'warning'
+                ? 'unified-media-summary--warning'
+                : notice.type === 'error'
+                ? 'unified-media-summary--error'
+                : ''
+            }`}
+            role="status"
+          >
+            <span className="unified-media-summary__status">{notice.text}</span>
+          </div>
+        )}
+
+        {(errors.length > 0 || extraSubmitError) && (
+          <div className="unified-media-errors" role="alert">
+            {extraSubmitError && <div className="unified-media-errors__line">⚠️ {extraSubmitError}</div>}
+            {errors.map((errMsg, idx) => (
+              <div key={idx} className="unified-media-errors__line">
+                ⚠️ {errMsg}
+              </div>
+            ))}
+            {retryFiles && retryFiles.length > 0 && !uploadingBySection[sectionKey] && (
+              <div className="unified-media-errors__actions">
+                <button
+                  type="button"
+                  className="unified-media-retry-btn"
+                  onClick={() => processSectionFiles(sectionKey, retryFiles, { isRetry: true })}
+                >
+                  Retry Upload
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
   };
 
   return (
-    <div className="unified-media-box" id="unified-product-media-section">
-      <div className="unified-media-box__header">
-        <label className="admin-form-label unified-media-box__title" htmlFor="unified-media-file-input">
-          PRODUCT MEDIA (IMAGES / GIF / MP4) *
-        </label>
-        <span className="unified-media-box__counts-badge">
-          {counts.total > 0 ? `${counts.total} READY` : 'MAIN IMAGE REQUIRED'}
-        </span>
-      </div>
-
-      {/* Single Unified Dropzone & File Input (iOS Safari, Android & Desktop Compatible) */}
-      <div
-        className={`unified-media-dropzone ${isDragging ? 'unified-media-dropzone--dragging' : ''} ${
-          isUploading ? 'unified-media-dropzone--uploading' : ''
-        }`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+    <div className="unified-media-sections" id="unified-product-media-section">
+      {/* =====================================================================
+          SECTION 1: PRODUCT IMAGES *
+          ===================================================================== */}
+      <section
+        className="unified-media-box"
+        data-testid="unified-section-images"
+        aria-label="Product Images Upload Section"
       >
-        <input
-          id="unified-media-file-input"
-          ref={fileInputRef}
-          type="file"
-          multiple
-          disabled={isUploading}
-          accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.mp4,.mov"
-          className="unified-media-dropzone__input"
-          onChange={(e) => {
-            const pickedFiles = e.target.files ? Array.from(e.target.files) : [];
-            try {
-              e.target.value = '';
-            } catch {}
-            if (pickedFiles.length > 0) {
-              processSelectedFiles(pickedFiles);
-            }
-          }}
-        />
-
-        <div className="unified-media-dropzone__content">
-          <label
-            htmlFor="unified-media-file-input"
-            className="unified-media-dropzone__text"
-          >
-            <strong>{isUploading ? progressLabel || 'Uploading files...' : 'Select or drop product media files'}</strong>
-            <span>
-              JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF (max 10MB) &amp; MP4, MOV (max 15MB) • Photos &amp; Files supported
-            </span>
+        <div className="unified-media-box__header">
+          <label className="admin-form-label unified-media-box__title" htmlFor="unified-images-file-input">
+            PRODUCT IMAGES *
           </label>
+          <span className="unified-media-box__counts-badge">
+            {staticImages.length > 0
+              ? `${staticImages.length} ${staticImages.length === 1 ? 'IMAGE' : 'IMAGES'} UPLOADED`
+              : 'MAIN IMAGE REQUIRED'}
+          </span>
+        </div>
 
-          <button
-            type="button"
-            className="unified-media-dropzone__btn"
-            disabled={isUploading}
-            onClick={() => {
-              if (!isUploading && !activeUploadLockRef.current) {
-                fileInputRef.current?.click();
+        <div
+          className={`unified-media-dropzone ${
+            draggingSection === 'image' ? 'unified-media-dropzone--dragging' : ''
+          } ${uploadingBySection.image ? 'unified-media-dropzone--uploading' : ''}`}
+          {...makeDropHandlers('image')}
+        >
+          <input
+            id="unified-images-file-input"
+            ref={imageInputRef}
+            type="file"
+            multiple
+            disabled={uploadingBySection.image}
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
+            className="unified-media-dropzone__input"
+            onChange={(e) => {
+              const picked = e.target.files ? Array.from(e.target.files) : [];
+              if (picked.length > 0) {
+                processSectionFiles('image', picked);
               }
             }}
-          >
-            {isUploading ? `Uploading (${uploadProgress}%)` : 'Upload Files'}
-          </button>
+          />
+
+          <div className="unified-media-dropzone__content">
+            <label htmlFor="unified-images-file-input" className="unified-media-dropzone__text">
+              <strong>
+                {uploadingBySection.image
+                  ? labelBySection.image || `Uploading images (${progressBySection.image}%)...`
+                  : 'Select or drop product photos'}
+              </strong>
+              <span>
+                JPG, JPEG, PNG, WEBP, HEIC, HEIF • Max 15MB per file • iPhone Photos, Android Gallery, Google Photos &amp; Files supported
+              </span>
+            </label>
+
+            <label
+              htmlFor="unified-images-file-input"
+              data-testid="unified-upload-images-btn"
+              className={`unified-media-dropzone__btn ${
+                uploadingBySection.image ? 'unified-media-dropzone__btn--busy' : ''
+              }`}
+            >
+              {uploadingBySection.image ? `Uploading (${progressBySection.image}%)` : 'Upload Images'}
+            </label>
+          </div>
+
+          {uploadingBySection.image && (
+            <div className="unified-media-progress" aria-label="Product images upload progress">
+              <div
+                className="unified-media-progress__bar"
+                style={{ width: `${Math.min(100, Math.max(5, progressBySection.image))}%` }}
+              />
+            </div>
+          )}
         </div>
 
-        {isUploading && (
-          <div className="unified-media-progress" aria-label="Upload progress">
-            <div
-              className="unified-media-progress__bar"
-              style={{ width: `${Math.min(100, Math.max(5, uploadProgress))}%` }}
-            />
-          </div>
-        )}
-      </div>
+        {renderSectionFeedback('image', submitError)}
 
-      {/* Compact Classified Summary Bar (No Large Previews) */}
-      {(counts.total > 0 || statusNotice) && (
-        <div
-          className={`unified-media-summary ${
-            statusNotice?.type === 'warning'
-              ? 'unified-media-summary--warning'
-              : statusNotice?.type === 'error'
-              ? 'unified-media-summary--error'
-              : ''
-          }`}
-          id="unified-media-summary"
-        >
-          <span className="unified-media-summary__status">
-            {statusNotice ? statusNotice.text : `✓ ${counts.total} file${counts.total === 1 ? '' : 's'} attached`}
-          </span>
-          <div className="unified-media-summary__metrics">
-            <span>Images: <strong>{counts.images}</strong></span>
-            <span>GIF: <strong>{counts.gif}</strong></span>
-            <span>MP4: <strong>{counts.mp4}</strong></span>
-          </div>
-        </div>
-      )}
+        {staticImages.length > 0 ? (
+          <div className="unified-media-preview-grid" aria-label="Uploaded product images">
+            {staticImages.map((imgUrl, idx) => {
+              const fileName = getReadableFilename(imgUrl, uploadedNamesMap);
+              const thumbSrc =
+                localPreviewUrlsRef.current.get(imgUrl) || optimizeImageUrl(imgUrl, 240);
+              const previewFailed = Boolean(failedImagePreviews[imgUrl]);
 
-      {/* Compact File Rows with Small Media Thumbnail Previews */}
-      {counts.total > 0 && (
-        <ul className="unified-media-list" aria-label="Uploaded product media files">
-          {staticImages.map((imgUrl, idx) => {
-            const thumbSrc = localPreviewUrlsRef.current.get(imgUrl) || optimizeImageUrl(imgUrl, 120);
-            return (
-              <li key={`img-${imgUrl}`} className="unified-media-item" data-media-type="image">
-                <img
-                  src={thumbSrc}
-                  alt=""
-                  className="unified-media-item__thumb"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span
-                  className={`unified-media-item__badge ${
-                    idx === 0 ? 'unified-media-item__badge--primary' : 'unified-media-item__badge--image'
-                  }`}
+              return (
+                <div
+                  key={`img-${imgUrl}`}
+                  className={`unified-media-card ${idx === 0 ? 'unified-media-card--main' : ''}`}
+                  data-media-type="image"
                 >
-                  {idx === 0 ? 'MAIN THUMBNAIL' : `IMAGE #${idx + 1}`}
-                </span>
-                <span className="unified-media-item__name" title={imgUrl}>
-                  {getReadableFilename(imgUrl, uploadedNamesMap)}
-                </span>
-                <div className="unified-media-item__actions">
-                  {idx > 0 && (
+                  <div className="unified-media-card__media-wrap">
+                    {!previewFailed ? (
+                      <img
+                        src={thumbSrc}
+                        alt={fileName}
+                        className="unified-media-card__preview"
+                        loading="lazy"
+                        decoding="async"
+                        onError={() =>
+                          setFailedImagePreviews((prev) => ({ ...prev, [imgUrl]: true }))
+                        }
+                      />
+                    ) : (
+                      <div className="unified-media-card__fallback" aria-label={`${fileName} uploaded`}>
+                        <span className="unified-media-card__fallback-ext">
+                          {fileName.split('.').pop()?.toUpperCase() || 'IMG'}
+                        </span>
+                        <span className="unified-media-card__fallback-status">Uploaded</span>
+                      </div>
+                    )}
+                    <span
+                      className={`unified-media-card__badge ${
+                        idx === 0 ? 'unified-media-card__badge--main' : 'unified-media-card__badge--img'
+                      }`}
+                    >
+                      {idx === 0 ? '★ MAIN IMAGE' : `#${idx + 1}`}
+                    </span>
+                  </div>
+
+                  <span className="unified-media-card__filename" title={fileName}>
+                    {fileName}
+                  </span>
+
+                  <div className="unified-media-card__actions">
+                    {idx > 0 ? (
+                      <button
+                        type="button"
+                        data-testid={`unified-set-main-${idx}`}
+                        className="unified-media-item__action-btn"
+                        onClick={() => handleSetPrimaryImage(idx)}
+                      >
+                        Set as Main
+                      </button>
+                    ) : (
+                      <span className="unified-media-card__main-label">Primary</span>
+                    )}
                     <button
                       type="button"
-                      className="unified-media-item__action-btn"
-                      onClick={() => handleSetPrimaryImage(idx)}
-                      title="Set as Main Product Thumbnail"
+                      className="unified-media-item__remove-btn"
+                      onClick={() => handleRemoveStaticImage(idx)}
+                      aria-label={`Remove ${fileName}`}
+                      title="Remove image"
                     >
-                      Set Main
+                      ×
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="unified-media-item__remove-btn"
-                    onClick={() => handleRemoveStaticImage(idx)}
-                    aria-label={`Remove ${getReadableFilename(imgUrl, uploadedNamesMap)}`}
-                    title="Remove file"
-                  >
-                    ×
-                  </button>
+                  </div>
                 </div>
-              </li>
-            );
-          })}
+              );
+            })}
+          </div>
+        ) : (
+          <p className="unified-media-empty-hint">
+            No product images uploaded yet. Tap Upload Images to select one or more photos.
+          </p>
+        )}
+      </section>
 
-          {dynamicMediaItems.map((mediaItem, idx) => {
-            const isMp4 = mediaItem.mediaType === 'mp4';
-            const mp4PosterUrl = isMp4 ? getVideoPosterThumbnailUrl(mediaItem.url) : '';
-            const showMp4Poster = Boolean(isMp4 && mp4PosterUrl && !failedVideoThumbs[mediaItem.url]);
-            const gifThumbSrc = !isMp4
-              ? localPreviewUrlsRef.current.get(mediaItem.url) || mediaItem.url
-              : '';
+      {/* =====================================================================
+          SECTION 2: PRODUCT GIF
+          ===================================================================== */}
+      <section
+        className="unified-media-box unified-media-box--gif"
+        data-testid="unified-section-gif"
+        aria-label="Product GIF Upload Section"
+      >
+        <div className="unified-media-box__header">
+          <label className="admin-form-label unified-media-box__title" htmlFor="unified-gif-file-input">
+            PRODUCT GIF
+          </label>
+          <span className="unified-media-box__counts-badge">
+            {gifItems.length === 1 ? '1 GIF UPLOADED' : `${gifItems.length} GIFS UPLOADED`}
+          </span>
+        </div>
 
-            return (
-              <li
-                key={`dyn-${mediaItem.url}`}
-                className="unified-media-item"
-                data-media-type={mediaItem.mediaType}
-              >
-                {isMp4 ? (
-                  showMp4Poster ? (
+        <div
+          className={`unified-media-dropzone ${
+            draggingSection === 'gif' ? 'unified-media-dropzone--dragging' : ''
+          } ${uploadingBySection.gif ? 'unified-media-dropzone--uploading' : ''}`}
+          {...makeDropHandlers('gif')}
+        >
+          <input
+            id="unified-gif-file-input"
+            ref={gifInputRef}
+            type="file"
+            multiple
+            disabled={uploadingBySection.gif}
+            accept="image/gif,.gif"
+            className="unified-media-dropzone__input"
+            onChange={(e) => {
+              const picked = e.target.files ? Array.from(e.target.files) : [];
+              if (picked.length > 0) {
+                processSectionFiles('gif', picked);
+              }
+            }}
+          />
+
+          <div className="unified-media-dropzone__content">
+            <label htmlFor="unified-gif-file-input" className="unified-media-dropzone__text">
+              <strong>
+                {uploadingBySection.gif
+                  ? labelBySection.gif || `Uploading GIF (${progressBySection.gif}%)...`
+                  : 'Select or drop animated GIF files'}
+              </strong>
+              <span>GIF only • Max 15MB per GIF • Animation preserved across devices</span>
+            </label>
+
+            <label
+              htmlFor="unified-gif-file-input"
+              data-testid="unified-upload-gif-btn"
+              className={`unified-media-dropzone__btn unified-media-dropzone__btn--gif ${
+                uploadingBySection.gif ? 'unified-media-dropzone__btn--busy' : ''
+              }`}
+            >
+              {uploadingBySection.gif ? `Uploading (${progressBySection.gif}%)` : 'Upload GIF'}
+            </label>
+          </div>
+
+          {uploadingBySection.gif && (
+            <div className="unified-media-progress" aria-label="Product GIF upload progress">
+              <div
+                className="unified-media-progress__bar"
+                style={{ width: `${Math.min(100, Math.max(5, progressBySection.gif))}%` }}
+              />
+            </div>
+          )}
+        </div>
+
+        {renderSectionFeedback('gif')}
+
+        {gifItems.length > 0 ? (
+          <div className="unified-media-preview-grid" aria-label="Uploaded product GIFs">
+            {gifItems.map((gifItem) => {
+              const fileName = getReadableFilename(gifItem.url, uploadedNamesMap);
+              const gifSrc = localPreviewUrlsRef.current.get(gifItem.url) || gifItem.url;
+
+              return (
+                <div key={`gif-${gifItem.url}`} className="unified-media-card" data-media-type="gif">
+                  <div className="unified-media-card__media-wrap">
                     <img
-                      src={mp4PosterUrl}
-                      alt=""
-                      className="unified-media-item__thumb"
+                      src={gifSrc}
+                      alt={fileName}
+                      className="unified-media-card__preview"
                       loading="lazy"
                       decoding="async"
-                      onError={() =>
-                        setFailedVideoThumbs((prev) => ({ ...prev, [mediaItem.url]: true }))
-                      }
                     />
-                  ) : (
-                    <span
-                      className="unified-media-item__thumb unified-media-item__thumb--video-icon"
-                      aria-hidden="true"
-                      title="MP4 Video"
-                    >
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <rect x="2" y="4" width="20" height="16" rx="3" />
-                        <polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none" />
-                      </svg>
-                    </span>
-                  )
-                ) : (
-                  <img
-                    src={gifThumbSrc}
-                    alt=""
-                    className="unified-media-item__thumb"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                )}
-                <span
-                  className={`unified-media-item__badge ${
-                    isMp4
-                      ? 'unified-media-item__badge--mp4'
-                      : 'unified-media-item__badge--gif'
-                  }`}
-                >
-                  {isMp4 ? 'MP4' : 'GIF'}
-                </span>
-                <span className="unified-media-item__name" title={mediaItem.url}>
-                  {getReadableFilename(mediaItem.url, uploadedNamesMap)}
-                </span>
-                <div className="unified-media-item__actions">
-                  <button
-                    type="button"
-                    className="unified-media-item__remove-btn"
-                    onClick={() => handleRemoveDynamicMedia(idx)}
-                    aria-label={`Remove ${getReadableFilename(mediaItem.url, uploadedNamesMap)}`}
-                    title="Remove file"
-                  >
-                    ×
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                    <span className="unified-media-card__badge unified-media-card__badge--gif">GIF</span>
+                  </div>
 
-      {/* Validation / Partial Failure Errors */}
-      {(fileErrors.length > 0 || submitError) && (
-        <div className="unified-media-errors" id="unified-media-errors" role="alert">
-          {submitError && <div className="unified-media-errors__line">⚠️ {submitError}</div>}
-          {fileErrors.map((errMsg, idx) => (
-            <div key={idx} className="unified-media-errors__line">
-              ⚠️ {errMsg}
-            </div>
-          ))}
+                  <span className="unified-media-card__filename" title={fileName}>
+                    {fileName}
+                  </span>
+
+                  <div className="unified-media-card__actions">
+                    <span className="unified-media-card__type-note">Animated</span>
+                    <button
+                      type="button"
+                      className="unified-media-item__remove-btn"
+                      onClick={() => handleRemoveDynamicMediaByUrl(gifItem.url)}
+                      aria-label={`Remove ${fileName}`}
+                      title="Remove GIF"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="unified-media-empty-hint">
+            Optional: No GIF uploaded yet. Tap Upload GIF to select from Files or local storage.
+          </p>
+        )}
+      </section>
+
+      {/* =====================================================================
+          SECTION 3: PRODUCT VIDEO
+          ===================================================================== */}
+      <section
+        className="unified-media-box unified-media-box--video"
+        data-testid="unified-section-video"
+        aria-label="Product Video Upload Section"
+      >
+        <div className="unified-media-box__header">
+          <label className="admin-form-label unified-media-box__title" htmlFor="unified-video-file-input">
+            PRODUCT VIDEO
+          </label>
+          <span className="unified-media-box__counts-badge">
+            {videoItems.length === 1 ? '1 VIDEO UPLOADED' : `${videoItems.length} VIDEOS UPLOADED`}
+          </span>
         </div>
-      )}
+
+        <div
+          className={`unified-media-dropzone ${
+            draggingSection === 'video' ? 'unified-media-dropzone--dragging' : ''
+          } ${uploadingBySection.video ? 'unified-media-dropzone--uploading' : ''}`}
+          {...makeDropHandlers('video')}
+        >
+          <input
+            id="unified-video-file-input"
+            ref={videoInputRef}
+            type="file"
+            multiple
+            disabled={uploadingBySection.video}
+            accept="video/mp4,video/quicktime,.mp4,.mov"
+            className="unified-media-dropzone__input"
+            onChange={(e) => {
+              const picked = e.target.files ? Array.from(e.target.files) : [];
+              if (picked.length > 0) {
+                processSectionFiles('video', picked);
+              }
+            }}
+          />
+
+          <div className="unified-media-dropzone__content">
+            <label htmlFor="unified-video-file-input" className="unified-media-dropzone__text">
+              <strong>
+                {uploadingBySection.video
+                  ? labelBySection.video || `Uploading video (${progressBySection.video}%)...`
+                  : 'Select or drop MP4 / MOV product video'}
+              </strong>
+              <span>MP4, MOV only • Max 50MB per video • Gallery, Camera Roll, Files &amp; Desktop supported</span>
+            </label>
+
+            <label
+              htmlFor="unified-video-file-input"
+              data-testid="unified-upload-video-btn"
+              className={`unified-media-dropzone__btn unified-media-dropzone__btn--video ${
+                uploadingBySection.video ? 'unified-media-dropzone__btn--busy' : ''
+              }`}
+            >
+              {uploadingBySection.video ? `Uploading (${progressBySection.video}%)` : 'Upload Video'}
+            </label>
+          </div>
+
+          {uploadingBySection.video && (
+            <div className="unified-media-progress" aria-label="Product video upload progress">
+              <div
+                className="unified-media-progress__bar"
+                style={{ width: `${Math.min(100, Math.max(5, progressBySection.video))}%` }}
+              />
+            </div>
+          )}
+        </div>
+
+        {renderSectionFeedback('video')}
+
+        {videoItems.length > 0 ? (
+          <div className="unified-media-preview-grid unified-media-preview-grid--video" aria-label="Uploaded product videos">
+            {videoItems.map((videoItem) => {
+              const fileName = getReadableFilename(videoItem.url, uploadedNamesMap);
+              const posterUrl = getVideoPosterThumbnailUrl(videoItem.url);
+              const isVideoFallback = Boolean(failedVideoPreviews[videoItem.url]);
+              const isMovFile = /\.mov(?:\?|#|$)/i.test(fileName) || /\.mov(?:\?|#|$)/i.test(videoItem.url);
+
+              return (
+                <div
+                  key={`vid-${videoItem.url}`}
+                  className="unified-media-card unified-media-card--video"
+                  data-media-type="mp4"
+                >
+                  <div className="unified-media-card__media-wrap unified-media-card__media-wrap--video">
+                    {!isVideoFallback ? (
+                      <video
+                        src={videoItem.url}
+                        poster={posterUrl || undefined}
+                        controls
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="unified-media-card__preview unified-media-card__preview--video"
+                        aria-label={`Preview ${fileName}`}
+                        onError={() =>
+                          setFailedVideoPreviews((prev) => ({ ...prev, [videoItem.url]: true }))
+                        }
+                      />
+                    ) : (
+                      <div className="unified-media-card__fallback" aria-label={`${fileName} uploaded`}>
+                        <span className="unified-media-card__fallback-ext">
+                          {isMovFile ? 'MOV' : 'MP4'}
+                        </span>
+                        <span className="unified-media-card__fallback-status">Preview unavailable</span>
+                      </div>
+                    )}
+                    <span className="unified-media-card__badge unified-media-card__badge--video">
+                      {isMovFile ? 'MOV' : 'MP4'}
+                    </span>
+                  </div>
+
+                  <span className="unified-media-card__filename" title={fileName}>
+                    {fileName}
+                  </span>
+
+                  <div className="unified-media-card__actions">
+                    <span className="unified-media-card__type-note">Video ready</span>
+                    <button
+                      type="button"
+                      className="unified-media-item__remove-btn"
+                      onClick={() => handleRemoveDynamicMediaByUrl(videoItem.url)}
+                      aria-label={`Remove ${fileName}`}
+                      title="Remove video"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="unified-media-empty-hint">
+            Optional: No video uploaded yet. Tap Upload Video to select MP4 or MOV files.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

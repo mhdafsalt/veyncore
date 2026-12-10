@@ -55,6 +55,21 @@ const formatBytesLabel = (bytes = 0) => {
 
 export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
+export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
+export const MAX_UNIFIED_VIDEO_BYTES = 50 * 1024 * 1024;
+
+export const resolveUploadLimits = (limitProfile = 'color') => {
+  const isUnified = String(limitProfile || '').toLowerCase() === 'unified';
+  return {
+    isUnified,
+    maxImageBytes: isUnified ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES,
+    maxGifBytes: isUnified ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES,
+    maxVideoBytes: isUnified ? MAX_UNIFIED_VIDEO_BYTES : MAX_MP4_BYTES,
+    imageLimitLabel: isUnified ? '15 MB' : '10 MB Cloudinary Free-plan',
+    gifLimitLabel: isUnified ? '15 MB' : '10 MB Cloudinary Free-plan',
+    videoLimitLabel: isUnified ? '50 MB' : '15 MB',
+  };
+};
 
 export const isValidJpgSignature = (buf) => {
   if (!Buffer.isBuffer(buf) || buf.length < 3) return false;
@@ -156,10 +171,19 @@ export const detectUnifiedSignatureFromBuffer = (buf) => {
  * Validates and classifies an uploaded product media buffer using magic bytes, extension, MIME, and size.
  * Supports JPG, JPEG, PNG, WEBP, HEIC, HEIF (15MB max), GIF (15MB max), and MP4, MOV (50MB max).
  */
-export const inspectUnifiedMediaBuffer = (file) => {
+export const inspectUnifiedMediaBuffer = (
+  file,
+  { limitProfile = 'color', allowedCategories = null } = {}
+) => {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
     return { valid: false, message: 'Empty or unreadable file.' };
   }
+
+  const limits = resolveUploadLimits(limitProfile);
+  const allowedSet =
+    Array.isArray(allowedCategories) && allowedCategories.length > 0
+      ? new Set(allowedCategories.map((c) => String(c || '').toLowerCase()))
+      : null;
 
   const originalName = String(file.originalname || 'file');
   const dotIdx = originalName.lastIndexOf('.');
@@ -215,16 +239,22 @@ export const inspectUnifiedMediaBuffer = (file) => {
   }
 
   if (detectedSig === 'gif') {
+    if (allowedSet && !allowedSet.has('gif')) {
+      return {
+        valid: false,
+        message: `${originalName}: GIF files are not accepted in this upload section.`,
+      };
+    }
     if (!isGenericMime && mime !== 'image/gif' && mime !== 'image/x-gif') {
       return {
         valid: false,
         message: `${originalName}: Invalid MIME type "${mime}" for GIF file.`,
       };
     }
-    if (size > MAX_IMAGE_OR_GIF_BYTES) {
+    if (size > limits.maxGifBytes) {
       return {
         valid: false,
-        message: `${originalName} (${formatBytesLabel(size)}): GIF size exceeds the 10 MB Cloudinary Free-plan limit.`,
+        message: `${originalName} (${formatBytesLabel(size)}): GIF size exceeds the ${limits.gifLimitLabel} limit.`,
       };
     }
     return {
@@ -243,6 +273,12 @@ export const inspectUnifiedMediaBuffer = (file) => {
 
   const isVideoContainer = detectedSig === 'mp4' || detectedSig === 'mov';
   if (isVideoContainer) {
+    if (allowedSet && !allowedSet.has('mp4') && !allowedSet.has('video')) {
+      return {
+        valid: false,
+        message: `${originalName}: Video files (MP4/MOV) are not accepted in this upload section.`,
+      };
+    }
     const wantsMov =
       detectedSig === 'mov' ||
       rawExt === 'mov' ||
@@ -258,10 +294,10 @@ export const inspectUnifiedMediaBuffer = (file) => {
         message: `${originalName}: Unsupported video MIME type "${mime}". Allowed: MP4, MOV.`,
       };
     }
-    if (size > MAX_MP4_BYTES) {
+    if (size > limits.maxVideoBytes) {
       return {
         valid: false,
-        message: `${originalName} (${formatBytesLabel(size)}): Video size exceeds the 15 MB limit.`,
+        message: `${originalName} (${formatBytesLabel(size)}): Video size exceeds the ${limits.videoLimitLabel} limit.`,
       };
     }
     return {
@@ -279,6 +315,12 @@ export const inspectUnifiedMediaBuffer = (file) => {
   }
 
   // Static images (JPG, JPEG, PNG, WEBP, HEIC, HEIF)
+  if (allowedSet && !allowedSet.has('image')) {
+    return {
+      valid: false,
+      message: `${originalName}: Static image files are not accepted in this upload section.`,
+    };
+  }
   if (!isGenericMime && mime.startsWith('video/')) {
     return {
       valid: false,
@@ -286,10 +328,10 @@ export const inspectUnifiedMediaBuffer = (file) => {
     };
   }
 
-  if (size > MAX_IMAGE_OR_GIF_BYTES) {
+  if (size > limits.maxImageBytes) {
     return {
       valid: false,
-      message: `${originalName} (${formatBytesLabel(size)}): Image size exceeds the 10 MB Cloudinary Free-plan limit.`,
+      message: `${originalName} (${formatBytesLabel(size)}): Image size exceeds the ${limits.imageLimitLabel} limit.`,
     };
   }
 

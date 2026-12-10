@@ -4,6 +4,8 @@ import { API_BASE_URL } from '@/lib/constants';
 
 export const MAX_IMAGE_OR_GIF_BYTES = 10 * 1024 * 1024;
 export const MAX_MP4_BYTES = 15 * 1024 * 1024;
+export const MAX_UNIFIED_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
+export const MAX_UNIFIED_VIDEO_BYTES = 50 * 1024 * 1024;
 export const SINGLE_REQUEST_BATCH_LIMIT = 3.5 * 1024 * 1024; // Serverless-safe batch ceiling
 const MAX_CLIENT_CANVAS_SIDE = 2048; // Safe below iOS Safari's ~16MP canvas memory cap
 
@@ -113,8 +115,27 @@ export const detectClientSignature = async (file) => {
 
 export const validateMediaFileClient = async (
   file,
-  { allowImages = true, allowGif = true, allowVideo = true } = {}
+  {
+    allowImages = true,
+    allowGif = true,
+    allowVideo = true,
+    limitProfile = 'color',
+    maxImageBytes = null,
+    maxGifBytes = null,
+    maxVideoBytes = null,
+  } = {}
 ) => {
+  const isUnifiedProfile = String(limitProfile || '').toLowerCase() === 'unified';
+  const effectiveImageLimit =
+    maxImageBytes || (isUnifiedProfile ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES);
+  const effectiveGifLimit =
+    maxGifBytes || (isUnifiedProfile ? MAX_UNIFIED_IMAGE_OR_GIF_BYTES : MAX_IMAGE_OR_GIF_BYTES);
+  const effectiveVideoLimit =
+    maxVideoBytes || (isUnifiedProfile ? MAX_UNIFIED_VIDEO_BYTES : MAX_MP4_BYTES);
+  const imageLimitMb = Math.round(effectiveImageLimit / (1024 * 1024));
+  const gifLimitMb = Math.round(effectiveGifLimit / (1024 * 1024));
+  const videoLimitMb = Math.round(effectiveVideoLimit / (1024 * 1024));
+
   const name = String(file?.name || '').trim() || 'media-file';
   const dotIdx = name.lastIndexOf('.');
   const ext = dotIdx >= 0 ? name.slice(dotIdx + 1).toLowerCase() : '';
@@ -181,10 +202,10 @@ export const validateMediaFileClient = async (
     if (!isGenericMime && mime !== 'image/gif' && mime !== 'image/x-gif') {
       return { valid: false, message: `${name}: Invalid MIME type for GIF.` };
     }
-    if (size > MAX_IMAGE_OR_GIF_BYTES) {
+    if (size > effectiveGifLimit) {
       return {
         valid: false,
-        message: `${name} (${sizeLabel}): Exceeds the 10 MB GIF upload limit.`,
+        message: `${name} (${sizeLabel}): Exceeds the ${gifLimitMb} MB GIF upload limit.`,
       };
     }
     return { valid: true, mediaCategory: 'gif', sourceFormat: 'gif', canLocalPreview: true };
@@ -204,10 +225,10 @@ export const validateMediaFileClient = async (
     ) {
       return { valid: false, message: `${name}: Unsupported video MIME "${mime}". Allowed: MP4, MOV.` };
     }
-    if (size > MAX_MP4_BYTES) {
+    if (size > effectiveVideoLimit) {
       return {
         valid: false,
-        message: `${name} (${sizeLabel}): Exceeds the 15 MB video upload limit.`,
+        message: `${name} (${sizeLabel}): Exceeds the ${videoLimitMb} MB video upload limit.`,
       };
     }
     return {
@@ -221,17 +242,17 @@ export const validateMediaFileClient = async (
   if (!allowImages) {
     return {
       valid: false,
-      message: `${name}: Static images cannot be added in GIF & Video Gallery. Upload JPG/PNG/WebP/HEIC in Product Image Gallery.`,
+      message: `${name}: Static images cannot be added in this section. Allowed: ${allowedSummary}.`,
     };
   }
 
   if (!isGenericMime && mime.startsWith('video/')) {
     return { valid: false, message: `${name}: MIME "${mime}" does not match image content.` };
   }
-  if (size > MAX_IMAGE_OR_GIF_BYTES) {
+  if (size > effectiveImageLimit) {
     return {
       valid: false,
-      message: `${name} (${sizeLabel}): Exceeds the 10 MB image upload limit.`,
+      message: `${name} (${sizeLabel}): Exceeds the ${imageLimitMb} MB image upload limit.`,
     };
   }
 
@@ -404,7 +425,13 @@ export const sendFormDataWithProgress = (
     xhr.send(formData);
   });
 
-const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) => {
+const tryDirectCloudinaryUpload = async (
+  entry,
+  token,
+  onProgress,
+  registerXhr,
+  { limitProfile = 'color' } = {}
+) => {
   const sigResp = await fetch(`${API_BASE_URL}/api/upload/cloudinary-signature`, {
     method: 'POST',
     headers: {
@@ -416,6 +443,7 @@ const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) 
       mediaCategory: entry.mediaCategory,
       sourceFormat: entry.sourceFormat,
       size: entry.file.size,
+      limitProfile,
     }),
   });
   const sigJson = await sigResp.json().catch(() => ({}));
@@ -484,6 +512,11 @@ export async function uploadMediaFilesBatch({
   allowImages = true,
   allowGif = true,
   allowVideo = true,
+  limitProfile = 'color',
+  sectionCategory = '',
+  maxImageBytes = null,
+  maxGifBytes = null,
+  maxVideoBytes = null,
   isDuplicateFingerprint = null,
   onProgress = null,
   onStatusLabel = null,
@@ -495,6 +528,20 @@ export async function uploadMediaFilesBatch({
   const batchFingerprints = new Set();
 
   for (const rawFile of selectedFiles) {
+    const check = await validateMediaFileClient(rawFile, {
+      allowImages,
+      allowGif,
+      allowVideo,
+      limitProfile,
+      maxImageBytes,
+      maxGifBytes,
+      maxVideoBytes,
+    });
+    if (!check.valid) {
+      rejectedErrors.push(check.message);
+      continue;
+    }
+
     const fp = `${rawFile.name}:${rawFile.size}:${rawFile.lastModified}`;
     if (
       batchFingerprints.has(fp) ||
@@ -504,12 +551,6 @@ export async function uploadMediaFilesBatch({
       continue;
     }
     batchFingerprints.add(fp);
-
-    const check = await validateMediaFileClient(rawFile, { allowImages, allowGif, allowVideo });
-    if (!check.valid) {
-      rejectedErrors.push(check.message);
-      continue;
-    }
 
     const prepared = await prepareUploadEntry(rawFile, check);
     validEntries.push({
@@ -523,6 +564,7 @@ export async function uploadMediaFilesBatch({
     return {
       uploadedEntries: [],
       errors: rejectedErrors,
+      hasUploadFailure: false,
     };
   }
 
@@ -533,6 +575,11 @@ export async function uploadMediaFilesBatch({
   const uploadedEntries = [];
   const errors = [...rejectedErrors];
 
+  const uploadQuery = new URLSearchParams();
+  if (limitProfile) uploadQuery.set('limitProfile', limitProfile);
+  if (sectionCategory) uploadQuery.set('sectionCategory', sectionCategory);
+  const querySuffix = uploadQuery.toString() ? `?${uploadQuery.toString()}` : '';
+
   if (totalBatchBytes <= SINGLE_REQUEST_BATCH_LIMIT) {
     if (onStatusLabel) onStatusLabel(`Uploading ${validEntries.length} file(s)...`);
     const batchForm = new FormData();
@@ -540,7 +587,7 @@ export async function uploadMediaFilesBatch({
 
     try {
       const resp = await sendFormDataWithProgress(
-        `${API_BASE_URL}/api/upload/unified`,
+        `${API_BASE_URL}/api/upload/unified${querySuffix}`,
         batchForm,
         token,
         onProgress,
@@ -552,7 +599,7 @@ export async function uploadMediaFilesBatch({
         for (let i = 0; i < validEntries.length; i += 1) {
           const entry = validEntries[i];
           try {
-            const directResult = await tryDirectCloudinaryUpload(entry, token, onProgress, onRegisterXhr);
+            const directResult = await tryDirectCloudinaryUpload(entry, token, onProgress, onRegisterXhr, { limitProfile });
             if (directResult.supported && directResult.data?.url) {
               uploadedEntries.push({
                 asset: directResult.data,
@@ -624,7 +671,8 @@ export async function uploadMediaFilesBatch({
             entry,
             token,
             onFilePct,
-            onRegisterXhr
+            onRegisterXhr,
+            { limitProfile }
           );
           if (directResult.supported && directResult.data?.url) {
             assetData = directResult.data;
@@ -651,8 +699,11 @@ export async function uploadMediaFilesBatch({
 
           const singleForm = new FormData();
           singleForm.append('image', fileToSend);
+          const singleQuery = new URLSearchParams({ unified: 'true' });
+          if (limitProfile) singleQuery.set('limitProfile', limitProfile);
+          if (sectionCategory) singleQuery.set('sectionCategory', sectionCategory);
           const resp = await sendFormDataWithProgress(
-            `${API_BASE_URL}/api/upload?unified=true`,
+            `${API_BASE_URL}/api/upload?${singleQuery.toString()}`,
             singleForm,
             token,
             onFilePct,
@@ -665,7 +716,8 @@ export async function uploadMediaFilesBatch({
               entry,
               token,
               onFilePct,
-              onRegisterXhr
+              onRegisterXhr,
+              { limitProfile }
             );
             if (fallbackDirect.supported && fallbackDirect.data?.url) {
               assetData = fallbackDirect.data;
@@ -702,5 +754,6 @@ export async function uploadMediaFilesBatch({
   return {
     uploadedEntries,
     errors,
+    hasUploadFailure: uploadedEntries.length === 0 && errors.length > rejectedErrors.length,
   };
 }

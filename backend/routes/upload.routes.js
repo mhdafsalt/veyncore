@@ -113,7 +113,7 @@ const productMediaUpload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 15 * 1024 * 1024, // 15MB app cap for MP4/MOV videos (controller enforces 10MB for images/GIFs)
+    fileSize: 50 * 1024 * 1024, // Up to 50MB per video (controller enforces exact 10MB/15MB/50MB profile caps)
   },
 });
 
@@ -121,7 +121,7 @@ const productMediaUpload = multer({
 const unifiedBatchUpload = multer({
   storage,
   limits: {
-    fileSize: 15 * 1024 * 1024,
+    fileSize: 50 * 1024 * 1024,
     files: 20,
   },
 });
@@ -130,9 +130,10 @@ const unifiedBatchUpload = multer({
 const handleSingleImageUpload = (req, res, next) => {
   const productMediaOnly = String(req.query?.productMediaOnly || '').toLowerCase() === 'true';
   const unified = String(req.query?.unified || '').toLowerCase() === 'true';
+  const limitProfile = String(req.query?.limitProfile || '').toLowerCase();
   const useLargeLimit = productMediaOnly || unified;
   const uploader = useLargeLimit ? productMediaUpload : imageUpload;
-  const limitLabel = useLargeLimit ? '15 MB' : '10 MB';
+  const limitLabel = productMediaOnly || limitProfile === 'unified' ? '50 MB' : unified ? '15 MB' : '10 MB';
 
   uploader.single('image')(req, res, (err) => {
     if (err) {
@@ -155,7 +156,7 @@ const handleBatchMediaMiddleware = (req, res, next) => {
         success: false,
         message:
           err.code === 'LIMIT_FILE_SIZE'
-            ? 'One or more files exceed the 15 MB per-file upload limit.'
+            ? 'One or more files exceed the 50 MB per-file upload limit.'
             : err.code === 'LIMIT_FILE_COUNT'
             ? 'Maximum 20 files can be uploaded per batch.'
             : err.message || 'Invalid batch file upload.',

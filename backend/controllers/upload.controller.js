@@ -17,6 +17,7 @@ import {
   inspectUnifiedMediaBuffer,
   verifyRemoteGifResource,
   verifyRemoteMediaResource,
+  resolveUploadLimits,
   MAX_IMAGE_OR_GIF_BYTES,
   MAX_MP4_BYTES,
 } from '../utils/gifValidation.js';
@@ -292,7 +293,12 @@ export const handleSingleUpload = async (req, res) => {
     let needsMovConversion = false;
 
     if (unified) {
-      const check = inspectUnifiedMediaBuffer(req.file);
+      const limitProfile = String(req.query?.limitProfile || req.body?.limitProfile || 'color').toLowerCase();
+      const rawSectionCat = String(req.query?.sectionCategory || req.body?.sectionCategory || '').trim().toLowerCase();
+      const allowedCategories = ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
+        ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
+        : null;
+      const check = inspectUnifiedMediaBuffer(req.file, { limitProfile, allowedCategories });
       if (!check.valid) {
         return res.status(400).json({
           success: false,
@@ -414,9 +420,14 @@ export const handleUnifiedMultiUpload = async (req, res) => {
     const classifiedGifAndMp4 = [];
     let gifCount = 0;
     let mp4Count = 0;
+    const limitProfile = String(req.query?.limitProfile || req.body?.limitProfile || 'color').toLowerCase();
+    const rawSectionCat = String(req.query?.sectionCategory || req.body?.sectionCategory || '').trim().toLowerCase();
+    const allowedCategories = ['image', 'gif', 'mp4', 'video'].includes(rawSectionCat)
+      ? [rawSectionCat === 'video' ? 'mp4' : rawSectionCat]
+      : null;
 
     for (const file of files) {
-      const check = inspectUnifiedMediaBuffer(file);
+      const check = inspectUnifiedMediaBuffer(file, { limitProfile, allowedCategories });
       if (!check.valid) {
         failed.push({
           filename: file.originalname || 'unknown',
@@ -519,6 +530,7 @@ export const handleCloudinarySignature = async (req, res) => {
     const originalName = String(req.body?.originalName || 'media').trim();
     const rawCategory = String(req.body?.mediaCategory || 'image').toLowerCase();
     const sourceFormat = String(req.body?.sourceFormat || '').toLowerCase();
+    const limitProfile = String(req.body?.limitProfile || 'color').toLowerCase();
     const size = Number(req.body?.size || 0);
 
     if (!['image', 'gif', 'mp4'].includes(rawCategory)) {
@@ -528,10 +540,25 @@ export const handleCloudinarySignature = async (req, res) => {
       });
     }
 
-    const maxBytes = rawCategory === 'mp4' ? MAX_MP4_BYTES : MAX_IMAGE_OR_GIF_BYTES;
+    const limits = resolveUploadLimits(limitProfile);
+    const maxBytes =
+      rawCategory === 'mp4'
+        ? limits.maxVideoBytes
+        : rawCategory === 'gif'
+        ? limits.maxGifBytes
+        : limits.maxImageBytes;
     if (size > maxBytes) {
       const sizeMb = (size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
-      const limitLabel = rawCategory === 'mp4' ? '15 MB' : '10 MB';
+      const limitLabel =
+        rawCategory === 'mp4'
+          ? limits.videoLimitLabel
+          : rawCategory === 'gif'
+          ? limits.isUnified
+            ? '15 MB'
+            : '10 MB'
+          : limits.isUnified
+          ? '15 MB'
+          : '10 MB';
       return res.status(400).json({
         success: false,
         message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} upload limit.`,
