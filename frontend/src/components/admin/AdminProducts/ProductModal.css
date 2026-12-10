@@ -1580,6 +1580,12 @@
   cursor: pointer;
 }
 
+.color-variant-card__media-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .color-variant-card__images-box {
   background: #f8fafc;
   border: 1px dashed #cbd5e1;
@@ -1588,6 +1594,11 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.color-variant-card__images-box--motion {
+  background: #f5f7ff;
+  border-color: #c7d2fe;
 }
 
 .color-variant-card__images-header {
@@ -1669,6 +1680,14 @@
 
 .color-variant-card__upload-btn:hover {
   opacity: 0.9;
+}
+
+.color-variant-card__upload-btn--gif {
+  background: #5b21b6;
+}
+
+.color-variant-card__upload-btn--video {
+  background: #0369a1;
 }
 
 .color-variant-card__upload-btn--busy {
@@ -1787,7 +1806,7 @@
 }
 
 .color-variant-card__thumb-item {
-  width: 86px;
+  width: 96px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   background: #ffffff;
@@ -1795,6 +1814,44 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.color-variant-card__thumb-item--primary {
+  border-color: #0f172a;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16);
+}
+
+.color-variant-card__thumb-item--motion {
+  width: 132px;
+}
+
+.color-variant-card__thumb-preview-wrap--motion {
+  height: 92px;
+}
+
+.color-variant-card__thumb-img--motion {
+  height: 92px;
+  background: #0f172a;
+}
+
+.color-variant-card__thumb-meta {
+  font-size: 9.5px;
+  color: #64748b;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.color-variant-card__primary-tag--active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.color-variant-card__mini-btn--primary {
+  color: #0f172a;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
 }
 
 .color-variant-card__images-box--drop-active {
@@ -1984,6 +2041,14 @@
     gap: 8px;
   }
 
+  .color-variant-card__images-actions--motion {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .color-variant-card__images-actions--motion > .color-variant-card__url-toggle-btn {
+    grid-column: 1 / -1;
+  }
+
   .color-variant-card__upload-btn {
     width: 100%;
     min-height: 44px;
@@ -2024,7 +2089,15 @@
     gap: 8px;
   }
 
+  .color-variant-card__thumb-strip--motion {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .color-variant-card__thumb-item {
+    width: 100%;
+  }
+
+  .color-variant-card__thumb-item--motion {
     width: 100%;
   }
 

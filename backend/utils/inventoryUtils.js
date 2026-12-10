@@ -261,8 +261,9 @@ export const inferColorMediaEntry = (rawEntry, idx = 0) => {
 
   let format = isObj ? String(rawEntry.format || '').trim().toLowerCase() : '';
   if (!format) {
-    if (isVideo) format = 'mp4';
-    else if (isGif) format = 'gif';
+    if (isVideo) {
+      format = /\.mov(?:\?|#|$)/i.test(url) ? 'mov' : 'mp4';
+    } else if (isGif) format = 'gif';
     else {
       const extMatch = url.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i);
       format = extMatch ? extMatch[1].toLowerCase() : 'jpg';
@@ -280,7 +281,7 @@ export const inferColorMediaEntry = (rawEntry, idx = 0) => {
       format,
       publicId,
       resourceType,
-      isPrimary: idx === 0,
+      isPrimary: isObj ? Boolean(rawEntry.isPrimary) : idx === 0,
       order: idx,
     },
   };
@@ -306,9 +307,18 @@ export const normalizeColorMediaList = (rawColor = {}) => {
     seenUrls.add(inferred.item.url);
     media.push({
       ...inferred.item,
-      isPrimary: media.length === 0,
       order: media.length,
     });
+  }
+
+  if (media.length > 0) {
+    let primaryIdx = media.findIndex((m) => m.isPrimary && m.type === 'image');
+    if (primaryIdx < 0) primaryIdx = media.findIndex((m) => m.type === 'image');
+    if (primaryIdx < 0) primaryIdx = media.findIndex((m) => m.isPrimary);
+    if (primaryIdx < 0) primaryIdx = 0;
+    for (let i = 0; i < media.length; i += 1) {
+      media[i].isPrimary = i === primaryIdx;
+    }
   }
 
   return { error: null, media };
@@ -613,7 +623,14 @@ export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages
     pushAll(fallbackImages);
   }
 
+  const leadMedia = leadColor ? normalizeColorMediaList(leadColor).media || [] : [];
+  const leadPrimaryUrl =
+    leadMedia.find((m) => m.isPrimary && m.type === 'image')?.url ||
+    leadMedia.find((m) => m.type === 'image')?.url ||
+    '';
+
   const firstVisual =
+    leadPrimaryUrl ||
     merged.find((u) => !isColorVideoMediaUrl(u)) ||
     getVideoPosterImageUrl(merged[0]) ||
     merged[0] ||

@@ -3,9 +3,16 @@
 import { API_BASE_URL } from '@/lib/constants';
 
 export const MAX_IMAGE_OR_GIF_BYTES = 15 * 1024 * 1024;
-export const MAX_MP4_BYTES = 50 * 1024 * 1024;
+export const MAX_MP4_BYTES = 15 * 1024 * 1024;
 export const SINGLE_REQUEST_BATCH_LIMIT = 3.5 * 1024 * 1024; // Serverless-safe batch ceiling
 const MAX_CLIENT_CANVAS_SIDE = 2048; // Safe below iOS Safari's ~16MP canvas memory cap
+
+export const formatFileSizeLabel = (bytes = 0) => {
+  const num = Number(bytes || 0);
+  if (!Number.isFinite(num) || num <= 0) return '0 B';
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1).replace(/\.0$/, '')} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')} MB`;
+};
 
 const MP4_BRANDS = new Set([
   'isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6',
@@ -104,12 +111,16 @@ export const detectClientSignature = async (file) => {
   return { readable: true, sig: '' };
 };
 
-export const validateMediaFileClient = async (file, { allowGif = true, allowVideo = true } = {}) => {
+export const validateMediaFileClient = async (
+  file,
+  { allowImages = true, allowGif = true, allowVideo = true } = {}
+) => {
   const name = String(file?.name || '').trim() || 'media-file';
   const dotIdx = name.lastIndexOf('.');
   const ext = dotIdx >= 0 ? name.slice(dotIdx + 1).toLowerCase() : '';
   const mime = String(file?.type || '').toLowerCase().split(';')[0].trim();
   const size = Number(file?.size || 0);
+  const sizeLabel = formatFileSizeLabel(size);
 
   if (size <= 0) {
     return {
@@ -126,10 +137,11 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
     };
   }
 
-  const allowedSummary =
-    allowGif && allowVideo
-      ? 'JPG, JPEG, PNG, WEBP, HEIC, HEIF, GIF, MP4, MOV'
-      : 'JPG, JPEG, PNG, WEBP, HEIC, HEIF';
+  const allowedParts = [];
+  if (allowImages) allowedParts.push('JPG, JPEG, PNG, WebP, HEIC, HEIF');
+  if (allowGif) allowedParts.push('GIF');
+  if (allowVideo) allowedParts.push('MP4, MOV');
+  const allowedSummary = allowedParts.join(', ') || 'JPG, JPEG, PNG, WebP, HEIC, HEIF, GIF, MP4, MOV';
 
   if (!sig) {
     return {
@@ -163,14 +175,17 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
     if (!allowGif) {
       return {
         valid: false,
-        message: `${name}: Animated GIFs cannot be added here. Allowed photo formats: ${allowedSummary}.`,
+        message: `${name}: GIF files cannot be added in this section. Allowed: ${allowedSummary}.`,
       };
     }
     if (!isGenericMime && mime !== 'image/gif' && mime !== 'image/x-gif') {
       return { valid: false, message: `${name}: Invalid MIME type for GIF.` };
     }
     if (size > MAX_IMAGE_OR_GIF_BYTES) {
-      return { valid: false, message: `${name}: Exceeds 15MB GIF upload limit.` };
+      return {
+        valid: false,
+        message: `${name} (${sizeLabel}): Exceeds the 15 MB GIF upload limit.`,
+      };
     }
     return { valid: true, mediaCategory: 'gif', sourceFormat: 'gif', canLocalPreview: true };
   }
@@ -179,7 +194,7 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
     if (!allowVideo) {
       return {
         valid: false,
-        message: `${name}: Video files cannot be uploaded for a color gallery. Choose a photo (${allowedSummary}).`,
+        message: `${name}: Video files (MP4/MOV) cannot be added in this section. Allowed: ${allowedSummary}.`,
       };
     }
     const isMov = sig === 'mov' || ext === 'mov' || mime === 'video/quicktime' || mime === 'video/x-quicktime';
@@ -190,7 +205,10 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
       return { valid: false, message: `${name}: Unsupported video MIME "${mime}". Allowed: MP4, MOV.` };
     }
     if (size > MAX_MP4_BYTES) {
-      return { valid: false, message: `${name}: Exceeds 50MB video upload limit.` };
+      return {
+        valid: false,
+        message: `${name} (${sizeLabel}): Exceeds the 15 MB video upload limit.`,
+      };
     }
     return {
       valid: true,
@@ -200,11 +218,21 @@ export const validateMediaFileClient = async (file, { allowGif = true, allowVide
     };
   }
 
+  if (!allowImages) {
+    return {
+      valid: false,
+      message: `${name}: Static images cannot be added in GIF & Video Gallery. Upload JPG/PNG/WebP/HEIC in Product Image Gallery.`,
+    };
+  }
+
   if (!isGenericMime && mime.startsWith('video/')) {
     return { valid: false, message: `${name}: MIME "${mime}" does not match image content.` };
   }
   if (size > MAX_IMAGE_OR_GIF_BYTES) {
-    return { valid: false, message: `${name}: Exceeds 15MB image upload limit.` };
+    return {
+      valid: false,
+      message: `${name} (${sizeLabel}): Exceeds the 15 MB image upload limit.`,
+    };
   }
 
   if (sig === 'heic') {
@@ -416,9 +444,9 @@ const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) 
   if (!cloudResp.ok || !cloudResp.json?.secure_url) {
     const rawCloudErr = String(cloudResp.json?.error?.message || '');
     if (/file size too large/i.test(rawCloudErr) && /10485760/.test(rawCloudErr)) {
-      const sizeMb = (Number(entry.file.size || 0) / (1024 * 1024)).toFixed(1);
+      const sizeMb = (Number(entry.file.size || 0) / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
       throw new Error(
-        `${entry.file.name}: ${sizeMb} MB exceeds the Cloudinary account's 10 MB image/GIF plan limit. Choose a GIF up to 10 MB or upgrade your Cloudinary plan to allow up to 15 MB.`
+        `${entry.file.name} (${sizeMb} MB): Exceeds the Cloudinary account's 10 MB image/GIF plan limit. Choose a file up to 10 MB or upgrade your Cloudinary plan to allow up to 15 MB.`
       );
     }
     throw new Error(rawCloudErr || `${entry.file.name}: Cloud media upload failed.`);
@@ -453,6 +481,7 @@ const tryDirectCloudinaryUpload = async (entry, token, onProgress, registerXhr) 
 
 export async function uploadMediaFilesBatch({
   files,
+  allowImages = true,
   allowGif = true,
   allowVideo = true,
   isDuplicateFingerprint = null,
@@ -476,7 +505,7 @@ export async function uploadMediaFilesBatch({
     }
     batchFingerprints.add(fp);
 
-    const check = await validateMediaFileClient(rawFile, { allowGif, allowVideo });
+    const check = await validateMediaFileClient(rawFile, { allowImages, allowGif, allowVideo });
     if (!check.valid) {
       rejectedErrors.push(check.message);
       continue;

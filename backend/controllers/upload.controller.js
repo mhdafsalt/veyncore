@@ -24,6 +24,7 @@ import {
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
     const rawUrl = req.body?.url;
+    const section = String(req.body?.section || '').trim().toLowerCase();
     const allowImages = Boolean(allowMp4 && req.body?.allowImages);
     if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
       return res.status(200).json({
@@ -35,7 +36,21 @@ const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
     }
 
     const result = allowMp4
-      ? await verifyRemoteMediaResource(rawUrl, { allowMp4: true, allowImages })
+      ? section === 'image'
+        ? await verifyRemoteMediaResource(rawUrl, {
+            allowImages: true,
+            allowGif: false,
+            allowMp4: false,
+            allowMov: false,
+          })
+        : section === 'media'
+        ? await verifyRemoteMediaResource(rawUrl, {
+            allowImages: false,
+            allowGif: true,
+            allowMp4: true,
+            allowMov: true,
+          })
+        : await verifyRemoteMediaResource(rawUrl, { allowMp4: true, allowImages, allowGif: true, allowMov: allowImages })
       : await verifyRemoteGifResource(rawUrl);
 
     if (!result.valid) {
@@ -322,16 +337,18 @@ export const handleSingleUpload = async (req, res) => {
             'Invalid file format. Please upload a valid animated GIF (.gif) or MP4 video (.mp4). Static images and WebM/other video formats are not accepted.',
         });
       }
-      if (isGifFile && req.file.size > 15 * 1024 * 1024) {
+      if (isGifFile && req.file.size > MAX_IMAGE_OR_GIF_BYTES) {
+        const mb = (req.file.size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
         return res.status(400).json({
           success: false,
-          message: 'GIF size exceeds the 15MB upload limit. Please choose a smaller GIF.',
+          message: `${req.file.originalname || 'GIF'} (${mb} MB): GIF size exceeds the 15 MB upload limit. Please choose a smaller GIF.`,
         });
       }
-      if (isMp4File && req.file.size > 50 * 1024 * 1024) {
+      if (isMp4File && req.file.size > MAX_MP4_BYTES) {
+        const mb = (req.file.size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
         return res.status(400).json({
           success: false,
-          message: 'MP4 video size exceeds the 50MB upload limit. Please choose a smaller video.',
+          message: `${req.file.originalname || 'Video'} (${mb} MB): Video size exceeds the 15 MB upload limit. Please choose a smaller video.`,
         });
       }
       detectedMediaType = isMp4File ? 'mp4' : 'gif';
@@ -512,9 +529,10 @@ export const handleCloudinarySignature = async (req, res) => {
 
     const maxBytes = rawCategory === 'mp4' ? MAX_MP4_BYTES : MAX_IMAGE_OR_GIF_BYTES;
     if (size > maxBytes) {
+      const sizeMb = (size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
       return res.status(400).json({
         success: false,
-        message: `${originalName}: Exceeds ${rawCategory === 'mp4' ? '50MB' : '15MB'} upload limit.`,
+        message: `${originalName} (${sizeMb} MB): Exceeds the 15 MB upload limit.`,
       });
     }
 

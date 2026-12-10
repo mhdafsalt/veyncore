@@ -171,8 +171,9 @@ export const buildColorMediaItem = (rawEntry, idx = 0) => {
 
   let format = isObj ? String(rawEntry.format || '').trim().toLowerCase() : '';
   if (!format) {
-    if (isVideo) format = 'mp4';
-    else if (isGif) format = 'gif';
+    if (isVideo) {
+      format = /\.mov(?:\?|#|$)/i.test(url) ? 'mov' : 'mp4';
+    } else if (isGif) format = 'gif';
     else {
       const extMatch = url.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i);
       format = extMatch ? extMatch[1].toLowerCase() : 'jpg';
@@ -191,7 +192,7 @@ export const buildColorMediaItem = (rawEntry, idx = 0) => {
     format,
     publicId,
     resourceType,
-    isPrimary: idx === 0,
+    isPrimary: isObj ? Boolean(rawEntry.isPrimary) : idx === 0,
     order: idx,
   };
 };
@@ -212,10 +213,18 @@ export const getColorVariantMedia = (color = {}) => {
     seen.add(item.url);
     list.push({
       ...item,
-      isPrimary: list.length === 0,
       order: list.length,
     });
   }
+
+  if (list.length > 0) {
+    let primaryIdx = list.findIndex((m) => m.isPrimary && m.type === 'image');
+    if (primaryIdx < 0) primaryIdx = list.findIndex((m) => m.type === 'image');
+    if (primaryIdx < 0) primaryIdx = list.findIndex((m) => m.isPrimary);
+    if (primaryIdx < 0) primaryIdx = 0;
+    return list.map((m, i) => ({ ...m, isPrimary: i === primaryIdx }));
+  }
+
   return list;
 };
 
@@ -873,7 +882,14 @@ export const deriveProductImagesFromColors = (colorVariants = [], fallbackImages
     pushAll(fallbackImages);
   }
 
+  const leadMedia = leadColor ? getColorVariantMedia(leadColor) : [];
+  const leadPrimaryUrl =
+    leadMedia.find((m) => m.isPrimary && m.type === 'image')?.url ||
+    leadMedia.find((m) => m.type === 'image')?.url ||
+    '';
+
   const firstVisual =
+    leadPrimaryUrl ||
     merged.find((u) => !isColorVideoUrl(u)) ||
     getColorVideoPosterUrl(merged[0]) ||
     merged[0] ||

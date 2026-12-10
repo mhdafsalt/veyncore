@@ -1777,7 +1777,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     hasColorVariants && selectedColorObj && selectedColorMedia.length > 0
   );
   const colorAwarePrimaryImage = hasColorSpecificImages
-    ? selectedColorMedia.find((m) => m.type !== 'video')?.url ||
+    ? selectedColorMedia.find((m) => m.isPrimary && m.type === 'image')?.url ||
+      selectedColorMedia.find((m) => m.type === 'image')?.url ||
+      selectedColorMedia.find((m) => m.type !== 'video')?.url ||
       getColorVideoPosterUrl(selectedColorMedia[0]?.url) ||
       primaryProductImage
     : primaryProductImage;
