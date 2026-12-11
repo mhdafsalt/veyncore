@@ -19,20 +19,16 @@ import {
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
 
-const EMPTY_CART_COLLECTIONS = [
+const EMPTY_CART_LINKS = [
   {
-    id: 'veyn-selects-all-drops',
-    title: 'VEYN-SELECTS',
-    image: '/images/cartbg01.png',
+    id: 'veyn-selects',
+    label: 'VEYN-SELECTS',
     href: '/collections/all-drops',
-    objectPosition: 'center center',
   },
   {
-    id: 'veyn-objects-all-drops',
-    title: 'VEYN-OBJECTS',
-    image: '/images/cartbg02.png',
+    id: 'veyn-objects',
+    label: 'VEYN-OBJECTS',
     href: '/collections/objects-drops',
-    objectPosition: 'center center',
   },
 ];
 
@@ -56,7 +52,6 @@ export default function CartDrawer() {
 
   // Dynamic recommendations state (loaded from database lazily when cart is opened or populated)
   const [recommendations, setRecommendations] = useState([]);
-  const [featuredDrops, setFeaturedDrops] = useState([]);
   const [upsellIndex, setUpsellIndex] = useState(0);
   const catalogLoadedRef = useRef(false);
 
@@ -119,7 +114,6 @@ export default function CartDrawer() {
           });
 
           setRecommendations(prods);
-          setFeaturedDrops(prods.slice(0, 3));
         }
       } catch (err) {
         // Fallback to static initial products
@@ -538,96 +532,44 @@ export default function CartDrawer() {
             </div>
           ) : (
             /* =========================================
-               EMPTY CART STATE (Dynamic & Curated)
+               EMPTY CART STATE (Clean Minimal Luxury)
                ========================================= */
             <div className="cart-drawer__empty">
               <div className="cart-drawer__empty-content">
+                <div className="cart-drawer__empty-icon-wrap" aria-hidden="true">
+                  <svg
+                    width="48"
+                    height="48"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+                    <line x1="3" y1="6" x2="21" y2="6" />
+                    <path d="M16 10a4 4 0 0 1-8 0" />
+                  </svg>
+                </div>
+
                 <h3 className="cart-drawer__empty-title">YOUR CART IS EMPTY</h3>
                 <p className="cart-drawer__empty-subtitle">
-                  Find trending collections and products right below
+                  Looks like you haven&apos;t added any pieces yet.
                 </p>
 
-                {/* Curated Default Collection Cards (VEYN-SELECTS & VEYN-OBJECTS All Drops) */}
-                <div className="cart-drawer__empty-collections">
-                  {EMPTY_CART_COLLECTIONS.map((col) => (
+                <div className="cart-drawer__empty-quick-links" aria-label="Collections">
+                  {EMPTY_CART_LINKS.map((col) => (
                     <Link
                       key={col.id}
                       href={col.href}
-                      className="cart-drawer__empty-collection-card"
+                      className="cart-drawer__empty-quick-link"
                       onClick={closeCart}
                     >
-                      <div className="cart-drawer__empty-collection-media">
-                        <img
-                          src={col.image}
-                          alt={col.title}
-                          className="cart-drawer__empty-collection-image"
-                          style={{ objectPosition: col.objectPosition }}
-                        />
-                        <div className="cart-drawer__empty-collection-overlay">
-                          <span className="cart-drawer__empty-collection-title">
-                            {col.title}
-                          </span>
-                          <span className="cart-drawer__empty-collection-arrow" aria-hidden="true">
-                            <svg width="8" height="12" viewBox="0 0 8 12" fill="none">
-                              <path
-                                d="M1.5 1L6.5 6L1.5 11"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          </span>
-                        </div>
-                      </div>
+                      {col.label}
                     </Link>
                   ))}
                 </div>
-
-                {/* Quick Add Featured Drops in Empty State */}
-                {featuredDrops.length > 0 && (
-                  <div className="cart-drawer__empty-featured">
-                    <h4 className="cart-drawer__empty-featured-title">FEATURED DROPS</h4>
-                    <div className="cart-drawer__empty-featured-list">
-                      {featuredDrops.map((prod) => (
-                        <div key={prod.id} className="cart-drawer__empty-featured-item">
-                          <div className="cart-drawer__empty-featured-media">
-                            <img
-                              src={optimizeImageUrl(prod.image, 240)}
-                              alt={prod.title}
-                              className="cart-drawer__empty-featured-img"
-                              onError={(e) => {
-                                e.target.onerror = null;
-                                e.target.src = '/images/products/artic-blue-wide.jpg';
-                              }}
-                            />
-                          </div>
-                          <div className="cart-drawer__empty-featured-info">
-                            <h5 className="cart-drawer__empty-featured-name">{prod.title}</h5>
-                            <span className="cart-drawer__empty-featured-price">
-                              Rs. {prod.price.toLocaleString('en-IN')}.00
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            className="cart-drawer__empty-featured-add-btn"
-                            disabled={prod.isSoldOut}
-                            onClick={() =>
-                              addItem({
-                                ...prod,
-                                id: `${prod.handle || prod.productId || prod.id}-${prod.size || 'ONE SIZE'}`,
-                                size: prod.size || 'ONE SIZE',
-                                quantity: 1,
-                              })
-                            }
-                          >
-                            {prod.isSoldOut ? 'Sold Out' : 'Add'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           )}
