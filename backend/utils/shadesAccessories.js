@@ -109,24 +109,26 @@ export function getEnabledShadesAccessories(product) {
 }
 
 /**
- * Normalizes a requested selection (array of keys or {key} objects) against a DB Product.
- * Rejects unknown keys, disabled accessories, or accessories requested for non-SHADES products when strict=true.
+ * Normalizes a requested selection (array of keys or {key, quantity} objects) against a DB Product.
+ * Rejects unknown keys, disabled accessories, out-of-range quantities, or accessories on non-SHADES products when strict=true.
+ * Computes accessoriesTotal = sum(price * quantity) across selected add-ons for the line item.
  */
 export function resolveSelectedAccessoriesForProduct(
   product,
   rawRequested = [],
-  { strict = false } = {}
+  { strict = false, maxQuantity = 1 } = {}
 ) {
   const requestedList = Array.isArray(rawRequested) ? rawRequested : [];
   if (requestedList.length === 0) {
     return { ok: true, selectedAccessories: [], accessoriesTotal: 0 };
   }
 
+  const maxAllowedQty = Math.max(1, Math.floor(Number(maxQuantity) || 1));
   const shadesEligible = isShadesProduct(product);
   const enabledList = shadesEligible ? getEnabledShadesAccessories(product) : [];
   const enabledMap = new Map(enabledList.map((a) => [a.key, a]));
 
-  const requestedKeys = new Set();
+  const requestedQtyByKey = new Map();
   for (const entry of requestedList) {
     const rawKey =
       typeof entry === 'string'
@@ -135,6 +137,28 @@ export function resolveSelectedAccessoriesForProduct(
         ? String(entry.key || entry.id || '').trim()
         : '';
     if (!rawKey) continue;
+
+    let qty = 1;
+    if (entry && typeof entry === 'object' && entry.quantity !== undefined && entry.quantity !== null) {
+      const parsedQty = Number(entry.quantity);
+      if (!Number.isFinite(parsedQty) || !Number.isInteger(parsedQty) || parsedQty < 0) {
+        if (strict) {
+          return {
+            ok: false,
+            code: 'INVALID_ACCESSORY_QUANTITY',
+            accessoryKey: rawKey,
+            message: `Invalid quantity for optional accessory "${rawKey}".`,
+            selectedAccessories: [],
+            accessoriesTotal: 0,
+          };
+        }
+        continue;
+      }
+      if (parsedQty === 0) {
+        continue;
+      }
+      qty = parsedQty;
+    }
 
     if (!enabledMap.has(rawKey)) {
       if (strict) {
@@ -152,20 +176,39 @@ export function resolveSelectedAccessoriesForProduct(
       continue;
     }
 
-    requestedKeys.add(rawKey);
+    const nextQty = (requestedQtyByKey.get(rawKey) || 0) + qty;
+    if (nextQty > maxAllowedQty) {
+      if (strict) {
+        return {
+          ok: false,
+          code: 'ACCESSORY_QUANTITY_EXCEEDS_PRODUCT',
+          accessoryKey: rawKey,
+          message: `Accessory "${enabledMap.get(rawKey).label}" quantity (${nextQty}) cannot exceed product quantity (${maxAllowedQty}).`,
+          selectedAccessories: [],
+          accessoriesTotal: 0,
+        };
+      }
+      requestedQtyByKey.set(rawKey, maxAllowedQty);
+    } else {
+      requestedQtyByKey.set(rawKey, nextQty);
+    }
   }
 
-  const selectedAccessories = SHADES_ACCESSORY_CATALOG.filter((c) => requestedKeys.has(c.key)).map(
+  const selectedAccessories = SHADES_ACCESSORY_CATALOG.filter((c) => (requestedQtyByKey.get(c.key) || 0) > 0).map(
     (c) => {
       const authoritative = enabledMap.get(c.key);
       return {
         key: authoritative.key,
         label: authoritative.label,
         price: authoritative.price,
+        quantity: requestedQtyByKey.get(c.key),
       };
     }
   );
 
-  const accessoriesTotal = selectedAccessories.reduce((sum, acc) => sum + acc.price, 0);
+  const accessoriesTotal = selectedAccessories.reduce(
+    (sum, acc) => sum + acc.price * acc.quantity,
+    0
+  );
   return { ok: true, selectedAccessories, accessoriesTotal };
 }

@@ -91,6 +91,11 @@ const orderItemSchema = new mongoose.Schema(
             min: [0, 'Accessory price must be non-negative'],
             default: 0,
           },
+          quantity: {
+            type: Number,
+            min: [0, 'Accessory quantity cannot be negative'],
+            default: 1,
+          },
         },
       ],
       default: [],

@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useCart, calculateDiscountForSubtotal } from '@/context/CartContext';
+import { useCart, calculateDiscountForSubtotal, buildCouponItemsSignature } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
 import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
+import { getCartItemLinePricing } from '@/lib/shadesAccessories';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './WhatsAppCheckoutModal.css';
@@ -316,12 +317,10 @@ export default function WhatsAppCheckoutModal() {
     if (!appliedDiscount?.code || checkoutItems.length === 0) return;
 
     const checkoutSub = checkoutItems.reduce(
-      (sum, item) => sum + parseNumericPrice(item.price) * (Number(item.quantity) || 1),
+      (sum, item) => sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal,
       0
     );
-    const itemsSig = checkoutItems
-      .map((i) => `${i.productId || i.handle || i.id || i.title}:${i.quantity || 1}:${parseNumericPrice(i.price)}`)
-      .join('|');
+    const itemsSig = buildCouponItemsSignature(checkoutItems);
     const key = `${appliedDiscount.code}::${checkoutSource}::${checkoutSub}::${itemsSig}`;
 
     if (lastValidatedCheckoutKeyRef.current === key) return;
@@ -340,10 +339,10 @@ export default function WhatsAppCheckoutModal() {
   const subtotal = Math.max(
     0,
     Math.round(
-      items.reduce((sum, item) => {
-        const numPrice = parseNumericPrice(item.price);
-        return sum + numPrice * (Number(item.quantity) || 1);
-      }, 0)
+      items.reduce(
+        (sum, item) => sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal,
+        0
+      )
     )
   );
 
@@ -408,9 +407,25 @@ export default function WhatsAppCheckoutModal() {
 
     summaryItems.forEach((item, idx) => {
       const clientFallback = items[idx] || {};
-      const numPrice = parseNumericPrice(item.unitPrice ?? item.price ?? clientFallback.price);
-      const qty = Number(item.quantity ?? clientFallback.quantity) || 1;
-      const itemTotal = Number(item.itemTotal) || numPrice * qty;
+      const pricing = getCartItemLinePricing(
+        {
+          ...clientFallback,
+          ...item,
+          price: item.basePrice ?? item.price ?? clientFallback.basePrice ?? clientFallback.price,
+          basePrice: item.basePrice ?? clientFallback.basePrice,
+          quantity: item.quantity ?? clientFallback.quantity,
+          selectedAccessories: Array.isArray(item.selectedAccessories)
+            ? item.selectedAccessories
+            : Array.isArray(clientFallback.selectedAccessories)
+            ? clientFallback.selectedAccessories
+            : [],
+        },
+        parseNumericPrice
+      );
+      const lineTotal =
+        item.itemTotal !== undefined && item.itemTotal !== null
+          ? Math.round(Number(item.itemTotal))
+          : pricing.lineTotal;
       const colour =
         item.colorName ||
         (item.color && item.color !== 'Standard' ? item.color : '') ||
@@ -420,16 +435,7 @@ export default function WhatsAppCheckoutModal() {
         clientFallback.fit ||
         'Standard';
       const skuVal = item.sku || clientFallback.sku || '';
-      const itemAccessories = Array.isArray(item.selectedAccessories)
-        ? item.selectedAccessories
-        : Array.isArray(clientFallback.selectedAccessories)
-        ? clientFallback.selectedAccessories
-        : [];
-      const accSum = itemAccessories.reduce((sum, a) => sum + (Number(a?.price) || 0), 0);
-      const baseUnitPrice =
-        item.basePrice !== undefined && item.basePrice !== null
-          ? parseNumericPrice(item.basePrice)
-          : Math.max(0, numPrice - accSum);
+      const itemAccessories = pricing.selectedAccessories;
 
       lines.push('*PRODUCT DETAILS*');
       lines.push('');
@@ -439,18 +445,22 @@ export default function WhatsAppCheckoutModal() {
       if (skuVal) {
         lines.push(`*SKU:* ${skuVal}`);
       }
-      lines.push(`*Quantity:* ${qty}`);
       if (itemAccessories.length > 0) {
-        lines.push(`*Base Price:* ₹${baseUnitPrice.toLocaleString('en-IN')}`);
-        lines.push('*Optional Accessories:*');
+        lines.push(`*Base Price:* ₹${pricing.basePrice.toLocaleString('en-IN')}`);
+        lines.push(`*Product Quantity:* ${pricing.productQty}`);
+        lines.push('*ADD-ONS:*');
         itemAccessories.forEach((acc) => {
-          lines.push(`  • ${acc.label}: +₹${Number(acc.price || 0).toLocaleString('en-IN')}`);
+          const accQty = Math.max(1, Number(acc.quantity || 1));
+          const accUnit = Number(acc.price || 0);
+          lines.push(
+            `  • ${acc.label}: ${accQty} × ₹${accUnit.toLocaleString('en-IN')} = ₹${(accUnit * accQty).toLocaleString('en-IN')}`
+          );
         });
-        lines.push(`*Unit Price (with Accessories):* ₹${numPrice.toLocaleString('en-IN')}`);
       } else {
-        lines.push(`*Unit Price:* ₹${numPrice.toLocaleString('en-IN')}`);
+        lines.push(`*Quantity:* ${pricing.productQty}`);
+        lines.push(`*Unit Price:* ₹${pricing.basePrice.toLocaleString('en-IN')}`);
       }
-      lines.push(`*Item Total:* ₹${itemTotal.toLocaleString('en-IN')}`);
+      lines.push(`*Item Total:* ₹${lineTotal.toLocaleString('en-IN')}`);
       lines.push(`*Product Link:* ${item.url || clientFallback.url || ''}`);
       lines.push('');
     });
@@ -598,27 +608,29 @@ export default function WhatsAppCheckoutModal() {
           addressLine: (formData.address || '').trim(),
           pincode: (formData.pincode || '').trim(),
         },
-        items: items.map((item) => ({
-          productId: item.productId || item._id || null,
-          handle: item.handle || '',
-          title: item.title || 'Product',
-          color: item.colorName || item.variant || item.color || item.fit || 'Standard',
-          colorName: item.colorName || '',
-          colorHex: item.colorHex || '',
-          colorId: item.colorId || '',
-          variantId: item.variantId || '',
-          sku: item.sku || '',
-          size: item.size || 'ONE SIZE',
-          quantity: Number(item.quantity) || 1,
-          price: parseNumericPrice(item.price),
-          selectedAccessories: Array.isArray(item.selectedAccessories)
-            ? item.selectedAccessories
-                .map((a) => ({ key: typeof a === 'string' ? a : a?.key || '' }))
-                .filter((a) => a.key)
-            : [],
-          url: item.url || '',
-          thumbnail: item.image || item.thumbnail || '',
-        })),
+        items: items.map((item) => {
+          const itemPricing = getCartItemLinePricing(item, parseNumericPrice);
+          return {
+            productId: item.productId || item._id || null,
+            handle: item.handle || '',
+            title: item.title || 'Product',
+            color: item.colorName || item.variant || item.color || item.fit || 'Standard',
+            colorName: item.colorName || '',
+            colorHex: item.colorHex || '',
+            colorId: item.colorId || '',
+            variantId: item.variantId || '',
+            sku: item.sku || '',
+            size: item.size || 'ONE SIZE',
+            quantity: itemPricing.productQty,
+            price: itemPricing.basePrice,
+            selectedAccessories: itemPricing.selectedAccessories.map((a) => ({
+              key: a.key,
+              quantity: a.quantity,
+            })),
+            url: item.url || '',
+            thumbnail: item.image || item.thumbnail || '',
+          };
+        }),
         discountCode: activeDiscountCode,
         paymentMethod,
         source: checkoutSource || 'whatsapp_checkout',
@@ -769,7 +781,7 @@ export default function WhatsAppCheckoutModal() {
 
             <div className="wa-checkout-items__list">
               {items.map((item, idx) => {
-                const numPrice = parseNumericPrice(item.price);
+                const itemPricing = getCartItemLinePricing(item, parseNumericPrice);
                 const displayColor =
                   item.colorName ||
                   (item.variant && item.variant !== 'Standard' ? item.variant : '') ||
@@ -817,27 +829,30 @@ export default function WhatsAppCheckoutModal() {
                         )}
                         <span className="wa-checkout-item__pill">Size: {item.size || 'ONE SIZE'}</span>
                         {item.sku && <span className="wa-checkout-item__pill">SKU: {item.sku}</span>}
-                        <span className="wa-checkout-item__pill">Qty: {item.quantity || 1}</span>
+                        <span className="wa-checkout-item__pill">Qty: {itemPricing.productQty}</span>
                       </div>
-                      {Array.isArray(item.selectedAccessories) && item.selectedAccessories.length > 0 && (
+                      {itemPricing.selectedAccessories.length > 0 && (
                         <div className="wa-checkout-item__accessories">
-                          {item.basePrice !== undefined && item.basePrice !== null && (
-                            <span className="wa-checkout-item__acc-pill wa-checkout-item__acc-pill--base">
-                              Base: {formatINR(parseNumericPrice(item.basePrice))}
-                            </span>
-                          )}
-                          {item.selectedAccessories.map((acc) => (
-                            <span key={acc.key || acc.label} className="wa-checkout-item__acc-pill">
-                              + {acc.label} ({formatINR(Number(acc.price || 0))})
-                            </span>
-                          ))}
+                          <span className="wa-checkout-item__acc-pill wa-checkout-item__acc-pill--base">
+                            Base: {formatINR(itemPricing.basePrice)}
+                            {itemPricing.productQty > 1 ? ` × ${itemPricing.productQty}` : ''}
+                          </span>
+                          {itemPricing.selectedAccessories.map((acc) => {
+                            const accQty = Math.max(1, Number(acc.quantity || 1));
+                            const accUnit = Number(acc.price || 0);
+                            return (
+                              <span key={acc.key || acc.label} className="wa-checkout-item__acc-pill">
+                                + {acc.label} ({accQty} × {formatINR(accUnit)} = {formatINR(accUnit * accQty)})
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
                       <div className="wa-checkout-item__price">
-                        {formatINR(numPrice * (Number(item.quantity) || 1))}
-                        {Number(item.quantity) > 1 && (
+                        {formatINR(itemPricing.lineTotal)}
+                        {itemPricing.productQty > 1 && (
                           <span className="wa-checkout-item__unit-price">
-                            ({formatINR(numPrice)} each)
+                            ({formatINR(itemPricing.basePrice)} each)
                           </span>
                         )}
                       </div>

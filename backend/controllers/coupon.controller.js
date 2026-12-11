@@ -340,15 +340,16 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
     const accessoryResult = resolveSelectedAccessoriesForProduct(
       product,
       item?.selectedAccessories || item?.accessories || [],
-      { strict: false }
+      { strict: false, maxQuantity: qty }
     );
-    const verifiedUnitPrice = Math.max(0, unitPrice) + (accessoryResult.accessoriesTotal || 0);
+    const verifiedItemTotal = Math.max(0, unitPrice) * qty + (accessoryResult.accessoriesTotal || 0);
+    const verifiedUnitPrice = qty > 0 ? Math.round(verifiedItemTotal / qty) : Math.max(0, unitPrice);
 
     resolved.push({
       product,
       quantity: qty,
       unitPrice: verifiedUnitPrice,
-      itemTotal: verifiedUnitPrice * qty,
+      itemTotal: verifiedItemTotal,
     });
   }
 

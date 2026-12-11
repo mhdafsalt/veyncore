@@ -35,7 +35,8 @@ import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import {
   isShadesProduct,
   getEnabledShadesAccessories,
-  resolveSelectedAccessoriesFromEnabled,
+  clampAccessoryQuantitiesMap,
+  resolveSelectedAccessoriesFromQuantities,
 } from '@/lib/shadesAccessories';
 import { getEffectiveProductBadge } from '@/lib/newTagUtils';
 import './ProductDetail.css';
@@ -1291,10 +1292,10 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const [isSizeModalOpen, setIsSizeModalOpen] = useState(false);
   const [sizeUnit, setSizeUnit] = useState('inches'); // 'inches' | 'cm'
   const [addedAnimation, setAddedAnimation] = useState(false);
-  const [selectedAccessoryKeys, setSelectedAccessoryKeys] = useState([]);
+  const [accessoryQuantities, setAccessoryQuantities] = useState({});
 
   useEffect(() => {
-    setSelectedAccessoryKeys([]);
+    setAccessoryQuantities({});
   }, [product?._id, product?.handle]);
 
   const isShades = useMemo(() => isShadesProduct(product), [product]);
@@ -1304,16 +1305,30 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   );
 
   const { selectedAccessories, accessoriesTotal } = useMemo(
-    () => resolveSelectedAccessoriesFromEnabled(product, selectedAccessoryKeys),
-    [product, selectedAccessoryKeys]
+    () => resolveSelectedAccessoriesFromQuantities(product, accessoryQuantities, quantity),
+    [product, accessoryQuantities, quantity]
   );
 
-  const finalUnitPrice = effectivePrice + accessoriesTotal;
+  const baseTotalPrice = effectivePrice * quantity;
+  const finalTotalPrice = baseTotalPrice + accessoriesTotal;
+  const finalUnitPrice =
+    quantity > 0 ? Math.round(finalTotalPrice / quantity) : effectivePrice;
 
-  const handleToggleAccessory = (accKey) => {
-    setSelectedAccessoryKeys((prev) =>
-      prev.includes(accKey) ? prev.filter((k) => k !== accKey) : [...prev, accKey]
-    );
+  const handleAccessoryQuantityChange = (accKey, delta) => {
+    if (isAllSoldOut || isSelectedColorSoldOut) return;
+    setAccessoryQuantities((prev) => {
+      const currentQty = Math.max(0, Math.floor(Number(prev?.[accKey]) || 0));
+      const maxAllowed = Math.max(1, quantity);
+      const nextQty = Math.min(maxAllowed, Math.max(0, currentQty + delta));
+      if (nextQty === currentQty) return prev;
+      const updated = { ...prev };
+      if (nextQty === 0) {
+        delete updated[accKey];
+      } else {
+        updated[accKey] = nextQty;
+      }
+      return updated;
+    });
   };
 
   // Accordions state
@@ -1350,6 +1365,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       setSelectedColorId(defaultCol?.colorId || '');
       setSelectedSize(getFirstAvailableSize(product, defaultCol?.colorId || null) || '');
       setQuantity(1);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
       setStockFeedback('');
       return;
     }
@@ -1389,18 +1405,18 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         setSelectedSize(nextAvailable);
       }
       setQuantity(1);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
       setStockFeedback('');
       return;
     }
 
     const maxQty = currentStatus.availableStock;
-    setQuantity((prev) => {
-      if (maxQty <= 0) return 1;
-      if (prev > maxQty) return maxQty;
-      if (prev < 1) return 1;
-      return prev;
-    });
-  }, [product, selectedSize, activeColorRef]);
+    const resolvedQty = maxQty <= 0 ? 1 : Math.min(maxQty, Math.max(1, quantity));
+    if (resolvedQty !== quantity) {
+      setQuantity(resolvedQty);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, resolvedQty));
+    }
+  }, [product, selectedSize, activeColorRef, quantity]);
 
   const handleSelectColorVariant = (color) => {
     if (!color || color.colorId === selectedColorObj?.colorId) return;
@@ -1413,6 +1429,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       setSelectedSize(nextAvail);
     }
     setQuantity(1);
+    setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
   };
   const isTop = Boolean(isTopCategory(product?.subCategory));
   const measurements = useMemo(() => {
@@ -1538,21 +1555,25 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   // Quantity Stepper Handlers
   const handleQuantityDecrease = () => {
     setStockFeedback('');
-    setQuantity((prev) => (prev > 1 ? prev - 1 : 1));
+    const nextQty = quantity > 1 ? quantity - 1 : 1;
+    setQuantity(nextQty);
+    setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, nextQty));
   };
 
   const handleQuantityIncrease = () => {
     if (!selectedSizeStatus?.canPurchase || maxSelectableQty <= 0) return;
-    setQuantity((prev) => {
-      if (prev >= maxSelectableQty) {
-        setStockFeedback(
-          `Only ${maxSelectableQty} unit(s) available for size ${selectedSize}.`
-        );
-        return maxSelectableQty;
+    if (quantity >= maxSelectableQty) {
+      setStockFeedback(
+        `Only ${maxSelectableQty} unit(s) available for size ${selectedSize}.`
+      );
+      if (quantity !== maxSelectableQty) {
+        setQuantity(maxSelectableQty);
+        setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, maxSelectableQty));
       }
-      setStockFeedback('');
-      return prev + 1;
-    });
+      return;
+    }
+    setStockFeedback('');
+    setQuantity(quantity + 1);
   };
 
   // Add to Cart
@@ -1593,15 +1614,23 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     const numPrice = finalUnitPrice;
     const numCompare = effectiveComparePrice;
 
+    const addQty = Math.min(quantity, avail);
+    const {
+      selectedAccessories: clampedAccessories,
+      accessoriesTotal: clampedAccTotal,
+    } = resolveSelectedAccessoriesFromQuantities(product, accessoryQuantities, addQty);
+    const lineItemTotal = effectivePrice * addQty + clampedAccTotal;
+
     const addResult = addItem(
       buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
-        price: numPrice,
+        price: effectivePrice,
         basePrice: effectivePrice,
-        accessoriesTotal,
-        selectedAccessories,
+        accessoriesTotal: clampedAccTotal,
+        selectedAccessories: clampedAccessories,
+        itemTotal: lineItemTotal,
         comparePrice: numCompare,
         image: colorAwarePrimaryImage,
-        quantity: Math.min(quantity, avail),
+        quantity: addQty,
       })
     );
 
@@ -1624,26 +1653,29 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
     const avail = selectedSizeStatus.availableStock;
     if (quantity > avail) {
+      const clampedAvail = Math.max(1, avail);
       setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
-      setQuantity(Math.max(1, avail));
+      setQuantity(clampedAvail);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
       return;
     }
     setStockFeedback('');
 
-    const numPrice = finalUnitPrice;
+    const orderQty = quantity || 1;
     const productUrl = typeof window !== 'undefined' ? window.location.href : '';
 
     if (openCheckout) {
       openCheckout(
         [
           buildCartItemFromVariantStatus(product, selectedSizeStatus, selectedSize, {
-            price: numPrice,
+            price: effectivePrice,
             basePrice: effectivePrice,
             accessoriesTotal,
             selectedAccessories,
+            itemTotal: effectivePrice * orderQty + accessoriesTotal,
             comparePrice: effectiveComparePrice,
             image: colorAwarePrimaryImage || product?.thumbnail || '/images/hero/hero-card-3.jpg',
-            quantity: quantity || 1,
+            quantity: orderQty,
             url: productUrl,
           }),
         ],
@@ -1654,8 +1686,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   // Build Direct WhatsApp Order Link (legacy fallback)
   const buildDirectWhatsAppLink = () => {
-    const numPrice = finalUnitPrice;
-    const itemTotal = numPrice * quantity;
+    const itemTotal = finalTotalPrice;
     const productUrl = typeof window !== 'undefined' ? window.location.href : '';
 
     const accLines =
@@ -1663,11 +1694,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         ? [
             `  Base Price: Rs. ${effectivePrice.toLocaleString('en-IN')}.00 INR`,
             ...selectedAccessories.map(
-              (acc) => `  + ${acc.label}: Rs. ${acc.price.toLocaleString('en-IN')}.00 INR`
+              (acc) =>
+                `  + ${acc.label}: ${acc.quantity} × Rs. ${acc.price.toLocaleString('en-IN')}.00 INR = Rs. ${(
+                  acc.price * acc.quantity
+                ).toLocaleString('en-IN')}.00 INR`
             ),
-            `  Unit Price (with Accessories): Rs. ${numPrice.toLocaleString('en-IN')}.00 INR`,
           ]
-        : [`  Price: Rs. ${numPrice.toLocaleString('en-IN')}.00 INR`];
+        : [`  Price: Rs. ${effectivePrice.toLocaleString('en-IN')}.00 INR`];
 
     const lines = [
       '*New Order Request - VEYNCORE*',
@@ -1860,7 +1893,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
               {/* Pricing Row */}
               <div className="product-details__pricing">
                 <span className="product-details__sale-price" data-testid="pdp-display-price">
-                  {formatPrice(formatINR(finalUnitPrice))}
+                  {formatPrice(formatINR(accessoriesTotal > 0 ? finalTotalPrice : effectivePrice))}
                 </span>
                 {accessoriesTotal === 0 && (effectiveComparePrice > effectivePrice || product.comparePrice) && (
                   <span className="product-details__compare-price">
@@ -2027,48 +2060,78 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
                   <div className="product-accessories__list" role="group" aria-label="Optional accessories">
                     {enabledShadesAccessories.map((acc) => {
-                      const isChecked = selectedAccessoryKeys.includes(acc.key);
+                      const rawQty = Number(accessoryQuantities?.[acc.key]) || 0;
+                      const accQty = Math.min(Math.max(1, quantity), Math.max(0, rawQty));
+                      const isSelected = accQty > 0;
+                      const isDisabled = isAllSoldOut || isSelectedColorSoldOut;
                       return (
-                        <label
+                        <div
                           key={acc.key}
                           className={`product-accessories__option ${
-                            isChecked ? 'product-accessories__option--selected' : ''
+                            isSelected ? 'product-accessories__option--selected' : ''
                           }`}
                           data-testid={`accessory-option-${acc.key}`}
                         >
-                          <span className="product-accessories__option-left">
-                            <input
-                              type="checkbox"
-                              className="product-accessories__checkbox"
-                              checked={isChecked}
-                              onChange={() => handleToggleAccessory(acc.key)}
-                              data-testid={`accessory-checkbox-${acc.key}`}
-                            />
+                          <div className="product-accessories__option-info">
                             <span className="product-accessories__option-name">{acc.label}</span>
-                          </span>
-                          <span className="product-accessories__option-price">
-                            +₹{acc.price.toLocaleString('en-IN')}
-                          </span>
-                        </label>
+                            <span className="product-accessories__option-price">
+                              Price: +₹{acc.price.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+
+                          <div
+                            className="product-accessory-stepper"
+                            role="group"
+                            aria-label={`${acc.label} quantity`}
+                          >
+                            <button
+                              type="button"
+                              className="product-accessory-stepper__btn"
+                              onClick={() => handleAccessoryQuantityChange(acc.key, -1)}
+                              disabled={isDisabled || accQty <= 0}
+                              aria-label={`Decrease ${acc.label} quantity`}
+                              data-testid={`accessory-dec-${acc.key}`}
+                            >
+                              −
+                            </button>
+                            <span
+                              className="product-accessory-stepper__value"
+                              aria-live="polite"
+                              data-testid={`accessory-qty-${acc.key}`}
+                            >
+                              {isDisabled ? 0 : accQty}
+                            </span>
+                            <button
+                              type="button"
+                              className="product-accessory-stepper__btn"
+                              onClick={() => handleAccessoryQuantityChange(acc.key, 1)}
+                              disabled={isDisabled || accQty >= quantity}
+                              aria-label={`Increase ${acc.label} quantity`}
+                              data-testid={`accessory-inc-${acc.key}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
 
                   <div className="product-accessories__breakdown" data-testid="shades-price-breakdown">
                     <div className="product-accessories__breakdown-row">
-                      <span>Base Price</span>
-                      <span>₹{effectivePrice.toLocaleString('en-IN')}</span>
+                      <span>{quantity > 1 ? `Base Price (×${quantity})` : 'Base Price'}</span>
+                      <span>₹{baseTotalPrice.toLocaleString('en-IN')}</span>
                     </div>
                     {selectedAccessories.map((acc) => (
                       <div key={acc.key} className="product-accessories__breakdown-row product-accessories__breakdown-row--addon">
-                        <span>{acc.label}</span>
-                        <span>+₹{acc.price.toLocaleString('en-IN')}</span>
+                        <span>{acc.label} ({acc.quantity} × ₹{acc.price.toLocaleString('en-IN')})</span>
+                        <span>+₹{(acc.price * acc.quantity).toLocaleString('en-IN')}</span>
                       </div>
                     ))}
                     <div className="product-accessories__breakdown-row product-accessories__breakdown-row--total">
-                      <span>{quantity > 1 ? `Final Price (×${quantity})` : 'Final Price'}</span>
+                      <span>Final Price</span>
                       <span data-testid="shades-final-price">
-                        ₹{(finalUnitPrice * quantity).toLocaleString('en-IN')}
+                        ₹{finalTotalPrice.toLocaleString('en-IN')}
                       </span>
                     </div>
                   </div>
@@ -2143,7 +2206,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         Added to Cart!
                       </span>
                     ) : (
-                      <span>Add to Cart &bull; {formatPrice(formatINR(finalUnitPrice))}</span>
+                      <span>Add to Cart &bull; {formatPrice(formatINR(finalTotalPrice))}</span>
                     )}
                   </button>
                 </div>

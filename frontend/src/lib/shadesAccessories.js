@@ -101,37 +101,184 @@ export function getEnabledShadesAccessories(product) {
 }
 
 /**
- * Builds canonical deduplicated accessory key string (e.g. 'ogKit+zipper' or '') for cart-line matching.
+ * Clamps optional accessory quantities cleanly within [0, maxProductQuantity] and omits 0 quantities.
+ */
+export function clampAccessoryQuantitiesMap(accessoryQuantities = {}, maxProductQuantity = 1) {
+  if (!accessoryQuantities || typeof accessoryQuantities !== 'object') return {};
+  const maxAllowed = Math.max(0, Math.floor(Number(maxProductQuantity) || 0));
+  if (maxAllowed <= 0) return {};
+
+  const next = {};
+  for (const [key, rawVal] of Object.entries(accessoryQuantities)) {
+    if (key !== 'zipper' && key !== 'ogKit') continue;
+    const parsed = Math.floor(Number(rawVal) || 0);
+    const clamped = Math.min(maxAllowed, Math.max(0, parsed));
+    if (clamped > 0) {
+      next[key] = clamped;
+    }
+  }
+  return next;
+}
+
+/**
+ * Builds canonical deduplicated accessory key+quantity signature (e.g. 'ogKit:2+zipper:1' or '') for cart-line matching.
  */
 export function getAccessorySelectionSignature(selectedAccessories = []) {
   if (!Array.isArray(selectedAccessories) || selectedAccessories.length === 0) return '';
-  const keys = Array.from(
-    new Set(
-      selectedAccessories
-        .map((entry) =>
-          typeof entry === 'string'
-            ? entry.trim()
-            : entry && typeof entry === 'object'
-            ? String(entry.key || entry.id || '').trim()
-            : ''
-        )
-        .filter((k) => k === 'zipper' || k === 'ogKit')
-    )
-  ).sort();
-  return keys.join('+');
+  const qtyByKey = new Map();
+  for (const entry of selectedAccessories) {
+    const key =
+      typeof entry === 'string'
+        ? entry.trim()
+        : entry && typeof entry === 'object'
+        ? String(entry.key || entry.id || '').trim()
+        : '';
+    if (key !== 'zipper' && key !== 'ogKit') continue;
+    const rawQty =
+      entry && typeof entry === 'object' && entry.quantity !== undefined && entry.quantity !== null
+        ? Math.floor(Number(entry.quantity) || 0)
+        : 1;
+    if (rawQty > 0) {
+      qtyByKey.set(key, (qtyByKey.get(key) || 0) + rawQty);
+    }
+  }
+  return Array.from(qtyByKey.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, qty]) => `${key}:${qty}`)
+    .join('+');
 }
 
-export function resolveSelectedAccessoriesFromEnabled(product, selectedKeys = []) {
+/**
+ * Resolves enabled optional accessories with explicit quantities clamped to [0, maxProductQuantity].
+ */
+export function resolveSelectedAccessoriesFromQuantities(
+  product,
+  accessoryQuantities = {},
+  maxProductQuantity = 1
+) {
   const enabledList = getEnabledShadesAccessories(product);
-  if (enabledList.length === 0 || !Array.isArray(selectedKeys) || selectedKeys.length === 0) {
+  const maxAllowed = Math.max(0, Math.floor(Number(maxProductQuantity) || 0));
+  if (enabledList.length === 0 || maxAllowed === 0 || !accessoryQuantities || typeof accessoryQuantities !== 'object') {
     return { selectedAccessories: [], accessoriesTotal: 0 };
   }
-  const keySet = new Set(
-    selectedKeys.map((entry) =>
-      typeof entry === 'string' ? entry.trim() : String(entry?.key || entry?.id || '').trim()
-    )
+
+  const selectedAccessories = [];
+  for (const item of enabledList) {
+    const rawQty = Number(accessoryQuantities[item.key]);
+    const qty = Number.isFinite(rawQty) ? Math.min(maxAllowed, Math.max(0, Math.floor(rawQty))) : 0;
+    if (qty > 0) {
+      selectedAccessories.push({
+        key: item.key,
+        label: item.label,
+        price: item.price,
+        quantity: qty,
+      });
+    }
+  }
+  const accessoriesTotal = selectedAccessories.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
   );
-  const selectedAccessories = enabledList.filter((item) => keySet.has(item.key));
-  const accessoriesTotal = selectedAccessories.reduce((sum, item) => sum + item.price, 0);
   return { selectedAccessories, accessoriesTotal };
+}
+
+export function resolveSelectedAccessoriesFromEnabled(product, selectedEntries = [], maxProductQuantity = null) {
+  const enabledList = getEnabledShadesAccessories(product);
+  if (enabledList.length === 0 || !Array.isArray(selectedEntries) || selectedEntries.length === 0) {
+    return { selectedAccessories: [], accessoriesTotal: 0 };
+  }
+  const maxLimit =
+    maxProductQuantity !== null && maxProductQuantity !== undefined
+      ? Math.max(0, Math.floor(Number(maxProductQuantity) || 0))
+      : null;
+  const qtyByKey = new Map();
+  for (const entry of selectedEntries) {
+    const key =
+      typeof entry === 'string' ? entry.trim() : String(entry?.key || entry?.id || '').trim();
+    if (!key) continue;
+    const rawQty =
+      entry && typeof entry === 'object' && entry.quantity !== undefined && entry.quantity !== null
+        ? Math.floor(Number(entry.quantity) || 0)
+        : 1;
+    if (rawQty > 0) {
+      const nextQty = (qtyByKey.get(key) || 0) + rawQty;
+      qtyByKey.set(key, maxLimit !== null ? Math.min(maxLimit, nextQty) : nextQty);
+    }
+  }
+  const selectedAccessories = enabledList
+    .filter((item) => (qtyByKey.get(item.key) || 0) > 0)
+    .map((item) => ({
+      ...item,
+      quantity: qtyByKey.get(item.key),
+    }));
+  const accessoriesTotal = selectedAccessories.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+  return { selectedAccessories, accessoriesTotal };
+}
+
+/**
+ * Single authoritative frontend pricing helper for a product/cart/checkout line item
+ * supporting independent add-on quantities:
+ * lineTotal = (basePrice * productQty) + sum(addon.price * addon.quantity)
+ */
+export function getCartItemLinePricing(item = {}, parsePriceFn = null) {
+  const parseNum =
+    typeof parsePriceFn === 'function'
+      ? parsePriceFn
+      : (val, fb = 0) => {
+          if (typeof val === 'number' && Number.isFinite(val)) return val;
+          const cleaned = String(val ?? '').replace(/[^0-9.]/g, '');
+          const n = Number.parseFloat(cleaned);
+          return Number.isFinite(n) ? n : fb;
+        };
+
+  const productQty = Math.max(1, Math.floor(Number(item?.quantity) || 1));
+  const selectedAccessories = Array.isArray(item?.selectedAccessories)
+    ? item.selectedAccessories
+        .filter((a) => a && (a.key === 'zipper' || a.key === 'ogKit'))
+        .map((a) => ({
+          key: a.key,
+          label:
+            a.label === 'OG Kit'
+              ? 'Brand Kit'
+              : a.label || (a.key === 'zipper' ? 'Zipper' : 'Brand Kit'),
+          price: Math.max(0, Math.round(Number(a.price) || 0)),
+          quantity: Math.min(productQty, Math.max(0, Math.floor(Number(a.quantity ?? 1) || 0))),
+        }))
+        .filter((a) => a.quantity > 0)
+    : [];
+
+  const accessoriesTotal = selectedAccessories.reduce(
+    (sum, acc) => sum + acc.price * acc.quantity,
+    0
+  );
+
+  const hasExplicitBasePrice =
+    item?.basePrice !== undefined && item?.basePrice !== null && Number.isFinite(Number(item.basePrice));
+  const fallbackUnitPrice = Math.max(
+    0,
+    Math.round(parseNum(item?.unitPrice ?? item?.price ?? item?.salePrice, 0))
+  );
+  const basePrice = hasExplicitBasePrice
+    ? Math.max(0, Math.round(parseNum(item.basePrice, fallbackUnitPrice)))
+    : selectedAccessories.length > 0 && productQty === 1
+    ? Math.max(0, fallbackUnitPrice - accessoriesTotal)
+    : fallbackUnitPrice;
+
+  const lineBaseTotal = basePrice * productQty;
+  const lineTotal =
+    item?.itemTotal !== undefined && item?.itemTotal !== null && Number.isFinite(Number(item.itemTotal))
+      ? Math.max(0, Math.round(Number(item.itemTotal)))
+      : lineBaseTotal + accessoriesTotal;
+
+  return {
+    productQty,
+    basePrice,
+    selectedAccessories,
+    accessoriesTotal,
+    lineBaseTotal,
+    lineTotal,
+  };
 }

@@ -7,6 +7,7 @@ import { FiTrash2 } from 'react-icons/fi';
 import { useCart, UPSELL_PRODUCTS } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { parseNumericPrice } from '@/lib/priceUtils';
+import { getCartItemLinePricing } from '@/lib/shadesAccessories';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import {
   computeInventorySummary,
@@ -337,31 +338,42 @@ export default function CartDrawer() {
                           {item.sku ? ` • SKU: ${item.sku}` : ''}
                         </p>
 
-                        {Array.isArray(item.selectedAccessories) && item.selectedAccessories.length > 0 && (
-                          <div className="cart-drawer__item-accessories">
-                            {item.basePrice !== undefined && item.basePrice !== null && (
-                              <span className="cart-drawer__accessory-base">
-                                Base: ₹{parseNumericPrice(item.basePrice).toLocaleString('en-IN')}
-                              </span>
-                            )}
-                            {item.selectedAccessories.map((acc) => (
-                              <span key={acc.key || acc.label} className="cart-drawer__accessory-tag">
-                                + {acc.label} (₹{Number(acc.price || 0).toLocaleString('en-IN')})
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        {(() => {
+                          const itemPricing = getCartItemLinePricing(item, parseNumericPrice);
+                          return (
+                            <>
+                              {itemPricing.selectedAccessories.length > 0 && (
+                                <div className="cart-drawer__item-accessories">
+                                  <span className="cart-drawer__accessory-base">
+                                    Base: ₹{itemPricing.basePrice.toLocaleString('en-IN')}
+                                    {itemPricing.productQty > 1 ? ` × ${itemPricing.productQty}` : ''}
+                                  </span>
+                                  {itemPricing.selectedAccessories.map((acc) => {
+                                    const accUnit = Number(acc.price || 0);
+                                    const accQty = Math.max(1, Number(acc.quantity || 1));
+                                    return (
+                                      <span key={acc.key || acc.label} className="cart-drawer__accessory-tag">
+                                        + {acc.label} ({accQty} × ₹{accUnit.toLocaleString('en-IN')} = ₹
+                                        {(accUnit * accQty).toLocaleString('en-IN')})
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
 
-                        <div className="cart-drawer__item-price-wrap">
-                          <span className="cart-drawer__item-price">
-                            Rs. {parseNumericPrice(item.price).toLocaleString('en-IN')}.00
-                          </span>
-                          {item.comparePrice && (
-                            <s className="cart-drawer__item-compare-price">
-                              Rs. {parseNumericPrice(item.comparePrice).toLocaleString('en-IN')}.00
-                            </s>
-                          )}
-                        </div>
+                              <div className="cart-drawer__item-price-wrap">
+                                <span className="cart-drawer__item-price">
+                                  Rs. {itemPricing.lineTotal.toLocaleString('en-IN')}.00
+                                </span>
+                                {item.comparePrice && (
+                                  <s className="cart-drawer__item-compare-price">
+                                    Rs. {(parseNumericPrice(item.comparePrice) * itemPricing.productQty).toLocaleString('en-IN')}.00
+                                  </s>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
 
                         {/* Quantity Stepper */}
                         {(() => {

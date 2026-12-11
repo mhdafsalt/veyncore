@@ -970,12 +970,14 @@ export const buildCartItemFromVariantStatus = (product, status, size, overrides 
           key: a.key,
           label: a.label === 'OG Kit' ? 'Brand Kit' : a.label || (a.key === 'zipper' ? 'Zipper' : 'Brand Kit'),
           price: Math.max(0, Math.round(Number(a.price) || 0)),
+          quantity: Math.max(0, Math.floor(Number(a.quantity ?? 1) || 0)),
         }))
+        .filter((a) => a.quantity > 0)
     : [];
   const accessoriesTotal =
     overrides.accessoriesTotal !== undefined
       ? Math.max(0, Math.round(Number(overrides.accessoriesTotal) || 0))
-      : selectedAccessories.reduce((sum, a) => sum + a.price, 0);
+      : selectedAccessories.reduce((sum, a) => sum + a.price * a.quantity, 0);
 
   return {
     id: buildCartLineId(productKey, { colorId, colorName, size: resolvedSize, selectedAccessories }),

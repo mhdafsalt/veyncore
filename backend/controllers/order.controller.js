@@ -883,7 +883,7 @@ export const createOrder = async (req, res) => {
       const accessoryCheck = resolveSelectedAccessoriesForProduct(
         matchedDbProduct,
         item.selectedAccessories || item.accessories || [],
-        { strict: true }
+        { strict: true, maxQuantity: qty }
       );
       if (!accessoryCheck.ok) {
         return res.status(400).json({
@@ -898,9 +898,8 @@ export const createOrder = async (req, res) => {
       }
       const selectedAccessories = accessoryCheck.selectedAccessories;
       const accessoriesTotal = accessoryCheck.accessoriesTotal;
-      unitPrice = basePrice + accessoriesTotal;
-
-      const itemTotal = unitPrice * qty;
+      const itemTotal = basePrice * qty + accessoriesTotal;
+      unitPrice = qty > 0 ? Math.round(itemTotal / qty) : basePrice;
       calculatedSubtotal += itemTotal;
 
       resolvedCouponItems.push({
