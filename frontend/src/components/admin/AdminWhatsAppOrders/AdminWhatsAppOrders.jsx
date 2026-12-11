@@ -26,6 +26,51 @@ const STATUS_LABELS = {
   cancelled: 'Cancelled',
 };
 
+const getPaymentMethodInfo = (ord) => {
+  const method = String(ord?.paymentMethod || '').toLowerCase();
+  if (method === 'whatsapp_upi') {
+    return {
+      key: 'upi',
+      label: 'UPI / Prepaid',
+      badgeStyle: { backgroundColor: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' },
+    };
+  }
+  if (method === 'whatsapp_cod') {
+    return {
+      key: 'cod',
+      label: 'Cash on Delivery',
+      badgeStyle: { backgroundColor: '#fef3c7', color: '#92400e', borderColor: '#fde68a' },
+    };
+  }
+  if (method === 'razorpay' || method === 'razorpay_link' || method === 'razorpay_qr') {
+    return {
+      key: 'upi',
+      label: 'Razorpay Online',
+      badgeStyle: { backgroundColor: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' },
+    };
+  }
+  if (method === 'manual') {
+    return {
+      key: 'manual',
+      label: 'Manual',
+      badgeStyle: { backgroundColor: '#f1f5f9', color: '#334155', borderColor: '#cbd5e1' },
+    };
+  }
+  return {
+    key: 'standard',
+    label: method ? method.toUpperCase() : 'Standard',
+    badgeStyle: { backgroundColor: '#f1f5f9', color: '#334155', borderColor: '#cbd5e1' },
+  };
+};
+
+const getPaymentStatusLabel = (ord) => {
+  const status = String(ord?.paymentStatus || '').toLowerCase();
+  if (status === 'paid') return 'PAID';
+  if (status === 'cod_pending') return 'COD PENDING';
+  if (status === 'refunded') return 'REFUNDED';
+  return 'PAYMENT PENDING';
+};
+
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 const getOrderRetentionSummary = (order) => {
@@ -503,6 +548,11 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                                 Shipping: {ord.shippingFee === 0 ? 'FREE' : `Rs. ${ord.shippingFee}`}
                               </div>
                             )}
+                            {Number(ord.codFee) > 0 && (
+                              <div style={{ fontSize: '11px', color: '#92400e', fontWeight: 600 }}>
+                                COD Fee: Rs. {Number(ord.codFee).toLocaleString('en-IN')}
+                              </div>
+                            )}
                             {ord.discountAmount > 0 && (
                               <div style={{ fontSize: '11px', color: '#059669' }}>
                                 Discount: -Rs. {ord.discountAmount}
@@ -517,12 +567,22 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                             </span>
                             <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                               <span
+                                className="admin-badge"
+                                style={{
+                                  fontSize: '10px',
+                                  border: '1px solid',
+                                  ...getPaymentMethodInfo(ord).badgeStyle,
+                                }}
+                              >
+                                {getPaymentMethodInfo(ord).label}
+                              </span>
+                              <span
                                 className={`admin-badge admin-badge--${
                                   ord.paymentStatus === 'paid' ? 'vip' : 'standard'
                                 }`}
                                 style={{ fontSize: '10px' }}
                               >
-                                {ord.paymentStatus === 'paid' ? 'PAID' : 'PAYMENT PENDING'}
+                                {getPaymentStatusLabel(ord)}
                               </span>
                               {ord.inventoryStatus && ord.inventoryStatus !== 'none' && (
                                 <span
@@ -894,6 +954,20 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                     <span className="admin-order-detail-label">Shipping Fee</span>
                     <span className="admin-order-detail-val">
                       {selectedOrder.shippingFee === 0 ? 'FREE (Kerala)' : `Rs. ${selectedOrder.shippingFee}.00`}
+                    </span>
+                  </div>
+                  {Number(selectedOrder.codFee) > 0 && (
+                    <div>
+                      <span className="admin-order-detail-label">COD Fee</span>
+                      <span className="admin-order-detail-val" style={{ color: '#92400e', fontWeight: 600 }}>
+                        Rs. {Number(selectedOrder.codFee).toLocaleString('en-IN')}.00
+                      </span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="admin-order-detail-label">Payment Method</span>
+                    <span className="admin-order-detail-val">
+                      {getPaymentMethodInfo(selectedOrder).label} ({getPaymentStatusLabel(selectedOrder)})
                     </span>
                   </div>
                   <div>

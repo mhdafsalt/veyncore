@@ -9,6 +9,12 @@ import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './WhatsAppCheckoutModal.css';
 
+const PAYMENT_METHODS = {
+  UPI: 'whatsapp_upi',
+  COD: 'whatsapp_cod',
+};
+const COD_FEE = 50;
+
 /**
  * Self-contained SVG WhatsApp icon to prevent dynamic chunking issues
  */
@@ -131,6 +137,7 @@ export default function WhatsAppCheckoutModal() {
   const [touched, setTouched] = useState({});
 
   // Submission / Loading / Fallback States
+  const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS.UPI);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [popupBlockedUrl, setPopupBlockedUrl] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
@@ -143,6 +150,7 @@ export default function WhatsAppCheckoutModal() {
   useEffect(() => {
     if (isCheckoutOpen) {
       setOrderId(generateOrderReference());
+      setPaymentMethod(PAYMENT_METHODS.UPI);
       setErrors({});
       setTouched({});
       setPopupBlockedUrl('');
@@ -325,27 +333,33 @@ export default function WhatsAppCheckoutModal() {
   // Safe items fallback
   const items = Array.isArray(checkoutItems) && checkoutItems.length > 0 ? checkoutItems : [];
 
-  // Live Calculations
+  // Live Calculations (integer INR, synchronous)
   const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
-  const subtotal = items.reduce((sum, item) => {
-    const numPrice = parseNumericPrice(item.price);
-    return sum + numPrice * (Number(item.quantity) || 1);
-  }, 0);
+  const subtotal = Math.max(
+    0,
+    Math.round(
+      items.reduce((sum, item) => {
+        const numPrice = parseNumericPrice(item.price);
+        return sum + numPrice * (Number(item.quantity) || 1);
+      }, 0)
+    )
+  );
 
-  // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50)
+  // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50) + Independent COD Fee (₹50)
   const shippingInfo = getShippingDetails(formData.pincode);
-  const shippingCharge = shippingInfo.charge;
+  const shippingCharge = Math.round(shippingInfo.charge);
+  const codFee = paymentMethod === PAYMENT_METHODS.COD ? COD_FEE : 0;
   const discountEval = calculateDiscountForSubtotal(appliedDiscount, subtotal, items);
-  const discountVal = discountEval.valid ? discountEval.discountAmount : 0;
-  const grandTotal = Math.max(0, subtotal - discountVal + shippingCharge);
+  const discountVal = discountEval.valid ? Math.max(0, Math.round(discountEval.discountAmount)) : 0;
+  const grandTotal = Math.max(0, subtotal - discountVal + shippingCharge + codFee);
 
   /**
-   * Builds the formatted WhatsApp order text with server-verified totals and coupon discount
+   * Builds the formatted WhatsApp order text with server-verified totals, payment method, COD fee, and coupon discount
    */
   const buildWhatsAppMessage = (currentRef, verifiedSummary = null) => {
-    const msgSubtotal = verifiedSummary?.subtotal ?? subtotal;
+    const msgSubtotal = Math.round(verifiedSummary?.subtotal ?? subtotal);
     const msgDiscountCode = verifiedSummary?.discountCode ?? (discountVal > 0 ? appliedDiscount?.code || '' : '');
-    const msgDiscountVal = verifiedSummary?.discountAmount ?? discountVal;
+    const msgDiscountVal = Math.round(verifiedSummary?.discountAmount ?? discountVal);
     const msgCouponType = verifiedSummary?.couponType ?? (appliedDiscount?.couponType || '');
     const msgTargetCategoryName =
       verifiedSummary?.targetCategoryName ?? (appliedDiscount?.targetCategoryName || '');
@@ -358,9 +372,13 @@ export default function WhatsAppCheckoutModal() {
       discountEval.eligibleSubtotal ??
       appliedDiscount?.eligibleSubtotal ??
       msgSubtotal;
-    const msgShipping = verifiedSummary?.shippingFee ?? shippingCharge;
-    const msgFinalTotal =
-      verifiedSummary?.totalAmount ?? Math.max(0, msgSubtotal - msgDiscountVal + msgShipping);
+    const msgShipping = Math.round(verifiedSummary?.shippingFee ?? shippingCharge);
+    const msgPaymentMethod = verifiedSummary?.paymentMethod || paymentMethod;
+    const isCodOrder = msgPaymentMethod === PAYMENT_METHODS.COD;
+    const msgCodFee = Math.round(verifiedSummary?.codFee ?? (isCodOrder ? COD_FEE : 0));
+    const msgFinalTotal = Math.round(
+      verifiedSummary?.totalAmount ?? Math.max(0, msgSubtotal - msgDiscountVal + msgShipping + msgCodFee)
+    );
 
     const typeLabelMap = {
       category: 'Category-Based',
@@ -467,8 +485,23 @@ export default function WhatsAppCheckoutModal() {
       }
       lines.push(`*Discount:* -₹${msgDiscountVal.toLocaleString('en-IN')}`);
     }
-    lines.push(`*Shipping:* ₹${msgShipping}`);
+    lines.push(`*Delivery Charge:* ${msgShipping === 0 ? 'FREE (₹0)' : `₹${msgShipping.toLocaleString('en-IN')}`}`);
+    lines.push(`*COD Fee:* ₹${msgCodFee.toLocaleString('en-IN')}`);
     lines.push(`*Final Total:* ₹${msgFinalTotal.toLocaleString('en-IN')}`);
+    lines.push('');
+
+    // PAYMENT DETAILS
+    lines.push('*PAYMENT DETAILS*');
+    lines.push('');
+    if (isCodOrder) {
+      lines.push('*Payment Method:* Cash on Delivery (COD)');
+      lines.push('*Payment Status:* Cash on Delivery');
+      lines.push(`*COD Fee:* ₹${msgCodFee.toLocaleString('en-IN')}`);
+    } else {
+      lines.push('*Payment Method:* UPI / Prepaid');
+      lines.push('*Payment Status:* Awaiting UPI Payment');
+      lines.push('Payment instructions will be shared by the VEYNCORE team after order confirmation.');
+    }
     lines.push('');
 
     // CUSTOMER DETAILS
@@ -481,7 +514,11 @@ export default function WhatsAppCheckoutModal() {
     lines.push(`*Pincode:* ${(formData.pincode || '').trim()}`);
     lines.push(`*Phone Number:* ${cleanedPhone}`);
     lines.push('');
-    lines.push('*Please confirm my order and share payment instructions!*');
+    lines.push(
+      isCodOrder
+        ? '*Please confirm my Cash on Delivery order!*'
+        : '*Please confirm my order and share payment instructions!*'
+    );
 
     return lines.join('\n');
   };
@@ -579,6 +616,7 @@ export default function WhatsAppCheckoutModal() {
           thumbnail: item.image || item.thumbnail || '',
         })),
         discountCode: activeDiscountCode,
+        paymentMethod,
         source: checkoutSource || 'whatsapp_checkout',
         orderNumber: currentRef,
         orderRef: currentRef,
@@ -629,7 +667,10 @@ export default function WhatsAppCheckoutModal() {
           minOrderValue: orderJson.order.minOrderValue,
           eligibleSubtotal: orderJson.order.eligibleSubtotal,
           shippingFee: orderJson.order.shippingFee,
+          codFee: orderJson.order.codFee,
           totalAmount: orderJson.order.totalAmount,
+          paymentMethod: orderJson.order.paymentMethod,
+          paymentStatus: orderJson.order.paymentStatus,
           items: orderJson.order.items,
         };
       }
@@ -907,8 +948,78 @@ export default function WhatsAppCheckoutModal() {
               )}
             </div>
 
-            {/* Discount Code Accordion (Directly below Pincode, before Order Summary) */}
+            {/* Discount Code Accordion (Directly below Pincode, before Payment Method & Order Summary) */}
             <CouponAccordion eligibleSubtotal={subtotal} eligibleItems={items} variant="checkout" />
+
+            {/* Payment Method Selection */}
+            <section className="wa-payment-method" aria-labelledby="wa-payment-method-title">
+              <h4 id="wa-payment-method-title" className="wa-payment-method__title">
+                PAYMENT METHOD
+              </h4>
+              <div className="wa-payment-method__options" role="radiogroup" aria-label="Payment Method">
+                <label
+                  htmlFor="payment-method-upi"
+                  className={`wa-payment-option ${
+                    paymentMethod === PAYMENT_METHODS.UPI ? 'wa-payment-option--selected' : ''
+                  }`}
+                >
+                  <input
+                    id="payment-method-upi"
+                    type="radio"
+                    name="paymentMethod"
+                    value={PAYMENT_METHODS.UPI}
+                    checked={paymentMethod === PAYMENT_METHODS.UPI}
+                    onChange={() => setPaymentMethod(PAYMENT_METHODS.UPI)}
+                    className="wa-payment-option__radio"
+                  />
+                  <span className="wa-payment-option__indicator" aria-hidden="true" />
+                  <div className="wa-payment-option__content">
+                    <div className="wa-payment-option__top">
+                      <span className="wa-payment-option__name">UPI / Prepaid</span>
+                      <span className="wa-payment-option__fee wa-payment-option__fee--free">
+                        COD Fee: ₹0
+                      </span>
+                    </div>
+                    <p className="wa-payment-option__desc">
+                      Pay securely through UPI after order confirmation on WhatsApp.
+                    </p>
+                    <span className="wa-payment-option__note">
+                      Our team will share the UPI payment details after confirming your order.
+                    </span>
+                  </div>
+                </label>
+
+                <label
+                  htmlFor="payment-method-cod"
+                  className={`wa-payment-option ${
+                    paymentMethod === PAYMENT_METHODS.COD ? 'wa-payment-option--selected' : ''
+                  }`}
+                >
+                  <input
+                    id="payment-method-cod"
+                    type="radio"
+                    name="paymentMethod"
+                    value={PAYMENT_METHODS.COD}
+                    checked={paymentMethod === PAYMENT_METHODS.COD}
+                    onChange={() => setPaymentMethod(PAYMENT_METHODS.COD)}
+                    className="wa-payment-option__radio"
+                  />
+                  <span className="wa-payment-option__indicator" aria-hidden="true" />
+                  <div className="wa-payment-option__content">
+                    <div className="wa-payment-option__top">
+                      <span className="wa-payment-option__name">Cash on Delivery (COD)</span>
+                      <span className="wa-payment-option__fee">COD Fee: ₹50</span>
+                    </div>
+                    <p className="wa-payment-option__desc">
+                      Pay for your order when it is delivered to your address.
+                    </p>
+                    <span className="wa-payment-option__note">
+                      An additional COD service fee of ₹50 applies to Cash on Delivery orders.
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </section>
 
             {/* Order Summary Box */}
             <div className="wa-summary">
@@ -936,9 +1047,15 @@ export default function WhatsAppCheckoutModal() {
                     <span className="wa-summary__shipping-pending">Enter 6-digit pincode</span>
                   )}
                 </div>
+                {codFee > 0 && (
+                  <div className="wa-summary__row wa-summary__row--cod">
+                    <span>COD Fee</span>
+                    <span>{formatINR(codFee)}</span>
+                  </div>
+                )}
                 <div className="wa-summary__divider" />
                 <div className="wa-summary__row wa-summary__row--total">
-                  <span>Total</span>
+                  <span>Total Payable</span>
                   <span>{formatINR(grandTotal)}</span>
                 </div>
               </div>

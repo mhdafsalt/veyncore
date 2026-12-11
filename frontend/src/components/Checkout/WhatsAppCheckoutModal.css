@@ -584,6 +584,152 @@
 }
 
 /* ==========================================================================
+   Payment Method Selector
+   ========================================================================== */
+.wa-payment-method {
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.wa-payment-method__title {
+  margin: 0 0 10px 0;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #374151;
+}
+
+.wa-payment-method__options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wa-payment-option {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background-color: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  user-select: none;
+}
+
+.wa-payment-option:hover {
+  border-color: #71717a;
+}
+
+.wa-payment-option--selected {
+  border-color: #111111;
+  background-color: #fafafa;
+  box-shadow: 0 0 0 1px #111111;
+}
+
+.wa-payment-option__radio {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.wa-payment-option__radio:focus-visible + .wa-payment-option__indicator {
+  outline: 2px solid #111111;
+  outline-offset: 2px;
+}
+
+.wa-payment-option__indicator {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid #9ca3af;
+  background-color: #ffffff;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease;
+}
+
+.wa-payment-option--selected .wa-payment-option__indicator {
+  border-color: #111111;
+}
+
+.wa-payment-option--selected .wa-payment-option__indicator::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background-color: #111111;
+}
+
+.wa-payment-option__content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wa-payment-option__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wa-payment-option__name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #111111;
+  letter-spacing: 0.01em;
+}
+
+.wa-payment-option__fee {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #111111;
+  background-color: #f3f4f6;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.wa-payment-option__fee--free {
+  color: #15803d;
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.wa-payment-option__desc {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #374151;
+}
+
+.wa-payment-option__note {
+  font-size: 0.72rem;
+  line-height: 1.38;
+  color: #6b7280;
+}
+
+.wa-summary__row--cod {
+  color: #111111;
+  font-weight: 600;
+}
+
+/* ==========================================================================
    Order Summary Box
    ========================================================================== */
 .wa-summary {

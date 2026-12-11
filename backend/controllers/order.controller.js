@@ -16,6 +16,9 @@ import {
 } from '../utils/inventoryUtils.js';
 import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
 
+const SUPPORTED_CHECKOUT_PAYMENT_METHODS = ['whatsapp_upi', 'whatsapp_cod'];
+const COD_SERVICE_FEE = 50;
+
 /**
  * Clean Indian phone number to 10 digits
  */
@@ -636,9 +639,24 @@ export const createOrder = async (req, res) => {
       shippingAddress = {},
       items = [],
       discountCode = '',
+      paymentMethod,
       source = 'whatsapp_checkout',
       notes = '',
     } = req.body || {};
+
+    // Reject explicitly supplied unsupported payment methods; default omitted legacy payloads to whatsapp_upi
+    const resolvedPaymentMethod =
+      paymentMethod === undefined
+        ? 'whatsapp_upi'
+        : String(paymentMethod || '').trim().toLowerCase();
+
+    if (!SUPPORTED_CHECKOUT_PAYMENT_METHODS.includes(resolvedPaymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_PAYMENT_METHOD',
+        message: 'Unsupported payment method. Select UPI / Prepaid or Cash on Delivery (COD).',
+      });
+    }
 
     // 1. Validate Customer
     const name = String(customer.name || '').trim();
@@ -937,9 +955,11 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    // 5. Calculate Shipping (Kerala = Free, Outside Kerala = ₹50)
+    // 5. Calculate Shipping & Authoritative Payment/COD Fee (never trust frontend fees/totals)
     const isKerala = isKeralaPincode(pincode);
     const shippingFee = isKerala ? 0 : 50;
+    const codFee = resolvedPaymentMethod === 'whatsapp_cod' ? COD_SERVICE_FEE : 0;
+    const initialPaymentStatus = resolvedPaymentMethod === 'whatsapp_cod' ? 'cod_pending' : 'unpaid';
 
     // 6. Calculate Discounts (authoritative DB coupon validation)
     const discountEvaluation = await evaluateDiscount(
@@ -947,11 +967,12 @@ export const createOrder = async (req, res) => {
       resolvedCouponItems,
       calculatedSubtotal
     );
-    const discountAmount = discountEvaluation.amount;
+    const roundedSubtotal = Math.max(0, Math.round(calculatedSubtotal));
+    const discountAmount = Math.max(0, Math.round(discountEvaluation.amount));
     const validatedDiscountCode = discountEvaluation.valid ? discountEvaluation.code : '';
 
     // 7. Calculate Grand Total
-    const totalAmount = Math.max(0, calculatedSubtotal - discountAmount + shippingFee);
+    const totalAmount = Math.max(0, roundedSubtotal - discountAmount + shippingFee + codFee);
 
     // 8. Atomically Reserve Inventory for Every Item (with full compensating rollback on any conflict)
     // Deterministic ordering by productId+colorId+variantId+size avoids starvation across multi-item carts
@@ -1031,15 +1052,16 @@ export const createOrder = async (req, res) => {
         isKerala,
       },
       items: verifiedItems,
-      subtotal: calculatedSubtotal,
+      subtotal: roundedSubtotal,
       discountCode: validatedDiscountCode,
       discountAmount,
       shippingFee,
+      codFee,
       totalAmount,
       currency: 'INR',
       status: 'pending',
-      paymentStatus: 'unpaid',
-      paymentMethod: 'whatsapp_cod',
+      paymentStatus: initialPaymentStatus,
+      paymentMethod: resolvedPaymentMethod,
       whatsappHandoffAt: now,
       createdAt: now,
       deleteAt,
@@ -1067,7 +1089,10 @@ export const createOrder = async (req, res) => {
         minOrderValue: discountEvaluation.details?.minOrderValue || 0,
         eligibleSubtotal: discountEvaluation.details?.eligibleSubtotal || 0,
         shippingFee: newOrder.shippingFee,
+        codFee: newOrder.codFee,
         totalAmount: newOrder.totalAmount,
+        paymentMethod: newOrder.paymentMethod,
+        paymentStatus: newOrder.paymentStatus,
         items: newOrder.items,
         status: newOrder.status,
         inventoryStatus: newOrder.inventoryStatus,
@@ -1121,6 +1146,9 @@ export const getOrderByNumber = async (req, res) => {
         orderNumber: order.orderNumber,
         status: order.status,
         paymentStatus: order.paymentStatus,
+        paymentMethod: order.paymentMethod,
+        shippingFee: Number(order.shippingFee || 0),
+        codFee: Number(order.codFee || 0),
         createdAt: order.createdAt,
         totalAmount: order.totalAmount,
         itemCount: order.items?.length || 0,

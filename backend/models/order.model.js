@@ -278,6 +278,11 @@ const orderSchema = new mongoose.Schema(
       default: 0,
       min: [0, 'Shipping fee cannot be negative'],
     },
+    codFee: {
+      type: Number,
+      default: 0,
+      min: [0, 'COD fee cannot be negative'],
+    },
     totalAmount: {
       type: Number,
       required: true,
