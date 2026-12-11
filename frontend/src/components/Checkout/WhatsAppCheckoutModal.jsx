@@ -139,6 +139,7 @@ export default function WhatsAppCheckoutModal() {
   // Submission / Loading / Fallback States
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS.UPI);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [popupBlockedUrl, setPopupBlockedUrl] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [orderId, setOrderId] = useState('');
@@ -155,6 +156,7 @@ export default function WhatsAppCheckoutModal() {
       setTouched({});
       setPopupBlockedUrl('');
       setCheckoutError('');
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
       if (checkoutSource === 'cart_drawer' && revalidateCartInventory) {
         revalidateCartInventory().then((res) => {
@@ -530,7 +532,7 @@ export default function WhatsAppCheckoutModal() {
    */
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmittingRef.current || isSubmitting) return;
 
     // Mark all as touched
     const newTouched = {
@@ -564,6 +566,7 @@ export default function WhatsAppCheckoutModal() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setCheckoutError('');
 
@@ -573,6 +576,7 @@ export default function WhatsAppCheckoutModal() {
       if (activeDiscountCode) {
         const recheck = await revalidateCoupon(subtotal, items);
         if (!recheck.valid) {
+          isSubmittingRef.current = false;
           setIsSubmitting(false);
           return;
         }
@@ -636,6 +640,7 @@ export default function WhatsAppCheckoutModal() {
         setCheckoutError(
           'Unable to verify live inventory right now. Please check your connection and try again.'
         );
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
         return;
       }
@@ -648,6 +653,7 @@ export default function WhatsAppCheckoutModal() {
         if (checkoutSource === 'cart_drawer' && revalidateCartInventory) {
           revalidateCartInventory().catch(() => {});
         }
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
         return;
       }
@@ -698,16 +704,19 @@ export default function WhatsAppCheckoutModal() {
       if (!win || win.closed || typeof win.closed === 'undefined') {
         // Popup was blocked by browser
         setPopupBlockedUrl(whatsappUrl);
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
       } else {
         // Short delay then close checkout modal
         setTimeout(() => {
+          isSubmittingRef.current = false;
           setIsSubmitting(false);
           closeCheckout();
         }, 800);
       }
     } catch (err) {
       console.error('[Checkout Error]', err);
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
       alert('An error occurred while launching WhatsApp. Please try again.');
     }
