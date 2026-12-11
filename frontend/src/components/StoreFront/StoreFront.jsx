@@ -25,6 +25,7 @@ let hasIntroPlayed = false;
 export default function StoreFront({
   initialCategory = 'VEYN-SELECTS',
   initialHeroSlides = null,
+  initialObjectsProducts = null,
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -153,12 +154,14 @@ export default function StoreFront({
             <VeynObjects
               activeSizeCardKey={activeDesktopSizeCardKey}
               onSizeCardChange={setActiveDesktopSizeCardKey}
+              initialHeroSlides={initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null}
+              initialObjectsProducts={initialObjectsProducts}
             />
           ) : (
             <>
               {/* Hero Section (3-box seamless auto/manual carousel) */}
               <HeroSection
-                initialHeroSlides={initialHeroSlides}
+                initialHeroSlides={initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null}
                 onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
               />
 

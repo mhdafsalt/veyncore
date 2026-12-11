@@ -31,6 +31,16 @@ export function getCachedProducts(url) {
 }
 
 /**
+ * Seed in-memory cache (e.g., from Server Component initial payload) cleanly without blocking updates
+ */
+export function seedProductsCache(url, data) {
+  if (!url || !Array.isArray(data) || data.length === 0) return;
+  if (!getCachedProducts(url)) {
+    memoryCache.set(url, { data, timestamp: Date.now() });
+  }
+}
+
+/**
  * Invalidate in-memory cache for a URL or clear all
  */
 export function invalidateProductsCache(url = null) {
@@ -225,29 +235,31 @@ export async function fetchProducts(url, options = {}) {
 
   inFlightRequests.set(url, requestPromise);
 
-  try {
-    const result = await (callerSignal
-      ? new Promise((resolve, reject) => {
-          if (callerSignal.aborted) {
-            return reject(new DOMException('Aborted', 'AbortError'));
-          }
-          const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
-          callerSignal.addEventListener('abort', onAbort, { once: true });
-          requestPromise
-            .then((data) => {
-              callerSignal.removeEventListener('abort', onAbort);
-              resolve(data);
-            })
-            .catch((err) => {
-              callerSignal.removeEventListener('abort', onAbort);
-              reject(err);
-            });
+  requestPromise.finally(() => {
+    if (inFlightRequests.get(url) === requestPromise) {
+      inFlightRequests.delete(url);
+    }
+  });
+
+  if (callerSignal) {
+    return new Promise((resolve, reject) => {
+      if (callerSignal.aborted) {
+        return reject(new DOMException('Aborted', 'AbortError'));
+      }
+      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+      callerSignal.addEventListener('abort', onAbort, { once: true });
+      requestPromise
+        .then((data) => {
+          callerSignal.removeEventListener('abort', onAbort);
+          resolve(data);
         })
-      : requestPromise);
-    return result;
-  } finally {
-    inFlightRequests.delete(url);
+        .catch((err) => {
+          callerSignal.removeEventListener('abort', onAbort);
+          reject(err);
+        });
+    });
   }
+  return requestPromise;
 }
 
 // Backward-compatible alias

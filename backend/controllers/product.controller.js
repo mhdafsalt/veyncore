@@ -553,6 +553,7 @@ export const getProducts = async (req, res) => {
       featured,
       newArrival,
       sort,
+      view,
       page = 1,
       limit = 100,
     } = req.query;
@@ -703,7 +704,14 @@ export const getProducts = async (req, res) => {
       });
     }
 
+    const isCardView = view === 'cards';
     let query = Product.find(filter);
+
+    if (isCardView) {
+      query = query.select(
+        '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock sortOrder optionalAccessories'
+      );
+    }
 
     // 5. Indexed Sorting
     if (sort === 'price-low') {
@@ -725,12 +733,16 @@ export const getProducts = async (req, res) => {
       .filter((p) => isProductPubliclyVisible(p, now))
       .map((p) =>
         applyEffectiveProductTagline(
-          sanitizePublicProductInventory({
-            ...p,
-            details: sanitizeProductDetails(p.details),
-            shipping: sanitizeProductShipping(p.shipping),
-            selectStory: sanitizeProductSelectStory(p.selectStory, p),
-          }),
+          sanitizePublicProductInventory(
+            isCardView
+              ? p
+              : {
+                  ...p,
+                  details: sanitizeProductDetails(p.details),
+                  shipping: sanitizeProductShipping(p.shipping),
+                  selectStory: sanitizeProductSelectStory(p.selectStory, p),
+                }
+          ),
           now
         )
       );

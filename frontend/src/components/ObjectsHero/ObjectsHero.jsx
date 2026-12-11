@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   fetchHeroSlides,
   getCachedHeroSlides,
+  seedHeroSlidesCache,
   buildHeroImageSources,
   areHeroSlidesEqual,
 } from '@/lib/siteContentCache';
@@ -12,16 +13,24 @@ import './ObjectsHero.css';
 
 export default function ObjectsHero({
   images: propImages = null,
+  initialHeroSlides = null,
   autoPlayInterval = 3500,
   onHeroSlidesReady = null,
   onHeroPrimaryImageReady = null,
 }) {
+  const ssrSlides = Array.isArray(initialHeroSlides) && initialHeroSlides.length > 0 ? initialHeroSlides : null;
+  if (ssrSlides) {
+    seedHeroSlidesCache('VEYN-OBJECTS', ssrSlides);
+  }
+
   const [images, setImages] = useState(() => {
     if (Array.isArray(propImages)) return propImages;
+    if (ssrSlides) return ssrSlides;
     return getCachedHeroSlides('VEYN-OBJECTS') || [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (Array.isArray(propImages)) return false;
+    if (ssrSlides) return false;
     const cached = getCachedHeroSlides('VEYN-OBJECTS');
     return !(cached && cached.length > 0);
   });
@@ -47,8 +56,14 @@ export default function ObjectsHero({
   }, [onHeroPrimaryImageReady]);
 
   useEffect(() => {
+    if (images && images.length > 0) {
+      notifySlidesReady();
+    }
+  }, [images, notifySlidesReady]);
+
+  useEffect(() => {
     const imgEl = primaryImgRef.current;
-    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+    if (imgEl && imgEl.complete) {
       notifyPrimaryImageReady();
     }
   }, [images, notifyPrimaryImageReady]);
@@ -58,6 +73,11 @@ export default function ObjectsHero({
     if (propImages) {
       setImages(propImages);
       setIsLoading(false);
+      notifySlidesReady();
+      return;
+    }
+
+    if (ssrSlides && ssrSlides.length > 0) {
       notifySlidesReady();
       return;
     }
@@ -93,7 +113,7 @@ export default function ObjectsHero({
       isMounted = false;
       controller.abort();
     };
-  }, [propImages, notifySlidesReady, notifyPrimaryImageReady]);
+  }, [propImages, ssrSlides, notifySlidesReady, notifyPrimaryImageReady]);
 
   const baseCount = images.length;
 

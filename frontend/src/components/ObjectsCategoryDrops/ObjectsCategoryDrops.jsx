@@ -6,7 +6,9 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { setCachedProduct } from '@/lib/productCache';
+import { fetchProductsWithRetry } from '@/lib/productsApi';
+import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge } from '@/lib/newTagUtils';
@@ -568,7 +570,13 @@ function CategorySwipeRow({
  * Reads active VEYN-OBJECTS categories in ascending Admin sortOrder
  * and displays each eligible category's horizontal swipe row (up to 8 items + View all).
  */
-export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChange } = {}) {
+export default function ObjectsCategoryDrops({
+  activeSizeCardKey,
+  onSizeCardChange,
+  canFetch = true,
+} = {}) {
+  const sectionRef = useRef(null);
+  const [inView, setInView] = useState(false);
   const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
   const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
   const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
@@ -590,8 +598,31 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
   const [categoryData, setCategoryData] = useState(() => (hasFreshCache ? cachedObjectsCategoryData || {} : {}));
   const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
 
-  // Fetch Admin subcategories & VEYN-OBJECTS products with live Admin cache sync
   useEffect(() => {
+    if (canFetch || inView) return undefined;
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canFetch, inView]);
+
+  const shouldFetch = canFetch || inView;
+
+  // Fetch Admin subcategories & VEYN-OBJECTS products with shared cache sync
+  useEffect(() => {
+    if (!shouldFetch) return undefined;
     let isMounted = true;
     const controller = new AbortController();
 
@@ -692,9 +723,6 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
           });
           if (matchedList.length > 0) {
             grouped[cat.id] = matchedList;
-            if (matchedList[0]?.thumbnail) {
-              preloadProductImage(optimizeImageUrl(matchedList[0].thumbnail, 500));
-            }
           }
         });
       }
@@ -708,28 +736,29 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
 
     let latestProducts = null;
 
-    const loadDynamicData = async () => {
+    const loadDynamicData = async (forceRefresh = false) => {
       try {
         const storeVersion = getStoredObjectsVersion();
-        const cacheBuster = storeVersion || String(Date.now());
-        const subPromise = fetch(
-          `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(cacheBuster)}`,
-          {
-            cache: 'no-store',
-            signal: controller.signal,
-          }
-        )
-          .then((r) => r.json())
+        const subPromise = fetchSubcategoriesCached({
+          versionKey: storeVersion,
+          forceRefresh,
+          signal: controller.signal,
+        })
+          .then((list) => ({ success: true, data: list }))
           .catch(() => null);
 
-        const prodPromise = latestProducts
+        const prodPromise = latestProducts && !forceRefresh
           ? Promise.resolve(latestProducts)
-          : fetch(`${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`, {
-              signal: controller.signal,
-            })
-              .then((r) => r.json())
-              .then((json) => (json && json.success && Array.isArray(json.data) ? json.data : []))
-              .catch(() => []);
+          : fetchProductsWithRetry(
+              `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`,
+              {
+                forceRefresh,
+                retryOnEmpty: false,
+                signal: controller.signal,
+                fallbackUrl:
+                  'https://api.veyncore.in/api/products?category=VEYN-OBJECTS&limit=100&view=cards',
+              }
+            ).catch(() => []);
 
         const [subJson, prodItems] = await Promise.all([subPromise, prodPromise]);
         if (Array.isArray(prodItems) && prodItems.length > 0) {
@@ -747,32 +776,32 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
       }
     };
 
-    loadDynamicData();
+    loadDynamicData(false);
 
     const handleSyncUpdate = (eventData = null) => {
       if (Array.isArray(eventData) && Array.isArray(latestProducts)) {
         applyCategoriesAndProducts(eventData, latestProducts);
       }
-      loadDynamicData();
+      loadDynamicData(true);
     };
 
     const handleCustomEvent = (ev) => handleSyncUpdate(ev?.detail?.data);
     const handleStorageEvent = (ev) => {
       if (ev.key === SUBCATEGORIES_VERSION_KEY) {
         cachedObjectsVersion = null;
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return;
       const storeVer = getStoredObjectsVersion();
       if (storeVer && storeVer !== (cachedObjectsVersion || '')) {
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
     const handlePageShow = (ev) => {
       if (ev.persisted || getStoredObjectsVersion() !== (cachedObjectsVersion || '')) {
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
 
@@ -804,14 +833,14 @@ export default function ObjectsCategoryDrops({ activeSizeCardKey, onSizeCardChan
         } catch (_) {}
       }
     };
-  }, []);
+  }, [shouldFetch]);
 
   if (!isLoading && categories.length === 0) {
     return null;
   }
 
   return (
-    <div className="objects-cat-drops" id="objects-category-drops">
+    <div className="objects-cat-drops" id="objects-category-drops" ref={sectionRef}>
       <div className="objects-cat-drops__container">
         {isLoading && categories.length === 0 ? (
           [1, 2].map((n) => (

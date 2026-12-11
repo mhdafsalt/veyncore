@@ -298,10 +298,12 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecon
 
     const fetchCatalog = async () => {
       try {
-        const url = `${API_BASE_URL}/api/products?category=${activeMainCategory}&limit=100`;
+        const viewSuffix = activeMainCategory === 'VEYN-OBJECTS' ? '&view=cards' : '';
+        const query = `category=${activeMainCategory}&limit=100${viewSuffix}`;
+        const url = `${API_BASE_URL}/api/products?${query}`;
         const data = await fetchProductsWithRetry(url, {
           signal: abortController.signal,
-          fallbackUrl: `https://api.veyncore.in/api/products?category=${activeMainCategory}&limit=100`,
+          fallbackUrl: `https://api.veyncore.in/api/products?${query}`,
         });
         if (isMounted && Array.isArray(data) && data.length > 0) {
           setProductCatalog(data);

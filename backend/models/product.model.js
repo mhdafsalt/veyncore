@@ -602,12 +602,19 @@ export const publishDueScheduledProducts = async (now = new Date()) => {
     if (Product.updateMany === mongoose.Model.updateMany && !mongoose.connection?.db) {
       return { modifiedCount: 0 };
     }
+    const scheduledFilter = {
+      publishStatus: 'scheduled',
+      scheduledPublishAt: { $ne: null, $lte: now },
+      isDeleted: { $ne: true },
+    };
+    if (typeof Product.exists === 'function') {
+      const hasDue = await Product.exists(scheduledFilter);
+      if (!hasDue) {
+        return { modifiedCount: 0 };
+      }
+    }
     const result = await Product.updateMany(
-      {
-        publishStatus: 'scheduled',
-        scheduledPublishAt: { $ne: null, $lte: now },
-        isDeleted: { $ne: true },
-      },
+      scheduledFilter,
       {
         $set: {
           publishStatus: 'published',
