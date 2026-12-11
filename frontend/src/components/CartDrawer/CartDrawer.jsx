@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { FaWhatsapp } from 'react-icons/fa';
 import { FiTrash2 } from 'react-icons/fi';
@@ -54,21 +54,29 @@ export default function CartDrawer() {
     openCheckout,
   } = useCart();
 
-  // Dynamic recommendations state (loaded from database)
+  // Dynamic recommendations state (loaded from database lazily when cart is opened or populated)
   const [recommendations, setRecommendations] = useState([]);
   const [featuredDrops, setFeaturedDrops] = useState([]);
   const [upsellIndex, setUpsellIndex] = useState(0);
+  const catalogLoadedRef = useRef(false);
 
-  // Fetch real catalog products from MongoDB backend for dynamic upsells and empty cart featured drops
+  // Fetch real catalog products from MongoDB backend only when cart opens or has items
   useEffect(() => {
+    if (catalogLoadedRef.current || (!isCartOpen && cartItems.length === 0)) {
+      return undefined;
+    }
     let isMounted = true;
+    const controller = new AbortController();
 
     const fetchDynamicCatalog = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?limit=24`);
+        const res = await fetch(`${API_BASE_URL}/api/products?limit=24`, {
+          signal: controller.signal,
+        });
         const json = await res.json();
 
         if (isMounted && res.ok && json.success && Array.isArray(json.data) && json.data.length > 0) {
+          catalogLoadedRef.current = true;
           const prods = json.data.map((p) => {
             const rawPrice = parseNumericPrice(p.price ?? p.salePrice, 1299);
             const rawCompare = p.comparePrice || p.regularPrice ? parseNumericPrice(p.comparePrice || p.regularPrice, null) : null;
@@ -121,8 +129,9 @@ export default function CartDrawer() {
     fetchDynamicCatalog();
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [isCartOpen, cartItems.length]);
 
   // Filter recommendations to exclude products already in the cart
   const availableUpsells = useMemo(() => {

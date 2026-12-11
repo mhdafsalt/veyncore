@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { setCachedProduct } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, isWithinNewTagWindow } from '@/lib/newTagUtils';
@@ -19,7 +19,7 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
-const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=500';
+const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=100';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
@@ -320,7 +320,15 @@ function ProductCard({
 /**
  * Main Shop New Arrivals Section
  */
-export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}) {
+export default function NewArrivals({
+  activeSizeCardKey,
+  onSizeCardChange,
+  canFetch = true,
+  onDataReady = null,
+} = {}) {
+  const sectionRef = useRef(null);
+  const readyNotifiedRef = useRef(false);
+  const [inView, setInView] = useState(false);
   const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
   const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
   const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
@@ -354,6 +362,37 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
   });
 
   useEffect(() => {
+    if (canFetch || inView) return undefined;
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canFetch, inView]);
+
+  const shouldFetch = canFetch || inView;
+
+  useEffect(() => {
+    const notifyReady = () => {
+      if (!readyNotifiedRef.current) {
+        readyNotifiedRef.current = true;
+        if (typeof onDataReady === 'function') onDataReady();
+      }
+    };
+
+    if (!shouldFetch) return undefined;
+
     let isMounted = true;
     const controller = new AbortController();
 
@@ -361,7 +400,7 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
       try {
         const url = `${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`;
         const data = await fetchProductsWithRetry(url, {
-          forceRefresh: true,
+          forceRefresh: false,
           retryOnEmpty: false,
           signal: controller.signal,
           fallbackUrl: `https://api.veyncore.in/api/products?${NEW_ARRIVALS_API_PATH}`,
@@ -371,19 +410,13 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
           const mapped = mapProductsToNewArrivals(data);
           cachedNewArrivalsProducts = mapped;
           setProducts(mapped);
-
-          // Preload top visible product images
-          mapped.slice(0, 4).forEach((p) => {
-            if (p.thumbnail) {
-              preloadProductImage(optimizeImageUrl(p.thumbnail, 500));
-            }
-          });
         }
       } catch (err) {
         // Silently catch network / abort errors
       } finally {
         if (isMounted) {
           setIsLoading(false);
+          notifyReady();
         }
       }
     };
@@ -394,14 +427,14 @@ export default function NewArrivals({ activeSizeCardKey, onSizeCardChange } = {}
       isMounted = false;
       controller.abort();
     };
-  }, []);
+  }, [shouldFetch, onDataReady]);
 
   if (!isLoading && (!products || products.length === 0)) {
     return null;
   }
 
   return (
-    <section className="new-arrivals" id="new-arrivals">
+    <section className="new-arrivals" id="new-arrivals" ref={sectionRef}>
       {/* Anchor alias for subcategory flash-sale navigation */}
       <span id="flash-sale" style={{ position: 'relative', top: '-90px', display: 'block', height: 0, visibility: 'hidden' }} />
       <div className="new-arrivals__container">

@@ -6,6 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { fetchProducts } from '@/lib/productsApi';
+import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
 import './Navbar.css';
 
@@ -37,9 +38,12 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
   const [isSearching, setIsSearching] = useState(false);
 
   const searchInputRef = useRef(null);
+  const searchCatalogLoadedRef = useRef(false);
+  const drawerSubcatsLoadedRef = useRef(false);
 
-  // Fetch catalog products & dynamic tags on mount using deduplicated productsApi
+  // Fetch search catalog products & dynamic tags lazily when Search overlay is first opened
   useEffect(() => {
+    if (!isSearchOpen || searchCatalogLoadedRef.current) return undefined;
     let isMounted = true;
     const abortController = new AbortController();
 
@@ -53,6 +57,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
         });
 
         if (isMounted && Array.isArray(prodData) && prodData.length > 0) {
+          searchCatalogLoadedRef.current = true;
           const formatted = prodData.map((p) => {
             const rawPrice = p.price ?? p.salePrice ?? 1299;
             const rawCompare = p.comparePrice ?? p.regularPrice ?? null;
@@ -89,7 +94,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
       isMounted = false;
       abortController.abort();
     };
-  }, []);
+  }, [isSearchOpen]);
 
   // Live dynamic search debouncer (calls backend search endpoint)
   useEffect(() => {
@@ -166,15 +171,17 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
     }
   }, [isSearchOpen]);
 
-  // Fetch dynamic categories from backend so menu drawer is 100% dynamic
+  // Fetch dynamic categories using shared deduplicated cache only when drawer opens
   useEffect(() => {
+    if (!isMenuOpen || drawerSubcatsLoadedRef.current) return undefined;
     let isMounted = true;
+    const controller = new AbortController();
     const fetchDrawerCategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?t=${Date.now()}`);
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data) && data.data.length > 0) {
-          setDynamicSubcategories(data.data);
+        const list = await fetchSubcategoriesCached({ signal: controller.signal });
+        if (isMounted && Array.isArray(list) && list.length > 0) {
+          drawerSubcatsLoadedRef.current = true;
+          setDynamicSubcategories(list);
         }
       } catch (err) {
         // Fallback silently to defaults
@@ -183,8 +190,9 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
     fetchDrawerCategories();
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [isMenuOpen]);
 
   // When drawer opens, automatically expand matching submenu based on current page
   useEffect(() => {

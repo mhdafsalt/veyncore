@@ -103,13 +103,6 @@ export default function RootLayout({ children }) {
           type="font/woff2"
           crossOrigin="anonymous"
         />
-        {/* Preload critical LCP Hero Image for immediate early discovery */}
-        <link
-          rel="preload"
-          as="image"
-          href="https://res.cloudinary.com/sod0mks1/image/upload/f_auto,q_auto,w_650,c_limit/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg"
-          fetchPriority="high"
-        />
         {/* Asynchronous Non-Render-Blocking Google Fonts */}
         <link
           rel="preload"

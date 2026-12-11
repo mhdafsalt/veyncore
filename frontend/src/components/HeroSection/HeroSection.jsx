@@ -2,83 +2,86 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { API_BASE_URL } from '@/lib/constants';
-import { optimizeImageUrl } from '@/lib/imageUtils';
-import { preloadProductImage } from '@/lib/productCache';
+import {
+  fetchHeroSlides,
+  getCachedHeroSlides,
+  seedHeroSlidesCache,
+  buildHeroImageSources,
+  areHeroSlidesEqual,
+} from '@/lib/siteContentCache';
 import './HeroSection.css';
-
-// Module-level in-memory cache and in-flight promise for instant Frame-0 client navigation
-let cachedSelectsHeroSlides = null;
-let heroSlidesInFlight = null;
-let hasHeroHydrated = false;
-
-const fetchHeroSlidesData = async (controllerSignal) => {
-  if (cachedSelectsHeroSlides && cachedSelectsHeroSlides.length > 0) {
-    return cachedSelectsHeroSlides;
-  }
-  if (heroSlidesInFlight) {
-    return heroSlidesInFlight;
-  }
-
-  heroSlidesInFlight = (async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/content/heroSlides`, {
-        signal: controllerSignal,
-      });
-      const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.data)) {
-        const selectsSlides = data.data
-          .filter((s) => s.targetSection === 'VEYN-SELECTS' && s.active !== false)
-          .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
-        if (selectsSlides.length > 0) {
-          cachedSelectsHeroSlides = selectsSlides;
-          // Preload primary hero image immediately to optimize LCP
-          if (selectsSlides[0]?.image) {
-            preloadProductImage(optimizeImageUrl(selectsSlides[0].image, 650));
-          }
-        }
-        return selectsSlides;
-      }
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        // Silently preserve state on unexpected network error
-      }
-    } finally {
-      heroSlidesInFlight = null;
-    }
-    return cachedSelectsHeroSlides || [];
-  })();
-
-  return heroSlidesInFlight;
-};
-
-// Pre-warm hero slides request immediately on client module evaluation
-if (typeof window !== 'undefined') {
-  fetchHeroSlidesData();
-}
 
 export default function HeroSection({
   slides: propSlides = null,
+  initialHeroSlides = null,
   autoPlayInterval = 3500,
+  onHeroSlidesReady = null,
+  onHeroPrimaryImageReady = null,
 }) {
+  const ssrSlides = Array.isArray(initialHeroSlides) && initialHeroSlides.length > 0 ? initialHeroSlides : null;
+  if (ssrSlides) {
+    seedHeroSlidesCache('VEYN-SELECTS', ssrSlides);
+  }
+
   const [slides, setSlides] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return propSlides;
-    if (!hasHeroHydrated) return [];
-    return cachedSelectsHeroSlides || [];
+    if (ssrSlides) return ssrSlides;
+    return getCachedHeroSlides('VEYN-SELECTS') || [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return false;
-    if (!hasHeroHydrated) return true;
-    return !cachedSelectsHeroSlides || cachedSelectsHeroSlides.length === 0;
+    if (ssrSlides) return false;
+    const cached = getCachedHeroSlides('VEYN-SELECTS');
+    return !(cached && cached.length > 0);
   });
+  const [primaryImageReady, setPrimaryImageReady] = useState(false);
 
-  // Fetch dynamic hero slides from backend immediately without artificial delay
+  const primaryImgRef = useRef(null);
+  const slidesNotifiedRef = useRef(false);
+  const imageNotifiedRef = useRef(false);
+
+  const notifySlidesReady = useCallback(() => {
+    if (!slidesNotifiedRef.current) {
+      slidesNotifiedRef.current = true;
+      if (typeof onHeroSlidesReady === 'function') onHeroSlidesReady();
+    }
+  }, [onHeroSlidesReady]);
+
+  const notifyPrimaryImageReady = useCallback(() => {
+    if (!imageNotifiedRef.current) {
+      imageNotifiedRef.current = true;
+      setPrimaryImageReady(true);
+      if (typeof onHeroPrimaryImageReady === 'function') onHeroPrimaryImageReady();
+    }
+  }, [onHeroPrimaryImageReady]);
+
+  // Ensure initial slides callback fires promptly when SSR or cached slides are already available
   useEffect(() => {
-    hasHeroHydrated = true;
+    if (slides && slides.length > 0) {
+      notifySlidesReady();
+    }
+  }, [slides, notifySlidesReady]);
 
-    if (propSlides && propSlides.length > 0) {
+  // Check if SSR-rendered primary Hero image already finished loading/settling before hydration
+  useEffect(() => {
+    const imgEl = primaryImgRef.current;
+    if (imgEl && imgEl.complete) {
+      notifyPrimaryImageReady();
+    }
+  }, [slides, notifyPrimaryImageReady]);
+
+  // Fetch / validate Hero slides via decoupled shared cache (AbortController never aborts shared request)
+  useEffect(() => {
+    if (Array.isArray(propSlides) && propSlides.length > 0) {
       setSlides(propSlides);
       setIsLoading(false);
+      notifySlidesReady();
+      return;
+    }
+
+    if (ssrSlides && ssrSlides.length > 0) {
+      // Already rendered live SSR slides from HomePage; no duplicate immediate refetch needed
+      notifySlidesReady();
       return;
     }
 
@@ -86,12 +89,25 @@ export default function HeroSection({
     const controller = new AbortController();
 
     const loadSlides = async () => {
-      const result = await fetchHeroSlidesData(controller.signal);
-      if (isMounted && Array.isArray(result) && result.length > 0) {
-        setSlides(result);
+      try {
+        const result = await fetchHeroSlides({
+          targetSection: 'VEYN-SELECTS',
+          signal: controller.signal,
+        });
+        if (!isMounted) return;
+        if (Array.isArray(result) && result.length > 0) {
+          setSlides((prev) => (areHeroSlidesEqual(prev, result) ? prev : result));
+        } else if (!slides || slides.length === 0) {
+          notifyPrimaryImageReady();
+        }
         setIsLoading(false);
-      } else if (isMounted) {
-        setIsLoading(false);
+        notifySlidesReady();
+      } catch (err) {
+        if (err?.name !== 'AbortError' && isMounted) {
+          setIsLoading(false);
+          notifySlidesReady();
+          notifyPrimaryImageReady();
+        }
       }
     };
 
@@ -101,7 +117,7 @@ export default function HeroSection({
       isMounted = false;
       controller.abort();
     };
-  }, [propSlides]);
+  }, [propSlides, ssrSlides, notifySlidesReady, notifyPrimaryImageReady]);
 
   const baseCount = slides.length;
 
@@ -266,6 +282,11 @@ export default function HeroSection({
           >
             {extendedSlides.map((slide, idx) => {
               const isLCP = idx === 0;
+              const isNearVisible =
+                idx >= currentIndex && idx <= currentIndex + itemsPerView;
+              const shouldEagerLoad = isLCP || (primaryImageReady && isNearVisible);
+              const { src, srcSet, sizes } = buildHeroImageSources(slide.image);
+
               return (
                 <div
                   key={`${slide.id}-${idx}`}
@@ -277,14 +298,19 @@ export default function HeroSection({
                     aria-label={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                   >
                     <img
-                      src={optimizeImageUrl(slide.image, 650)}
+                      ref={isLCP ? primaryImgRef : undefined}
+                      src={src}
+                      srcSet={srcSet}
+                      sizes={sizes}
                       alt={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                       className="hero-carousel__card-image"
                       width={341}
                       height={405}
-                      loading="eager"
-                      fetchPriority={isLCP ? 'high' : 'auto'}
-                      decoding="sync"
+                      loading={shouldEagerLoad ? 'eager' : 'lazy'}
+                      fetchPriority={isLCP ? 'high' : 'low'}
+                      decoding={isLCP ? 'auto' : 'async'}
+                      onLoad={isLCP ? notifyPrimaryImageReady : undefined}
+                      onError={isLCP ? notifyPrimaryImageReady : undefined}
                     />
                   </Link>
                 </div>

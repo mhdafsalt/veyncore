@@ -156,7 +156,22 @@ export default function FloatingOfferWidget() {
 
     if (isAdminRoute) return;
 
-    loadOffer(true);
+    let offerScheduled = false;
+    let idleId = null;
+    const triggerInitialLoad = () => {
+      if (offerScheduled) return;
+      offerScheduled = true;
+      loadOffer(true);
+    };
+
+    if (pathname === '/' && !justLeftAdmin) {
+      window.addEventListener('veyncore:hero-primary-ready', triggerInitialLoad, { once: true });
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(triggerInitialLoad, { timeout: 1400 });
+      }
+    } else {
+      triggerInitialLoad();
+    }
 
     const handleUpdated = () => {
       invalidateFloatingOfferCache();
@@ -190,6 +205,10 @@ export default function FloatingOfferWidget() {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
+      window.removeEventListener('veyncore:hero-primary-ready', triggerInitialLoad);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
       window.removeEventListener(FLOATING_OFFER_UPDATED_EVENT, handleUpdated);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleVisibilityOrFocus);
@@ -200,7 +219,7 @@ export default function FloatingOfferWidget() {
         } catch (e) {}
       }
     };
-  }, [isAdminRoute, loadOffer]);
+  }, [isAdminRoute, pathname, loadOffer]);
 
   const clampTopPx = useCallback((candidateTop) => {
     if (typeof window === 'undefined') return 160;

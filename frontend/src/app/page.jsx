@@ -1,5 +1,9 @@
 import React from 'react';
 import StoreFront from '@/components/StoreFront/StoreFront';
+import { API_BASE_URL } from '@/lib/constants';
+import { filterAndSortHeroSlides, buildHeroImageSources } from '@/lib/siteContentCache';
+
+export const dynamic = 'force-dynamic';
 
 const HOMEPAGE_TITLE = 'VEYNCORE | IDENTITY RUNS DEEP';
 const HOMEPAGE_DESCRIPTION =
@@ -39,6 +43,50 @@ export const metadata = {
   },
 };
 
-export default function HomePage() {
-  return <StoreFront initialCategory="VEYN-SELECTS" />;
+async function fetchInitialSelectsHeroSlides() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/content/heroSlides`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(1500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) {
+        return filterAndSortHeroSlides(json.data, 'VEYN-SELECTS');
+      }
+    } catch {
+      // Fallback silently to client fetch
+    }
+  }
+  return [];
+}
+
+export default async function HomePage() {
+  const initialHeroSlides = await fetchInitialSelectsHeroSlides();
+  const primaryHeroSources = initialHeroSlides[0]?.image
+    ? buildHeroImageSources(initialHeroSlides[0].image)
+    : null;
+
+  return (
+    <>
+      {primaryHeroSources?.src && (
+        <link
+          rel="preload"
+          as="image"
+          href={primaryHeroSources.src}
+          imageSrcSet={primaryHeroSources.srcSet}
+          imageSizes={primaryHeroSources.sizes}
+          fetchPriority="high"
+        />
+      )}
+      <StoreFront initialCategory="VEYN-SELECTS" initialHeroSlides={initialHeroSlides} />
+    </>
+  );
 }

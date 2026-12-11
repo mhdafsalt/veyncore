@@ -6,8 +6,9 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { setCachedProduct } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
+import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge } from '@/lib/newTagUtils';
@@ -568,7 +569,13 @@ function FitSwipeRow({
  * Reads active VEYN-SELECTS categories in ascending Admin sortOrder
  * and displays each eligible category's horizontal swipe row (up to 8 items + View all).
  */
-export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {}) {
+export default function CategoryFits({
+  activeSizeCardKey,
+  onSizeCardChange,
+  canFetch = true,
+} = {}) {
+  const sectionRef = useRef(null);
+  const [inView, setInView] = useState(false);
   const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
   const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
   const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
@@ -590,8 +597,31 @@ export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {
   const [categoryData, setCategoryData] = useState(() => (hasFreshCache ? cachedFitsCategoryData || {} : {}));
   const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
 
-  // Fetch Admin subcategories & products, and keep in sync with Admin Category updates
   useEffect(() => {
+    if (canFetch || inView) return undefined;
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canFetch, inView]);
+
+  const shouldFetch = canFetch || inView;
+
+  // Fetch Admin subcategories & products once Hero/Viewport allows, keeping in sync with Admin Category updates
+  useEffect(() => {
+    if (!shouldFetch) return undefined;
     let isMounted = true;
     const controller = new AbortController();
 
@@ -693,9 +723,6 @@ export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {
           });
           if (matchedList.length > 0) {
             grouped[cat.id] = matchedList;
-            if (matchedList[0]?.thumbnail) {
-              preloadProductImage(optimizeImageUrl(matchedList[0].thumbnail, 500));
-            }
           }
         });
       }
@@ -709,25 +736,23 @@ export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {
 
     let latestProducts = null;
 
-    const loadDynamicData = async () => {
+    const loadDynamicData = async (forceRefresh = false) => {
       try {
         const storeVersion = getStoredVersion();
-        const cacheBuster = storeVersion || String(Date.now());
-        const subcatsPromise = fetch(
-          `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(cacheBuster)}`,
-          {
-            cache: 'no-store',
-            signal: controller.signal,
-          }
-        )
-          .then((r) => r.json())
+        const subcatsPromise = fetchSubcategoriesCached({
+          versionKey: storeVersion,
+          forceRefresh,
+          signal: controller.signal,
+        })
+          .then((list) => ({ success: true, data: list }))
           .catch(() => null);
 
-        const productsPromise = latestProducts
+        const productsPromise = latestProducts && !forceRefresh
           ? Promise.resolve(latestProducts)
           : fetchProductsWithRetry(
               `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`,
               {
+                forceRefresh,
                 signal: controller.signal,
                 fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=100`,
               }
@@ -749,32 +774,32 @@ export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {
       }
     };
 
-    loadDynamicData();
+    loadDynamicData(false);
 
     const handleSyncUpdate = (eventData = null) => {
       if (Array.isArray(eventData) && Array.isArray(latestProducts)) {
         applyCategoriesAndProducts(eventData, latestProducts);
       }
-      loadDynamicData();
+      loadDynamicData(true);
     };
 
     const handleCustomEvent = (ev) => handleSyncUpdate(ev?.detail?.data);
     const handleStorageEvent = (ev) => {
       if (ev.key === SUBCATEGORIES_VERSION_KEY) {
         cachedFitsVersion = null;
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return;
       const storeVer = getStoredVersion();
       if (storeVer && storeVer !== (cachedFitsVersion || '')) {
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
     const handlePageShow = (ev) => {
       if (ev.persisted || getStoredVersion() !== (cachedFitsVersion || '')) {
-        loadDynamicData();
+        loadDynamicData(true);
       }
     };
 
@@ -806,14 +831,14 @@ export default function CategoryFits({ activeSizeCardKey, onSizeCardChange } = {
         } catch (_) {}
       }
     };
-  }, []);
+  }, [shouldFetch]);
 
   if (!isLoading && categories.length === 0) {
     return null;
   }
 
   return (
-    <div className="category-fits" id="category-fits-showcase">
+    <div className="category-fits" id="category-fits-showcase" ref={sectionRef}>
       {/* Anchor aliases for subcategory sections */}
       <span id="denims" style={{ position: 'relative', top: '-90px', display: 'block', height: 0, visibility: 'hidden' }} />
       <span id="cargo" style={{ position: 'relative', top: '-90px', display: 'block', height: 0, visibility: 'hidden' }} />

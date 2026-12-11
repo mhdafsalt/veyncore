@@ -2,58 +2,98 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { API_BASE_URL } from '@/lib/constants';
-import { optimizeImageUrl } from '@/lib/imageUtils';
+import {
+  fetchHeroSlides,
+  getCachedHeroSlides,
+  buildHeroImageSources,
+  areHeroSlidesEqual,
+} from '@/lib/siteContentCache';
 import './ObjectsHero.css';
 
 export default function ObjectsHero({
   images: propImages = null,
   autoPlayInterval = 3500,
+  onHeroSlidesReady = null,
+  onHeroPrimaryImageReady = null,
 }) {
-  const [images, setImages] = useState(() => (Array.isArray(propImages) ? propImages : []));
-  const [isLoading, setIsLoading] = useState(() => !Array.isArray(propImages));
+  const [images, setImages] = useState(() => {
+    if (Array.isArray(propImages)) return propImages;
+    return getCachedHeroSlides('VEYN-OBJECTS') || [];
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    if (Array.isArray(propImages)) return false;
+    const cached = getCachedHeroSlides('VEYN-OBJECTS');
+    return !(cached && cached.length > 0);
+  });
+  const [primaryImageReady, setPrimaryImageReady] = useState(false);
 
-  // Fetch dynamic hero slides from backend immediately without artificial delay
+  const primaryImgRef = useRef(null);
+  const slidesNotifiedRef = useRef(false);
+  const imageNotifiedRef = useRef(false);
+
+  const notifySlidesReady = useCallback(() => {
+    if (!slidesNotifiedRef.current) {
+      slidesNotifiedRef.current = true;
+      if (typeof onHeroSlidesReady === 'function') onHeroSlidesReady();
+    }
+  }, [onHeroSlidesReady]);
+
+  const notifyPrimaryImageReady = useCallback(() => {
+    if (!imageNotifiedRef.current) {
+      imageNotifiedRef.current = true;
+      setPrimaryImageReady(true);
+      if (typeof onHeroPrimaryImageReady === 'function') onHeroPrimaryImageReady();
+    }
+  }, [onHeroPrimaryImageReady]);
+
+  useEffect(() => {
+    const imgEl = primaryImgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      notifyPrimaryImageReady();
+    }
+  }, [images, notifyPrimaryImageReady]);
+
+  // Fetch dynamic hero slides via decoupled shared cache
   useEffect(() => {
     if (propImages) {
       setImages(propImages);
       setIsLoading(false);
+      notifySlidesReady();
       return;
     }
 
     let isMounted = true;
     const controller = new AbortController();
 
-    const fetchHeroSlides = async () => {
+    const loadSlides = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/heroSlides?t=${Date.now()}`, {
-          cache: 'no-store',
+        const objectsSlides = await fetchHeroSlides({
+          targetSection: 'VEYN-OBJECTS',
           signal: controller.signal,
         });
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
-          const objectsSlides = data.data
-            .filter((s) => s.targetSection === 'VEYN-OBJECTS' && s.active !== false)
-            .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
-          setImages(objectsSlides);
+        if (!isMounted) return;
+        if (Array.isArray(objectsSlides) && objectsSlides.length > 0) {
+          setImages((prev) => (areHeroSlidesEqual(prev, objectsSlides) ? prev : objectsSlides));
+        } else {
+          notifyPrimaryImageReady();
         }
+        setIsLoading(false);
+        notifySlidesReady();
       } catch (err) {
-        if (err.name !== 'AbortError') {
-          // Silently preserve state on unexpected network error
-        }
-      } finally {
-        if (isMounted) {
+        if (err?.name !== 'AbortError' && isMounted) {
           setIsLoading(false);
+          notifySlidesReady();
+          notifyPrimaryImageReady();
         }
       }
     };
 
-    fetchHeroSlides();
+    loadSlides();
     return () => {
       isMounted = false;
       controller.abort();
     };
-  }, [propImages]);
+  }, [propImages, notifySlidesReady, notifyPrimaryImageReady]);
 
   const baseCount = images.length;
 
@@ -224,6 +264,11 @@ export default function ObjectsHero({
           >
             {extendedSlides.map((item, idx) => {
               const isLCP = idx === 0;
+              const isNearVisible =
+                idx >= currentIndex && idx <= currentIndex + itemsPerView;
+              const shouldEagerLoad = isLCP || (primaryImageReady && isNearVisible);
+              const { src, srcSet, sizes } = buildHeroImageSources(item.image);
+
               return (
                 <div
                   key={`${item.id || 'slide'}-${idx}`}
@@ -235,14 +280,19 @@ export default function ObjectsHero({
                     aria-label={item.alt || item.title || 'VEYN-OBJECTS'}
                   >
                     <img
-                      src={optimizeImageUrl(item.image, 650)}
+                      ref={isLCP ? primaryImgRef : undefined}
+                      src={src}
+                      srcSet={srcSet}
+                      sizes={sizes}
                       alt={item.alt || item.title || 'VEYN-OBJECTS'}
                       className="objects-hero__image"
                       width={341}
                       height={405}
-                      loading="eager"
-                      fetchPriority={isLCP ? 'high' : 'auto'}
-                      decoding="sync"
+                      loading={shouldEagerLoad ? 'eager' : 'lazy'}
+                      fetchPriority={isLCP ? 'high' : 'low'}
+                      decoding={isLCP ? 'auto' : 'async'}
+                      onLoad={isLCP ? notifyPrimaryImageReady : undefined}
+                      onError={isLCP ? notifyPrimaryImageReady : undefined}
                     />
                   </Link>
                 </div>

@@ -22,16 +22,34 @@ let hasIntroPlayed = false;
  * Unified StoreFront Component
  * Drives both VEYN-SELECTS and VEYN-OBJECTS with instant in-place tab switching (zero refresh)
  */
-export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
+export default function StoreFront({
+  initialCategory = 'VEYN-SELECTS',
+  initialHeroSlides = null,
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [isLoading, setIsLoading] = useState(() => !hasIntroPlayed);
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
+  const [heroPrimaryImageReady, setHeroPrimaryImageReady] = useState(
+    () => initialCategory === 'VEYN-OBJECTS'
+  );
+  const [newArrivalsReady, setNewArrivalsReady] = useState(false);
 
   const handleLoaderComplete = useCallback(() => {
     hasIntroPlayed = true;
     setIsLoading(false);
+  }, []);
+
+  const handleHeroPrimaryImageReady = useCallback(() => {
+    setHeroPrimaryImageReady(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('veyncore:hero-primary-ready'));
+    }
+  }, []);
+
+  const handleNewArrivalsReady = useCallback(() => {
+    setNewArrivalsReady(true);
   }, []);
 
   // Prefetch both storefront routes so client-side category switching is instantaneous
@@ -124,7 +142,10 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
         />
 
         {/* 4. SubCategories (Sticky directly below Main Categories / Navbar) */}
-        <SubCategories activeMainCategory={activeCategory} />
+        <SubCategories
+          activeMainCategory={activeCategory}
+          canFetchSecondary={heroPrimaryImageReady}
+        />
 
         {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Instant In-Place Zero-Refresh Switch with Silky Fade) */}
         <div key={activeCategory} className="storefront-content-fade">
@@ -136,21 +157,30 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
           ) : (
             <>
               {/* Hero Section (3-box seamless auto/manual carousel) */}
-              <HeroSection />
+              <HeroSection
+                initialHeroSlides={initialHeroSlides}
+                onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
+              />
 
               {/* Shop New Arrivals (Responsive 4-col/2-col grid with veyncult styling) */}
               <NewArrivals
                 activeSizeCardKey={activeDesktopSizeCardKey}
                 onSizeCardChange={setActiveDesktopSizeCardKey}
+                canFetch={heroPrimaryImageReady}
+                onDataReady={handleNewArrivalsReady}
               />
 
               {/* Editorial Campaign Image Banner positioned right below SHOP NEW ARRIVALS View all button */}
-              <ImageBanner targetSection="VEYN-SELECTS" />
+              <ImageBanner
+                targetSection="VEYN-SELECTS"
+                canFetch={heroPrimaryImageReady && newArrivalsReady}
+              />
 
               {/* Fit Categories Showcase (BAGGY, BOOTCUT, WIDE, STRAIGHT swipeable rows with 6 cards & View all) */}
               <CategoryFits
                 activeSizeCardKey={activeDesktopSizeCardKey}
                 onSizeCardChange={setActiveDesktopSizeCardKey}
+                canFetch={heroPrimaryImageReady && newArrivalsReady}
               />
             </>
           )}

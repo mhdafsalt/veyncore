@@ -5,6 +5,10 @@ import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import { fetchProductsWithRetry } from '@/lib/productsApi';
+import {
+  fetchSubcategoriesCached,
+  invalidateSubcategoriesCacheEntry,
+} from '@/lib/siteContentCache';
 import './SubCategories.css';
 
 const BASE_SELECTS_NAV = [
@@ -66,6 +70,7 @@ export function invalidateSubcategoriesCache(updatedItems = null) {
   }
 
   subcategoriesInFlight = null;
+  invalidateSubcategoriesCacheEntry();
   if (Array.isArray(updatedItems)) {
     const activeItems = updatedItems.filter((item) => item && item.active !== false);
     cachedSubcategories = activeItems;
@@ -135,46 +140,21 @@ function areSubcategoryListsEqual(a = [], b = []) {
 }
 
 function fetchSubcategoriesData({ force = false } = {}) {
-  if (!force && subcategoriesInFlight) {
-    return subcategoriesInFlight;
-  }
-
-  const requestPromise = (async () => {
-    try {
-      const storeVersion = getStoredSubcategoriesVersion();
-      const cacheBuster = storeVersion || String(Date.now());
-      const res = await fetch(
-        `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(cacheBuster)}`,
-        {
-          cache: 'no-store',
-        }
-      );
-      const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.data)) {
-        cachedSubcategories = data.data;
-        cachedSubcategoriesTimestamp = Date.now();
-        cachedSubcategoriesVersion = getStoredSubcategoriesVersion();
-        return data.data;
-      }
-    } catch (err) {
-      // Silently continue
-    } finally {
-      if (subcategoriesInFlight === requestPromise) {
-        subcategoriesInFlight = null;
-      }
+  const storeVersion = getStoredSubcategoriesVersion();
+  return fetchSubcategoriesCached({
+    versionKey: storeVersion,
+    forceRefresh: force,
+  }).then((data) => {
+    if (Array.isArray(data) && data.length > 0) {
+      cachedSubcategories = data;
+      cachedSubcategoriesTimestamp = Date.now();
+      cachedSubcategoriesVersion = getStoredSubcategoriesVersion();
     }
-    return cachedSubcategories || [];
-  })();
-
-  subcategoriesInFlight = requestPromise;
-  return requestPromise;
+    return Array.isArray(data) ? data : cachedSubcategories || [];
+  });
 }
 
-if (typeof window !== 'undefined') {
-  fetchSubcategoriesData();
-}
-
-function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
+function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecondary = true }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -231,11 +211,11 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
     if (freshCached) {
       applySubcategoriesData(freshCached);
       setIsLoading(false);
-      // Silently revalidate in the background if cache is > 1s old so storefront stays synced
-      if (Date.now() - cachedSubcategoriesTimestamp > 1000) {
+      // Silently revalidate once permitted if cache is stale
+      if (canFetchSecondary && Date.now() - cachedSubcategoriesTimestamp > 1000) {
         loadSubcategories({ force: true, silent: true });
       }
-    } else {
+    } else if (canFetchSecondary) {
       loadSubcategories({ force: Boolean(cachedSubcategoriesVersion || getStoredSubcategoriesVersion()) });
     }
 
@@ -308,10 +288,11 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
         } catch (_) {}
       }
     };
-  }, [activeMainCategory, pathname]);
+  }, [activeMainCategory, pathname, canFetchSecondary]);
 
-  // Fetch real product catalog to extract active dynamic categories immediately
+  // Fetch real product catalog after Hero primary media settles to avoid bandwidth contention
   useEffect(() => {
+    if (!canFetchSecondary) return undefined;
     let isMounted = true;
     const abortController = new AbortController();
 
@@ -335,7 +316,7 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS' }) {
       isMounted = false;
       abortController.abort();
     };
-  }, [activeMainCategory]);
+  }, [activeMainCategory, canFetchSecondary]);
 
   const subcategories = useMemo(() => {
     const isObjects = activeMainCategory === 'VEYN-OBJECTS';

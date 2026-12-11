@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
@@ -12,8 +12,11 @@ export default function ImageBanner({
   imageDesktop: customImageDesktop,
   imageMobile: customImageMobile,
   altText: customAltText,
+  canFetch = true,
 }) {
   const isObjects = targetSection === 'VEYN-OBJECTS';
+  const sectionRef = useRef(null);
+  const [inView, setInView] = useState(false);
 
   const [banner, setBanner] = useState(() => {
     if (customImageDesktop || customImageMobile) {
@@ -28,8 +31,31 @@ export default function ImageBanner({
     return null;
   });
 
-  // Fetch dynamic bottom banner settings from backend for the active section
   useEffect(() => {
+    if (canFetch || inView) return undefined;
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canFetch, inView]);
+
+  const shouldFetch = canFetch || inView;
+
+  // Fetch dynamic bottom banner settings from backend once Hero/Viewport allows
+  useEffect(() => {
+    if (!shouldFetch) return undefined;
     let isMounted = true;
     const controller = new AbortController();
 
@@ -72,15 +98,15 @@ export default function ImageBanner({
       isMounted = false;
       controller.abort();
     };
-  }, [isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+  }, [shouldFetch, isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
 
-  // If no dynamic banner image is configured or banner is disabled, do not render
+  // If no dynamic banner image is configured or banner is disabled, render lightweight sentinel container for IntersectionObserver until resolved
   if (!banner || !banner.active || (!banner.imageDesktop && !banner.imageMobile)) {
-    return null;
+    return <div ref={sectionRef} style={{ height: 1, overflow: 'hidden' }} aria-hidden="true" />;
   }
 
   return (
-    <section className="image-banner" aria-label={banner.altText || 'VEYNCORE Campaign Banner'}>
+    <section ref={sectionRef} className="image-banner" aria-label={banner.altText || 'VEYNCORE Campaign Banner'}>
       <Link
         href={banner.buttonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops')}
         className="image-banner__link"
