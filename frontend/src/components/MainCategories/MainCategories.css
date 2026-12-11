@@ -3,25 +3,48 @@
 .main-categories {
   width: 100%;
   background-color: #ffffff;
-  position: relative;
-  z-index: 15;
+  position: sticky;
+  top: var(--navbar-height, 56px);
+  z-index: 95;
   box-sizing: border-box;
-  min-height: 44px;
+  height: var(--maincat-height, 44px);
+  min-height: var(--maincat-height, 44px);
+  border-bottom: 1px solid #e5e7eb;
   contain: layout;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  visibility: visible;
+  transition: transform 0.36s cubic-bezier(0.4, 0, 0.2, 1),
+              visibility 0s linear 0s;
+  will-change: transform;
+}
+
+.main-categories--hidden {
+  transform: translate3d(0, -100%, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.36s cubic-bezier(0.4, 0, 0.2, 1),
+              visibility 0s linear 0.36s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-categories,
+  .main-categories--hidden {
+    transition: none;
+  }
 }
 
 .main-categories__list {
   display: flex;
   justify-content: center;
-  align-items: center;
+  align-items: stretch;
   gap: 0;
   background-color: #ffffff;
   padding: 0;
   width: 100%;
   max-width: 1440px;
+  height: 100%;
   margin: 0 auto;
-  border-top: 1px solid #e5e7eb;
-  border-bottom: 1px solid #e5e7eb;
   box-sizing: border-box;
 }
 
@@ -31,7 +54,7 @@
   position: relative;
   border-right: 1px solid #e5e7eb;
   box-sizing: border-box;
-  height: 44px;
+  height: 100%;
 }
 
 .main-categories__item:last-child {
@@ -105,11 +128,8 @@
 /* Responsive Design for Laptop, Tablet, Mobile */
 @media screen and (max-width: 1024px) {
   .main-categories {
-    min-height: 42px;
-  }
-
-  .main-categories__item {
-    height: 42px;
+    height: var(--maincat-height, 42px);
+    min-height: var(--maincat-height, 42px);
   }
 
   .main-categories__link {
@@ -118,18 +138,15 @@
   }
 }
 
-@media screen and (max-width: 749px) {
+@media screen and (max-width: 768px) {
   .main-categories {
-    min-height: 40px;
+    height: var(--maincat-height, 40px);
+    min-height: var(--maincat-height, 40px);
   }
 
   .main-categories__list {
     width: 100%;
     padding: 0;
-  }
-
-  .main-categories__item {
-    height: 40px;
   }
 
   .main-categories__link {

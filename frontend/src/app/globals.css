@@ -12,7 +12,7 @@ html {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   scroll-behavior: smooth;
-  scroll-padding-top: 96px;
+  scroll-padding-top: calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + var(--subcat-height, 41px) + 16px);
   background-color: #ffffff;
   color: #000000;
   scrollbar-gutter: stable;
@@ -21,6 +21,23 @@ html {
 :root {
   --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-dosis: 'Dosis', sans-serif;
+  --navbar-height: 56px;
+  --maincat-height: 44px;
+  --subcat-height: 41px;
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --maincat-height: 42px;
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --navbar-height: 50px;
+    --maincat-height: 40px;
+    --subcat-height: 36px;
+  }
 }
 
 body {

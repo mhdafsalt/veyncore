@@ -117,13 +117,13 @@ export default function StoreFront({ initialCategory = 'VEYN-SELECTS' }) {
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 3. Main Categories (normal flow, scrolls away cleanly under Navbar) */}
+        {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
         <MainCategories
           activeCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 4. SubCategories (Permanently Sticky directly below Navbar) */}
+        {/* 4. SubCategories (Sticky directly below Main Categories / Navbar) */}
         <SubCategories activeMainCategory={activeCategory} />
 
         {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Instant In-Place Zero-Refresh Switch with Silky Fade) */}

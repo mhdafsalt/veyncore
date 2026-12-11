@@ -55,7 +55,7 @@ export default function StoreHeader({
         onSelectCategory={setActiveCategory}
       />
 
-      {/* 3. Main Category Bar (normal document flow, scrolls away under Navbar) */}
+      {/* 3. Main Category Bar (Sticky: hides on scroll down, reveals cleanly on scroll up, z-index: 95) */}
       {showMainCategories && (
         <MainCategories
           activeCategory={activeCategory}
@@ -63,7 +63,7 @@ export default function StoreHeader({
         />
       )}
 
-      {/* 4. Subcategory Bar (Sticky directly below Navbar at top: 56px/50px, z-index: 90) */}
+      {/* 4. Subcategory Bar (Sticky below MainCategories / Navbar, z-index: 90) */}
       {showSubCategories && (
         <SubCategories activeMainCategory={activeCategory} />
       )}

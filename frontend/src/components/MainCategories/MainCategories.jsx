@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import './MainCategories.css';
 
@@ -13,6 +13,12 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
   const router = useRouter();
   const pathname = usePathname();
   const [selectedCat, setSelectedCat] = useState(activeCategory);
+  const [isHidden, setIsHidden] = useState(false);
+
+  const anchorYRef = useRef(0);
+  const prevYRef = useRef(0);
+  const dirRef = useRef(0);
+  const tickingRef = useRef(false);
 
   // Prefetch storefront routes for 0ms latency transitions
   useEffect(() => {
@@ -26,6 +32,73 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
   useEffect(() => {
     setSelectedCat(activeCategory || null);
   }, [activeCategory]);
+
+  // Reset bar visibility on route or category switch
+  useEffect(() => {
+    setIsHidden(false);
+    if (typeof window !== 'undefined') {
+      const y = Math.max(0, window.scrollY || window.pageYOffset || 0);
+      anchorYRef.current = y;
+      prevYRef.current = y;
+      dirRef.current = 0;
+    }
+  }, [pathname, activeCategory]);
+
+  // Smart headroom scroll behavior: hide MainCategories when scrolling down, reveal on scroll up
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const initialY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+    anchorYRef.current = initialY;
+    prevYRef.current = initialY;
+
+    const updateOnScroll = () => {
+      tickingRef.current = false;
+      const currentY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+
+      // Ignore scroll jumps caused while background scroll is locked by an open modal/drawer
+      if (document.body.style.overflow === 'hidden') {
+        prevYRef.current = currentY;
+        anchorYRef.current = currentY;
+        return;
+      }
+
+      if (currentY <= 72) {
+        setIsHidden(false);
+        anchorYRef.current = currentY;
+        prevYRef.current = currentY;
+        dirRef.current = 0;
+        return;
+      }
+
+      const step = currentY - prevYRef.current;
+      const stepDir = step > 0 ? 1 : step < 0 ? -1 : dirRef.current;
+      if (stepDir !== 0 && stepDir !== dirRef.current) {
+        anchorYRef.current = prevYRef.current;
+        dirRef.current = stepDir;
+      }
+      prevYRef.current = currentY;
+
+      const netDelta = currentY - anchorYRef.current;
+      if (netDelta > 12 && currentY > 110) {
+        setIsHidden(true);
+        anchorYRef.current = currentY;
+      } else if (netDelta < -12) {
+        setIsHidden(false);
+        anchorYRef.current = currentY;
+      }
+    };
+
+    const handleScroll = () => {
+      if (!tickingRef.current) {
+        tickingRef.current = true;
+        window.requestAnimationFrame(updateOnScroll);
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const handleClick = (e, cat) => {
     e.preventDefault();
@@ -54,7 +127,11 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
   };
 
   return (
-    <nav className="main-categories" aria-label="Main category navigation">
+    <nav
+      className={`main-categories ${isHidden ? 'main-categories--hidden' : ''}`}
+      aria-label="Main category navigation"
+      aria-hidden={isHidden}
+    >
       <div className="main-categories__list" role="tablist">
         {CATEGORIES.map((cat) => {
           const isActive = selectedCat === cat.id;
