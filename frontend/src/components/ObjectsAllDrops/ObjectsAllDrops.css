@@ -598,6 +598,11 @@
   pointer-events: none;
 }
 
+.obj-all-card__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
+}
+
 /* Dots navigation */
 .obj-all-card__dots {
   position: absolute;

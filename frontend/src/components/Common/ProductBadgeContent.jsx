@@ -67,19 +67,20 @@ export default function ProductBadgeContent({
 
   const trimmed = String(badge).trim();
   const upper = trimmed.toUpperCase();
+  const isSoldOut = upper === 'SOLD OUT';
   const isNew = upper === 'NEW';
   const isSale = upper === 'SALE';
 
   return (
     <>
-      {isNew && <VeyncoreStarIcon size={newIconSize} />}
-      {!isNew && isSale && (
+      {!isSoldOut && isNew && <VeyncoreStarIcon size={newIconSize} />}
+      {!isSoldOut && !isNew && isSale && (
         <FivePointSaleStarIcon
           size={saleIconSize}
           className={showStarForOther ? otherIconClassName : ''}
         />
       )}
-      {!isNew && !isSale && showStarForOther && (
+      {!isSoldOut && !isNew && !isSale && showStarForOther && (
         <FivePointSaleStarIcon size={saleIconSize} className={otherIconClassName} />
       )}
       <span>{badge}</span>

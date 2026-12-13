@@ -14,7 +14,7 @@ import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } fr
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -89,6 +89,7 @@ function DropsProductCard({ product }) {
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   // On hover desktop: show second image if available
   const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
@@ -136,14 +137,17 @@ function DropsProductCard({ product }) {
         </Link>
 
         {/* Badges */}
-        {product.badge && (
+        {displayBadge && (
           <span
-            className={`all-drops-card__badge ${product.badge === 'SALE'
-              ? 'all-drops-card__badge--sale'
-              : 'all-drops-card__badge--new'
-              }`}
+            className={`all-drops-card__badge ${
+              isAllSoldOut
+                ? 'all-drops-card__badge--sold-out'
+                : displayBadge === 'SALE'
+                ? 'all-drops-card__badge--sale'
+                : 'all-drops-card__badge--new'
+            }`}
           >
-            <ProductBadgeContent badge={product.badge} />
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

@@ -13,7 +13,7 @@ import {
   seedProductsCache,
 } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -154,6 +154,7 @@ const ObjectCard = React.memo(function ObjectCard({
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   return (
     <article className="product-card">
@@ -198,9 +199,13 @@ const ObjectCard = React.memo(function ObjectCard({
         </Link>
 
         {/* Badge matching exact VEYN SELECTS style */}
-        {product.badge && (
-          <span className="product-card__badge product-card__badge--sale">
-            <ProductBadgeContent badge={product.badge} />
+        {displayBadge && (
+          <span
+            className={`product-card__badge ${
+              isAllSoldOut ? 'product-card__badge--sold-out' : 'product-card__badge--sale'
+            }`}
+          >
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

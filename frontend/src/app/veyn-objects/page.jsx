@@ -1,7 +1,10 @@
 import React from 'react';
 import StoreFront from '@/components/StoreFront/StoreFront';
 import { API_BASE_URL } from '@/lib/constants';
-import { filterAndSortHeroSlides, buildHeroImageSources } from '@/lib/siteContentCache';
+import {
+  fetchInitialStorefrontContent,
+  buildHeroImageSources,
+} from '@/lib/siteContentCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +18,7 @@ async function fetchJsonWithFallback(path) {
     try {
       const res = await fetch(`${base}${path}`, {
         cache: 'no-store',
-        signal: AbortSignal.timeout(1500),
+        signal: AbortSignal.timeout(2800),
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) continue;
@@ -29,18 +32,25 @@ async function fetchJsonWithFallback(path) {
 }
 
 export default async function VeynObjectsPage() {
-  const [heroResult, productsResult] = await Promise.allSettled([
-    fetchJsonWithFallback('/api/content/heroSlides'),
+  const [contentResult, productsResult] = await Promise.allSettled([
+    fetchInitialStorefrontContent(),
     fetchJsonWithFallback('/api/products?category=VEYN-OBJECTS&limit=100&view=cards'),
   ]);
 
-  const rawHero = heroResult.status === 'fulfilled' && Array.isArray(heroResult.value) ? heroResult.value : [];
-  const initialHeroSlides = filterAndSortHeroSlides(rawHero, 'VEYN-OBJECTS');
+  const content =
+    contentResult.status === 'fulfilled' && contentResult.value
+      ? contentResult.value
+      : {
+          allHeroSlides: [],
+          objectsHeroSlides: [],
+          subcategories: [],
+          announcements: [],
+        };
   const initialObjectsProducts =
     productsResult.status === 'fulfilled' && Array.isArray(productsResult.value) ? productsResult.value : null;
 
-  const primaryHeroSources = initialHeroSlides[0]?.image
-    ? buildHeroImageSources(initialHeroSlides[0].image)
+  const primaryHeroSources = content.objectsHeroSlides[0]?.image
+    ? buildHeroImageSources(content.objectsHeroSlides[0].image)
     : null;
 
   return (
@@ -57,7 +67,10 @@ export default async function VeynObjectsPage() {
       )}
       <StoreFront
         initialCategory="VEYN-OBJECTS"
-        initialHeroSlides={initialHeroSlides}
+        initialHeroSlides={content.objectsHeroSlides}
+        initialAllHeroSlides={content.allHeroSlides}
+        initialSubcategories={content.subcategories}
+        initialAnnouncements={content.announcements}
         initialObjectsProducts={initialObjectsProducts}
       />
     </>

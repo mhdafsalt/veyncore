@@ -112,10 +112,31 @@ export default function OrderDetailsModal({
     }
   };
 
-  const handlePrintLabel = () => {
-    if (typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
+  const handlePrintLabel = async () => {
+    if (typeof window === 'undefined' || typeof window.print !== 'function') return;
+    try {
+      const printRoot = document.getElementById('veyncore-print-root');
+      if (printRoot) {
+        const imgs = Array.from(printRoot.querySelectorAll('img'));
+        await Promise.race([
+          Promise.all(
+            imgs.map((img) => {
+              if (img.complete && img.naturalWidth > 0) {
+                return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
+              }
+              return new Promise((res) => {
+                img.addEventListener('load', res, { once: true });
+                img.addEventListener('error', res, { once: true });
+              });
+            })
+          ),
+          new Promise((res) => setTimeout(res, 600)),
+        ]);
+      }
+    } catch (_) {
+      // Never block printing on image decode edge cases
     }
+    window.print();
   };
 
   const handleSaveSenderSubmit = async (e) => {

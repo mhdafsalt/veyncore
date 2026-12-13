@@ -11,7 +11,7 @@ import { fetchProductsWithRetry } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -138,6 +138,7 @@ function ObjectProductCard({
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   return (
     <article className="obj-drop-card">
@@ -168,9 +169,13 @@ function ObjectProductCard({
           </div>
         </Link>
 
-        {product.badge && (
-          <span className="obj-drop-card__badge">
-            <ProductBadgeContent badge={product.badge} />
+        {displayBadge && (
+          <span
+            className={`obj-drop-card__badge ${
+              isAllSoldOut ? 'obj-drop-card__badge--sold-out' : ''
+            }`.trim()}
+          >
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

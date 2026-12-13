@@ -8,36 +8,9 @@ export default function AdminTopBar({
   user,
   mobileMenuOpen,
   setMobileMenuOpen,
-  onSignOut,
 }) {
   return (
     <header className="admin-topbar">
-      <div className="admin-topbar__left">
-        <button
-          type="button"
-          className="admin-mobile-menu-btn"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
-          aria-label="Toggle navigation menu"
-        >
-          <span className={`admin-mobile-burger ${mobileMenuOpen ? 'admin-mobile-burger--open' : ''}`}>
-            <span />
-            <span />
-            <span />
-          </span>
-        </button>
-
-        <img
-          src="/images/veyncoreLogo_black.svg"
-          alt="VEYNCORE"
-          className="admin-topbar__logo"
-        />
-
-        <div className="admin-topbar__badge">
-          <span className="admin-topbar__dot" />
-          <span className="admin-topbar__badge-text">LIVE ADMIN CONSOLE</span>
-        </div>
-      </div>
-
       <div className="admin-topbar__right">
         <div className="admin-topbar__user">
           <span className="admin-topbar__user-email">{user?.email || 'admin@veyncore.in'}</span>
@@ -48,17 +21,36 @@ export default function AdminTopBar({
           href="/"
           className="admin-topbar__btn admin-topbar__btn--outline admin-hide-mobile"
           target="_blank"
+          rel="noopener noreferrer"
         >
           VIEW STORE ↗
         </Link>
 
-        <button
-          type="button"
-          className="admin-topbar__btn admin-topbar__btn--black"
-          onClick={onSignOut}
-        >
-          SIGN OUT
-        </button>
+        <span className="admin-topbar__divider admin-hide-mobile" aria-hidden="true" />
+
+        <div className="admin-topbar__brand-group">
+          <img
+            src="/images/veyncoreLogo_black.svg"
+            alt="VEYNCORE"
+            className="admin-topbar__logo"
+            width={121}
+            height={16}
+          />
+
+          <button
+            type="button"
+            className="admin-mobile-menu-btn"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={Boolean(mobileMenuOpen)}
+          >
+            <span className={`admin-mobile-burger ${mobileMenuOpen ? 'admin-mobile-burger--open' : ''}`}>
+              <span />
+              <span />
+              <span />
+            </span>
+          </button>
+        </div>
       </div>
     </header>
   );

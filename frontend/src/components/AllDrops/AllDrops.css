@@ -675,6 +675,11 @@
   color: #ffffff;
 }
 
+.all-drops-card__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
+}
+
 /* Dots navigation for images */
 .all-drops-card__dots {
   position: absolute;

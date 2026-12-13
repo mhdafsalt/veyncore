@@ -49,13 +49,92 @@ export function getCachedHeroSlides(targetSection = 'VEYN-SELECTS') {
 }
 
 export function seedHeroSlidesCache(targetSection = 'VEYN-SELECTS', slides = []) {
-  if (!Array.isArray(slides) || slides.length === 0) return;
+  if (typeof window === 'undefined' || !Array.isArray(slides) || slides.length === 0) return;
   if (!heroSlidesCacheBySection.has(targetSection)) {
     heroSlidesCacheBySection.set(targetSection, {
       data: slides,
       timestamp: Date.now(),
     });
   }
+}
+
+export function seedAllHeroSlidesCache(rawSlides = []) {
+  if (typeof window === 'undefined' || !Array.isArray(rawSlides) || rawSlides.length === 0) return;
+  const now = Date.now();
+  const selects = filterAndSortHeroSlides(rawSlides, 'VEYN-SELECTS');
+  const objects = filterAndSortHeroSlides(rawSlides, 'VEYN-OBJECTS');
+  if (selects.length > 0 && !heroSlidesCacheBySection.has('VEYN-SELECTS')) {
+    heroSlidesCacheBySection.set('VEYN-SELECTS', { data: selects, timestamp: now });
+  }
+  if (objects.length > 0 && !heroSlidesCacheBySection.has('VEYN-OBJECTS')) {
+    heroSlidesCacheBySection.set('VEYN-OBJECTS', { data: objects, timestamp: now });
+  }
+}
+
+export function seedSubcategoriesCache(items = [], versionKey = '') {
+  if (typeof window === 'undefined' || !Array.isArray(items) || items.length === 0) return;
+  const active = items.filter((s) => s && s.active !== false);
+  if (active.length > 0) {
+    subcategoriesCacheEntry = {
+      data: active,
+      timestamp: Date.now(),
+      versionKey,
+    };
+  }
+}
+
+/**
+ * Server-safe single-roundtrip fetch for SSR StoreFront routes (/ and /veyn-objects).
+ * Retrieves heroSlides (SELECTS + OBJECTS), active subcategories, and announcements
+ * in one request with resilient cold-start timeout handling.
+ */
+export async function fetchInitialStorefrontContent() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/content`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2800),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && json.data && typeof json.data === 'object') {
+        const raw = json.data;
+        const allHeroSlides = Array.isArray(raw.heroSlides) ? raw.heroSlides : [];
+        const subcategories = Array.isArray(raw.subcategories)
+          ? raw.subcategories.filter((s) => s && s.active !== false)
+          : [];
+        const announcements = Array.isArray(raw.announcements)
+          ? raw.announcements
+              .filter((a) => a && a.active !== false)
+              .map((a) => a.text)
+              .filter(Boolean)
+          : [];
+        return {
+          allHeroSlides,
+          selectsHeroSlides: filterAndSortHeroSlides(allHeroSlides, 'VEYN-SELECTS'),
+          objectsHeroSlides: filterAndSortHeroSlides(allHeroSlides, 'VEYN-OBJECTS'),
+          subcategories,
+          announcements,
+        };
+      }
+    } catch {
+      // Fallback cleanly to next candidate or client hydration fetch
+    }
+  }
+
+  return {
+    allHeroSlides: [],
+    selectsHeroSlides: [],
+    objectsHeroSlides: [],
+    subcategories: [],
+    announcements: [],
+  };
 }
 
 export function areHeroSlidesEqual(a = [], b = []) {
@@ -187,27 +266,34 @@ export async function fetchSubcategoriesCached({
 
   const runPromise = (async () => {
     const buster = versionKey || String(Math.floor(Date.now() / 60000));
-    const url = `${API_BASE_URL}/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(buster)}`;
-    const attemptCtrl = new AbortController();
-    const timeoutId = setTimeout(() => attemptCtrl.abort(), 8000);
-    try {
-      const res = await fetch(url, {
-        ...(forceRefresh ? { cache: 'no-store' } : {}),
-        signal: attemptCtrl.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(timeoutId);
-      const json = await res.json();
-      if (res.ok && json?.success && Array.isArray(json.data)) {
-        subcategoriesCacheEntry = {
-          data: json.data,
-          timestamp: Date.now(),
-          versionKey,
-        };
-        return json.data;
+    const querySuffix = `/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(buster)}`;
+    const urls = [`${API_BASE_URL}${querySuffix}`];
+    if (API_BASE_URL !== 'https://api.veyncore.in') {
+      urls.push(`https://api.veyncore.in${querySuffix}`);
+    }
+
+    for (const url of urls) {
+      const attemptCtrl = new AbortController();
+      const timeoutId = setTimeout(() => attemptCtrl.abort(), 8000);
+      try {
+        const res = await fetch(url, {
+          ...(forceRefresh ? { cache: 'no-store' } : {}),
+          signal: attemptCtrl.signal,
+          headers: { Accept: 'application/json' },
+        });
+        clearTimeout(timeoutId);
+        const json = await res.json();
+        if (res.ok && json?.success && Array.isArray(json.data)) {
+          subcategoriesCacheEntry = {
+            data: json.data,
+            timestamp: Date.now(),
+            versionKey,
+          };
+          return json.data;
+        }
+      } catch {
+        clearTimeout(timeoutId);
       }
-    } catch {
-      clearTimeout(timeoutId);
     }
     return subcategoriesCacheEntry?.data || [];
   })();

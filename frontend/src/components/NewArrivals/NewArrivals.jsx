@@ -9,7 +9,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge, isWithinNewTagWindow } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -134,6 +134,7 @@ function ProductCard({
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   return (
     <article className="product-card">
@@ -172,10 +173,14 @@ function ProductCard({
           </div>
         </Link>
 
-        {/* Sale Badge */}
-        {product.badge && (
-          <span className="product-card__badge product-card__badge--sale">
-            <ProductBadgeContent badge={product.badge} />
+        {/* Product / Sold Out Badge */}
+        {displayBadge && (
+          <span
+            className={`product-card__badge ${
+              isAllSoldOut ? 'product-card__badge--sold-out' : 'product-card__badge--sale'
+            }`}
+          >
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

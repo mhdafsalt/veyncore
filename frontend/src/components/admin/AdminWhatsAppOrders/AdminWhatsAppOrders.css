@@ -1027,18 +1027,27 @@
 .veyncore-label__brand-block {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
-.veyncore-label__brand {
-  font-size: 18px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #000000;
-  line-height: 1.1;
+.veyncore-label__brand-logo {
+  display: block;
+  width: auto;
+  height: 17px;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+  background-color: transparent;
+  margin-bottom: 3px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
-.veyncore-label--a4 .veyncore-label__brand {
-  font-size: 22px;
+.veyncore-label--a4 .veyncore-label__brand-logo {
+  height: 22px;
+  margin-bottom: 4px;
 }
 
 .veyncore-label__doc-type {
@@ -1054,6 +1063,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
+  flex-shrink: 0;
 }
 
 .veyncore-label__pay-tag {
@@ -1469,6 +1479,20 @@
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
+  }
+
+  #veyncore-print-root .veyncore-label__brand-logo {
+    display: block !important;
+    width: auto !important;
+    height: 17px !important;
+    max-width: 100% !important;
+    background: transparent !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #veyncore-print-root .veyncore-label--a4 .veyncore-label__brand-logo {
+    height: 22px !important;
   }
 
   #veyncore-print-root .veyncore-label__meta-grid {

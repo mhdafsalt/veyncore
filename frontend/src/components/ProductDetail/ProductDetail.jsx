@@ -38,7 +38,7 @@ import {
   clampAccessoryQuantitiesMap,
   resolveSelectedAccessoriesFromQuantities,
 } from '@/lib/shadesAccessories';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -702,10 +702,14 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
             onTouchCancel={handleTouchCancel}
           >
             {/* Product Badge */}
-            {productBadge && (
-              <div className="product-gallery__badge">
+            {resolveCardDisplayBadge(productBadge, isAllSoldOut) && (
+              <div
+                className={`product-gallery__badge ${
+                  isAllSoldOut ? 'product-gallery__badge--sold-out' : ''
+                }`.trim()}
+              >
                 <ProductBadgeContent
-                  badge={productBadge}
+                  badge={resolveCardDisplayBadge(productBadge, isAllSoldOut)}
                   newIconSize={12}
                   saleIconSize={14}
                   showStarForOther={true}
@@ -2533,7 +2537,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
             <div className="product-related__grid">
               {relatedProducts.map((rel) => {
-                const relBadge = getEffectiveProductBadge(rel);
+                const relInv = computeInventorySummary(rel);
+                const isRelSoldOut = !relInv.inStock || relInv.totalAvailableStock <= 0;
+                const relBadge = resolveCardDisplayBadge(getEffectiveProductBadge(rel), isRelSoldOut);
                 return (
                 <article key={rel.handle} className="product-related-card">
                   <Link
@@ -2565,7 +2571,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       loading="lazy"
                     />
                     {relBadge && (
-                      <span className="product-related-card__badge">
+                      <span
+                        className={`product-related-card__badge ${
+                          isRelSoldOut ? 'product-related-card__badge--sold-out' : ''
+                        }`.trim()}
+                      >
                         <ProductBadgeContent badge={relBadge} />
                       </span>
                     )}

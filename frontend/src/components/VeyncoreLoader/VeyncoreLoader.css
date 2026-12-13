@@ -11,9 +11,9 @@
   overflow: hidden;
   background-color: var(--veyn-bg);
   color: var(--veyn-ink);
-  transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-              visibility 0.28s ease,
-              transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 0.18s cubic-bezier(0.4, 0, 0.2, 1),
+              visibility 0.18s ease,
+              transform 0.18s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -38,7 +38,7 @@
   width: 100%;
   overflow: hidden;
   clip-path: inset(0 100% 0 0);
-  animation: veyn-logo-reveal 1.25s cubic-bezier(0.77, 0, 0.18, 1) 0.1s forwards;
+  animation: veyn-logo-reveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.02s forwards;
 }
 
 .veyn-loader__logo {

@@ -54,3 +54,13 @@ export function getRemainingNewTagDuration(product, nowMs = Date.now()) {
   if (!pubDate) return 0;
   return Math.max(0, pubDate.getTime() + NEW_TAG_WINDOW_MS - nowMs);
 }
+
+/**
+ * Resolves the primary card/gallery display badge with SOLD OUT stock priority:
+ * - Out-of-stock products always show 'SOLD OUT' (overriding NEW, SALE, or other labels).
+ * - In-stock products preserve their existing effective badge unchanged.
+ */
+export function resolveCardDisplayBadge(baseBadge, isSoldOut = false) {
+  if (isSoldOut) return 'SOLD OUT';
+  return typeof baseBadge === 'string' ? baseBadge : '';
+}

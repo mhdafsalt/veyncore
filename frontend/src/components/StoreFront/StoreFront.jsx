@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
@@ -12,6 +12,8 @@ import CategoryFits from '@/components/CategoryFits/CategoryFits';
 import VeynObjects from '@/components/VeynObjects/VeynObjects';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
+import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
+import { seedAllHeroSlidesCache } from '@/lib/siteContentCache';
 import {
   beginCategoryHeroTransition,
   cancelCategoryHeroTransition,
@@ -29,16 +31,27 @@ let hasIntroPlayed = false;
 export default function StoreFront({
   initialCategory = 'VEYN-SELECTS',
   initialHeroSlides = null,
+  initialAllHeroSlides = null,
+  initialSubcategories = null,
+  initialAnnouncements = null,
   initialObjectsProducts = null,
 }) {
+  if (Array.isArray(initialAllHeroSlides) && initialAllHeroSlides.length > 0) {
+    seedAllHeroSlidesCache(initialAllHeroSlides);
+  }
+
+  useLayoutEffect(() => {
+    if (Array.isArray(initialAnnouncements) && initialAnnouncements.length > 0) {
+      seedAnnouncementsCache(initialAnnouncements);
+    }
+  }, [initialAnnouncements]);
+
   const router = useRouter();
   const pathname = usePathname();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [isLoading, setIsLoading] = useState(() => !hasIntroPlayed);
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
-  const [heroPrimaryImageReady, setHeroPrimaryImageReady] = useState(
-    () => initialCategory === 'VEYN-OBJECTS'
-  );
+  const [heroPrimaryImageReady, setHeroPrimaryImageReady] = useState(false);
   const [newArrivalsReady, setNewArrivalsReady] = useState(false);
   const activeHeroTransition = useCategoryHeroTransition();
   const latchedSteadyCategoryRef = useRef(null);
@@ -48,7 +61,10 @@ export default function StoreFront({
     latchedSteadyCategoryRef.current = null;
   }
   const suppressWrapperFade =
-    Boolean(activeHeroTransition) || latchedSteadyCategoryRef.current === activeCategory;
+    isLoading ||
+    !hasIntroPlayed ||
+    Boolean(activeHeroTransition) ||
+    latchedSteadyCategoryRef.current === activeCategory;
 
   const handleLoaderComplete = useCallback(() => {
     hasIntroPlayed = true;
@@ -138,10 +154,12 @@ export default function StoreFront({
 
   return (
     <>
-      {/* Veyncore Full-Screen Intro Loader - Plays cleanly on first initial load */}
+      {/* Veyncore Full-Screen Intro Loader - Reveals as soon as brand beat & Hero image settle */}
       {isLoading && (
         <VeyncoreLoader
-          duration={1800}
+          duration={320}
+          maxDuration={1000}
+          isReady={heroPrimaryImageReady}
           onComplete={handleLoaderComplete}
         />
       )}
@@ -159,10 +177,11 @@ export default function StoreFront({
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 4. SubCategories (Sticky directly below Main Categories / Navbar) */}
+        {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation; revalidates silently after Hero ready) */}
         <SubCategories
           activeMainCategory={activeCategory}
           canFetchSecondary={heroPrimaryImageReady}
+          initialSubcategories={initialSubcategories}
         />
 
         {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Smooth Crossfade Hero Transition) */}
@@ -176,6 +195,7 @@ export default function StoreFront({
               onSizeCardChange={setActiveDesktopSizeCardKey}
               initialHeroSlides={initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null}
               initialObjectsProducts={initialObjectsProducts}
+              onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
             />
           ) : (
             <>

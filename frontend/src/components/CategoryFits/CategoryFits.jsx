@@ -11,7 +11,7 @@ import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -141,6 +141,7 @@ function FitProductCard({
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   return (
     <article className="fit-card">
@@ -178,10 +179,14 @@ function FitProductCard({
           </div>
         </Link>
 
-        {/* Sale Badge */}
-        {product.badge && (
-          <span className="fit-card__badge fit-card__badge--sale">
-            <ProductBadgeContent badge={product.badge} />
+        {/* Product / Sold Out Badge */}
+        {displayBadge && (
+          <span
+            className={`fit-card__badge ${
+              isAllSoldOut ? 'fit-card__badge--sold-out' : 'fit-card__badge--sale'
+            }`}
+          >
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

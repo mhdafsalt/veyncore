@@ -1,14 +1,24 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import "./VeyncoreLoader.css";
 
 /**
  * Full-screen Veyncore intro loader.
- * Usage: <VeyncoreLoader onComplete={() => setIsLoading(false)} duration={1800} />
+ * Reveals as soon as both minimum brand beat (`duration`) and Hero readiness (`isReady`) complete,
+ * or once `maxDuration` elapses cleanly.
  */
-export default function VeyncoreLoader({ onComplete, duration = 1800 }) {
+export default function VeyncoreLoader({
+  onComplete,
+  duration = 320,
+  maxDuration = 1000,
+  isReady = true,
+}) {
   const [isFadingOut, setIsFadingOut] = useState(false);
+  const [minElapsed, setMinElapsed] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const finishedRef = useRef(false);
+  const completeTimerRef = useRef(null);
 
   // Lock body scroll while loader is visible
   useEffect(() => {
@@ -16,21 +26,33 @@ export default function VeyncoreLoader({ onComplete, duration = 1800 }) {
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = originalOverflow;
+      if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     };
   }, []);
 
   const handleFinish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     setIsFadingOut(true);
-    const completeTimer = setTimeout(() => {
+    completeTimerRef.current = setTimeout(() => {
       if (onComplete) onComplete();
-    }, 280);
-    return () => clearTimeout(completeTimer);
+    }, 180);
   }, [onComplete]);
 
   useEffect(() => {
-    const timer = setTimeout(handleFinish, duration);
-    return () => clearTimeout(timer);
-  }, [duration, handleFinish]);
+    const minTimer = setTimeout(() => setMinElapsed(true), duration);
+    const maxTimer = setTimeout(() => setTimedOut(true), Math.max(duration, maxDuration));
+    return () => {
+      clearTimeout(minTimer);
+      clearTimeout(maxTimer);
+    };
+  }, [duration, maxDuration]);
+
+  useEffect(() => {
+    if ((minElapsed && isReady) || timedOut) {
+      handleFinish();
+    }
+  }, [minElapsed, isReady, timedOut, handleFinish]);
 
   return (
     <div

@@ -1,7 +1,9 @@
 import React from 'react';
 import StoreFront from '@/components/StoreFront/StoreFront';
-import { API_BASE_URL } from '@/lib/constants';
-import { filterAndSortHeroSlides, buildHeroImageSources } from '@/lib/siteContentCache';
+import {
+  fetchInitialStorefrontContent,
+  buildHeroImageSources,
+} from '@/lib/siteContentCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,35 +45,16 @@ export const metadata = {
   },
 };
 
-async function fetchInitialSelectsHeroSlides() {
-  const candidates = [API_BASE_URL];
-  if (API_BASE_URL !== 'https://api.veyncore.in') {
-    candidates.push('https://api.veyncore.in');
-  }
-
-  for (const base of candidates) {
-    try {
-      const res = await fetch(`${base}/api/content/heroSlides`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(1500),
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const json = await res.json();
-      if (json?.success && Array.isArray(json.data)) {
-        return filterAndSortHeroSlides(json.data, 'VEYN-SELECTS');
-      }
-    } catch {
-      // Fallback silently to client fetch
-    }
-  }
-  return [];
-}
-
 export default async function HomePage() {
-  const initialHeroSlides = await fetchInitialSelectsHeroSlides();
-  const primaryHeroSources = initialHeroSlides[0]?.image
-    ? buildHeroImageSources(initialHeroSlides[0].image)
+  const {
+    allHeroSlides,
+    selectsHeroSlides,
+    subcategories,
+    announcements,
+  } = await fetchInitialStorefrontContent();
+
+  const primaryHeroSources = selectsHeroSlides[0]?.image
+    ? buildHeroImageSources(selectsHeroSlides[0].image)
     : null;
 
   return (
@@ -86,7 +69,13 @@ export default async function HomePage() {
           fetchPriority="high"
         />
       )}
-      <StoreFront initialCategory="VEYN-SELECTS" initialHeroSlides={initialHeroSlides} />
+      <StoreFront
+        initialCategory="VEYN-SELECTS"
+        initialHeroSlides={selectsHeroSlides}
+        initialAllHeroSlides={allHeroSlides}
+        initialSubcategories={subcategories}
+        initialAnnouncements={announcements}
+      />
     </>
   );
 }

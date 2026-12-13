@@ -337,7 +337,7 @@ export default function ObjectsHero({
                       height={405}
                       loading={shouldEagerLoad ? 'eager' : 'lazy'}
                       fetchPriority={isLCP || isVisibleTransitionTarget ? 'high' : 'low'}
-                      decoding={isLCP || isVisibleTransitionTarget ? 'auto' : 'async'}
+                      decoding={isLCP ? 'sync' : isVisibleTransitionTarget ? 'auto' : 'async'}
                       onLoad={isLCP ? notifyPrimaryImageReady : undefined}
                       onError={isLCP ? notifyPrimaryImageReady : undefined}
                     />

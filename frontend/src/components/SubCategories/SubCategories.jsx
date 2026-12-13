@@ -8,6 +8,7 @@ import { fetchProductsWithRetry } from '@/lib/productsApi';
 import {
   fetchSubcategoriesCached,
   invalidateSubcategoriesCacheEntry,
+  seedSubcategoriesCache,
 } from '@/lib/siteContentCache';
 import './SubCategories.css';
 
@@ -154,17 +155,40 @@ function fetchSubcategoriesData({ force = false } = {}) {
   });
 }
 
-function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecondary = true }) {
+function SubCategoriesInner({
+  activeMainCategory = 'VEYN-SELECTS',
+  canFetchSecondary = true,
+  initialSubcategories = null,
+}) {
+  const ssrSubcategories =
+    Array.isArray(initialSubcategories) && initialSubcategories.length > 0 ? initialSubcategories : null;
+  if (typeof window !== 'undefined' && ssrSubcategories) {
+    const activeSsr = ssrSubcategories.filter((item) => item && item.active !== false);
+    if (activeSsr.length > 0 && (!Array.isArray(cachedSubcategories) || cachedSubcategories.length === 0)) {
+      cachedSubcategories = activeSsr;
+      cachedSubcategoriesTimestamp = Date.now();
+      cachedSubcategoriesVersion = getStoredSubcategoriesVersion();
+      seedSubcategoriesCache(activeSsr, cachedSubcategoriesVersion);
+    }
+  }
+
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [dynamicSubcategories, setDynamicSubcategories] = useState(
-    () => (hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0 ? cachedSubcategories : [])
-  );
+  const [dynamicSubcategories, setDynamicSubcategories] = useState(() => {
+    if (ssrSubcategories) {
+      return ssrSubcategories.filter((item) => item && item.active !== false);
+    }
+    if (hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0) {
+      return cachedSubcategories;
+    }
+    return [];
+  });
   const [productCatalog, setProductCatalog] = useState([]);
-  const [isLoading, setIsLoading] = useState(
-    () => !(hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0)
-  );
+  const [isLoading, setIsLoading] = useState(() => {
+    if (ssrSubcategories && ssrSubcategories.length > 0) return false;
+    return !(hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0);
+  });
 
   const containerRef = useRef(null);
   const activeTabRef = useRef(null);
@@ -211,11 +235,12 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecon
     if (freshCached) {
       applySubcategoriesData(freshCached);
       setIsLoading(false);
-      // Silently revalidate once permitted if cache is stale
-      if (canFetchSecondary && Date.now() - cachedSubcategoriesTimestamp > 1000) {
+      // Silently revalidate after Hero settles only once cache ages past initial paint window
+      if (canFetchSecondary && Date.now() - cachedSubcategoriesTimestamp > 15000) {
         loadSubcategories({ force: true, silent: true });
       }
-    } else if (canFetchSecondary) {
+    } else {
+      // Never block initial subcategory navigation behind Hero image load on cold/uncached routes
       loadSubcategories({ force: Boolean(cachedSubcategoriesVersion || getStoredSubcategoriesVersion()) });
     }
 
@@ -290,9 +315,21 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecon
     };
   }, [activeMainCategory, pathname, canFetchSecondary]);
 
-  // Fetch real product catalog after Hero primary media settles to avoid bandwidth contention
+  // Fallback product catalog scan: ONLY needed when Admin has not configured custom subcategories
+  const hasConfiguredCustomTabsForMain = useMemo(
+    () =>
+      (dynamicSubcategories || []).some((sub) => {
+        if (!sub || sub.active === false) return false;
+        const mainCat = sub.mainCategory || 'VEYN-SELECTS';
+        if (mainCat !== activeMainCategory) return false;
+        const idNorm = String(sub.id || '').toLowerCase().trim();
+        return idNorm !== 'home' && idNorm !== 'all-drops' && idNorm !== 'all-drops-obj';
+      }),
+    [dynamicSubcategories, activeMainCategory]
+  );
+
   useEffect(() => {
-    if (!canFetchSecondary) return undefined;
+    if (!canFetchSecondary || isLoading || hasConfiguredCustomTabsForMain) return undefined;
     let isMounted = true;
     const abortController = new AbortController();
 
@@ -318,7 +355,7 @@ function SubCategoriesInner({ activeMainCategory = 'VEYN-SELECTS', canFetchSecon
       isMounted = false;
       abortController.abort();
     };
-  }, [activeMainCategory, canFetchSecondary]);
+  }, [activeMainCategory, canFetchSecondary, isLoading, hasConfiguredCustomTabsForMain]);
 
   const subcategories = useMemo(() => {
     const isObjects = activeMainCategory === 'VEYN-OBJECTS';

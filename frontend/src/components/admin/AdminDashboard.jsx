@@ -1791,10 +1791,6 @@ export default function AdminDashboard() {
         user={user}
         mobileMenuOpen={mobileMenuOpen}
         setMobileMenuOpen={setMobileMenuOpen}
-        onSignOut={() => {
-          logout();
-          router.push('/');
-        }}
       />
 
       {/* Main Layout (Sidebar + Modular Content Views) */}
@@ -1808,6 +1804,10 @@ export default function AdminDashboard() {
           mediaCount={mediaFiles.length}
           onSeedCatalog={handleSeedCatalog}
           onSeedContent={handleSeedContent}
+          onSignOut={() => {
+            logout();
+            router.push('/');
+          }}
         />
 
         <main className="admin-main">

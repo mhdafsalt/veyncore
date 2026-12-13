@@ -13,7 +13,7 @@ import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } fr
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -78,6 +78,7 @@ function ObjectCardItem({ product }) {
   const displaySizes = getProductDisplaySizes(product);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
+  const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
   const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
 
@@ -119,9 +120,13 @@ function ObjectCardItem({ product }) {
         </Link>
 
         {/* Product Badges */}
-        {product.badge && (
-          <span className="obj-all-card__badge">
-            <ProductBadgeContent badge={product.badge} />
+        {displayBadge && (
+          <span
+            className={`obj-all-card__badge ${
+              isAllSoldOut ? 'obj-all-card__badge--sold-out' : ''
+            }`.trim()}
+          >
+            <ProductBadgeContent badge={displayBadge} />
           </span>
         )}
 

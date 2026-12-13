@@ -265,6 +265,11 @@
   line-height: 1.2;
 }
 
+.obj-drop-card__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
+}
+
 /* Quick Add Button / Docked Size Drawer */
 .obj-drop-card__quick-add {
   position: absolute;

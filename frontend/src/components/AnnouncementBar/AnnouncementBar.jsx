@@ -6,7 +6,23 @@ import { API_BASE_URL } from '@/lib/constants';
 import './AnnouncementBar.css';
 
 // In-memory cache preserves announcements across rare unmount/remount transitions (e.g. leaving /admin)
+const ANNOUNCEMENTS_CACHE_TTL_MS = 60 * 1000;
+const ANNOUNCEMENTS_SEEDED_EVENT = 'veyncore:announcements-seeded';
 let cachedAnnouncements = null;
+let cachedAnnouncementsTs = 0;
+
+export function seedAnnouncementsCache(list = []) {
+  if (typeof window === 'undefined' || !Array.isArray(list) || list.length === 0) return;
+  const normalized = list
+    .map((item) => (typeof item === 'string' ? item : item?.text))
+    .filter(Boolean);
+  if (normalized.length === 0) return;
+  cachedAnnouncements = normalized;
+  cachedAnnouncementsTs = Date.now();
+  try {
+    window.dispatchEvent(new CustomEvent(ANNOUNCEMENTS_SEEDED_EVENT, { detail: normalized }));
+  } catch (_) {}
+}
 
 function areListsEqual(a, b) {
   if (a === b) return true;
@@ -23,37 +39,68 @@ export default function AnnouncementBar() {
 
   const [announcements, setAnnouncements] = useState(() => cachedAnnouncements || []);
 
-  // Fetch dynamic announcements from backend once on mount (revalidates silently if cached)
+  // Fetch dynamic announcements from backend once on mount (skips redundant initial call when freshly SSR-seeded)
   useEffect(() => {
     if (isAdminRoute) return undefined;
 
     let isMounted = true;
     const controller = new AbortController();
 
+    if (Array.isArray(cachedAnnouncements) && cachedAnnouncements.length > 0) {
+      setAnnouncements((prev) => (areListsEqual(prev, cachedAnnouncements) ? prev : cachedAnnouncements));
+    }
+
+    const handleSeeded = (evt) => {
+      const list = evt?.detail;
+      if (isMounted && Array.isArray(list) && list.length > 0) {
+        setAnnouncements((prev) => (areListsEqual(prev, list) ? prev : list));
+      }
+    };
+    window.addEventListener(ANNOUNCEMENTS_SEEDED_EVENT, handleSeeded);
+
+    const isFreshCache =
+      Array.isArray(cachedAnnouncements) &&
+      cachedAnnouncements.length > 0 &&
+      Date.now() - cachedAnnouncementsTs < ANNOUNCEMENTS_CACHE_TTL_MS;
+
     const fetchAnnouncements = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/content/announcements?t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
-          const activeList = data.data
-            .filter((a) => a.active !== false)
-            .map((a) => a.text)
-            .filter(Boolean);
-          cachedAnnouncements = activeList;
-          setAnnouncements((prev) => (areListsEqual(prev, activeList) ? prev : activeList));
+      const suffix = `/api/content/announcements?t=${Date.now()}`;
+      const urls = [`${API_BASE_URL}${suffix}`];
+      if (API_BASE_URL !== 'https://api.veyncore.in') {
+        urls.push(`https://api.veyncore.in${suffix}`);
+      }
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, {
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          const data = await res.json();
+          if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
+            const activeList = data.data
+              .filter((a) => a.active !== false)
+              .map((a) => a.text)
+              .filter(Boolean);
+            cachedAnnouncements = activeList;
+            cachedAnnouncementsTs = Date.now();
+            setAnnouncements((prev) => (areListsEqual(prev, activeList) ? prev : activeList));
+            return;
+          }
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
         }
-      } catch (err) {
-        // Silently continue
       }
     };
 
-    fetchAnnouncements();
+    if (!isFreshCache) {
+      fetchAnnouncements();
+    }
+
     return () => {
       isMounted = false;
       controller.abort();
+      window.removeEventListener(ANNOUNCEMENTS_SEEDED_EVENT, handleSeeded);
     };
   }, [isAdminRoute]);
 

@@ -86,6 +86,8 @@ export default function RootLayout({ children }) {
         <link rel="apple-touch-icon" href="/icons/favicon.svg" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://api.veyncore.in" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://api.veyncore.in" />
         <link rel="preconnect" href="https://res.cloudinary.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
         {/* Preload critical Veyncore Loader SVG Logo for instant Frame-0 intro */}

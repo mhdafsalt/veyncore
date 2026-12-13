@@ -144,6 +144,7 @@ export default function AdminSidebar({
   mediaCount = 0,
   onSeedCatalog,
   onSeedContent,
+  onSignOut,
 }) {
   const getCount = (key) => {
     if (!key) return null;
@@ -189,20 +190,33 @@ export default function AdminSidebar({
         className={`admin-sidebar ${mobileMenuOpen ? 'admin-sidebar--mobile-open' : ''}`}
         aria-label="Admin sidebar navigation"
       >
-        <div>
-          {/* Mobile Header Inside Drawer */}
-          <div className="admin-sidebar__mobile-header">
-            <span className="admin-sidebar__mobile-title">MENU SECTIONS</span>
-            <button
-              type="button"
-              className="admin-sidebar__mobile-close"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="Close menu"
+        {/* Mobile Header Inside Drawer */}
+        <div className="admin-sidebar__mobile-header">
+          <span className="admin-sidebar__mobile-title">MENU SECTIONS</span>
+          <button
+            type="button"
+            className="admin-sidebar__mobile-close"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close menu"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              ✕
-            </button>
-          </div>
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
 
+        <div className="admin-sidebar__body">
           {/* Navigation Items List */}
           <nav className="admin-sidebar__menu" aria-label="Admin console navigation">
             {NAV_ITEMS.map((item) => {
@@ -232,47 +246,79 @@ export default function AdminSidebar({
 
         {/* Sidebar Footer */}
         <div className="admin-sidebar__footer">
-          <Link
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="admin-sidebar__live-site-btn"
-            title="Open Live Website in a new tab"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="admin-sidebar__live-icon"
-              aria-hidden="true"
+          <div className="admin-sidebar__footer-actions">
+            <Link
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="admin-sidebar__live-site-btn"
+              title="Open Live Website in a new tab"
             >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="2" y1="12" x2="22" y2="12" />
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-            </svg>
-            <span>Live website</span>
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="admin-sidebar__external-icon"
-              aria-hidden="true"
-            >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-          </Link>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="admin-sidebar__live-icon"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <line x1="2" y1="12" x2="22" y2="12" />
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+              </svg>
+              <span>Live website</span>
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="admin-sidebar__external-icon"
+                aria-hidden="true"
+              >
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                <polyline points="15 3 21 3 21 9" />
+                <line x1="10" y1="14" x2="21" y2="3" />
+              </svg>
+            </Link>
+
+            {typeof onSignOut === 'function' && (
+              <button
+                type="button"
+                className="admin-sidebar__signout-btn"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onSignOut();
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="admin-sidebar__signout-icon"
+                  aria-hidden="true"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span>Sign out</span>
+              </button>
+            )}
+          </div>
+
           <div className="admin-sidebar__status-pill">
             <span className="admin-sidebar__status-dot" />
             <span>API Online &bull; v2.0</span>

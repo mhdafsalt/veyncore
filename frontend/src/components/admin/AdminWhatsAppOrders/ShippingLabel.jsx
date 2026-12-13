@@ -99,7 +99,15 @@ export default function ShippingLabel({
       {/* Top Carrier Header Strip */}
       <header className="veyncore-label__header">
         <div className="veyncore-label__brand-block">
-          <span className="veyncore-label__brand">{senderName.toUpperCase()}</span>
+          <img
+            src="/images/veyncoreLogo_black.svg"
+            alt="VEYNCORE"
+            className="veyncore-label__brand-logo"
+            width={136}
+            height={18}
+            loading="eager"
+            decoding="sync"
+          />
           <span className="veyncore-label__doc-type">DISPATCH SHIPPING LABEL</span>
         </div>
         <div className="veyncore-label__badge-col">

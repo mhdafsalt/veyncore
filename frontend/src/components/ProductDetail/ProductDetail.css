@@ -258,6 +258,11 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
+.product-gallery__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
+}
+
 .product-gallery__badge-icon,
 .product-gallery__badge .product-badge__new-star {
   transform-origin: center center;
@@ -1676,6 +1681,11 @@
   gap: 4px;
   padding: 4px 8px;
   border-radius: 2px;
+}
+
+.product-related-card__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
 }
 
 .product-related-card__content {

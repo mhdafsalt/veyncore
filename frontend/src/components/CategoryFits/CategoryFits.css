@@ -265,6 +265,11 @@
   z-index: 2;
 }
 
+.fit-card__badge--sold-out {
+  background-color: #8b1e24;
+  color: #ffffff;
+}
+
 /* Card Navigation Arrows */
 .fit-card__nav-button {
   position: absolute;

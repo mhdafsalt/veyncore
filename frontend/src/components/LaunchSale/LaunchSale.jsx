@@ -193,10 +193,14 @@ function LaunchSaleCard({ saleItem, onExpire }) {
           </div>
         </Link>
 
-        {/* Promotional Sale Discount Badge (Red Background, White Text) */}
-        {saleItem.discountPercentage && (
-          <span className="all-drops-card__badge all-drops-card__badge--launch-sale">
-            {saleItem.discountPercentage}% OFF
+        {/* Promotional Sale Discount / Sold Out Badge */}
+        {(isAllSoldOut || saleItem.discountPercentage) && (
+          <span
+            className={`all-drops-card__badge ${
+              isAllSoldOut ? 'all-drops-card__badge--sold-out' : 'all-drops-card__badge--launch-sale'
+            }`}
+          >
+            {isAllSoldOut ? 'SOLD OUT' : `${saleItem.discountPercentage}% OFF`}
           </span>
         )}
 

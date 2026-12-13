@@ -12,12 +12,16 @@ export default function VeynObjects({
   onSizeCardChange,
   initialHeroSlides = null,
   initialObjectsProducts = null,
+  onHeroPrimaryImageReady = null,
 } = {}) {
   const [objectsHeroImageReady, setObjectsHeroImageReady] = useState(false);
 
   const handleHeroPrimaryImageReady = useCallback(() => {
     setObjectsHeroImageReady(true);
-  }, []);
+    if (typeof onHeroPrimaryImageReady === 'function') {
+      onHeroPrimaryImageReady();
+    }
+  }, [onHeroPrimaryImageReady]);
 
   return (
     <div className="veyn-objects-home">
