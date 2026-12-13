@@ -21,6 +21,8 @@ export default function OrderDetailsModal({
   ALLOWED_ORDER_TRANSITIONS,
   updatingOrderId,
   onUpdateStatus,
+  statusError = '',
+  onDismissStatusError,
   getPaymentMethodInfo,
   getPaymentStatusLabel,
   getOrderRetentionSummary,
@@ -485,6 +487,22 @@ export default function OrderDetailsModal({
                       </div>
                     )}
                   </div>
+
+                  {statusError && (
+                    <div className="admin-order-card__error admin-order-card__error--modal" role="alert">
+                      <span>{statusError}</span>
+                      {typeof onDismissStatusError === 'function' && (
+                        <button
+                          type="button"
+                          className="admin-order-card__error-close"
+                          onClick={() => onDismissStatusError(selectedOrder._id)}
+                          aria-label="Dismiss status error"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               </>
             ) : (

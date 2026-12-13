@@ -8,13 +8,13 @@ import OrderDetailsModal from './OrderDetailsModal';
 
 const ALLOWED_ORDER_TRANSITIONS = {
   pending: ['confirmed', 'cancelled'],
-  whatsapp_opened: ['confirmed', 'cancelled'],
-  contacted: ['confirmed', 'cancelled'],
-  confirmed: ['processing', 'shipped', 'cancelled'],
+  whatsapp_opened: ['pending', 'confirmed', 'cancelled'],
+  contacted: ['pending', 'confirmed', 'cancelled'],
+  confirmed: ['pending', 'processing', 'shipped', 'cancelled'],
   processing: ['shipped', 'cancelled'],
   shipped: ['delivered', 'cancelled'],
   delivered: ['cancelled'],
-  cancelled: [],
+  cancelled: ['pending', 'confirmed'],
 };
 
 const STATUS_LABELS = {
@@ -136,6 +136,8 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderSortBy, setOrderSortBy] = useState('newest');
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const [statusErrorMap, setStatusErrorMap] = useState({});
+  const [cancelPromptOrder, setCancelPromptOrder] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [senderDetails, setSenderDetails] = useState({
     name: 'VEYNCORE',
@@ -259,33 +261,83 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
     fetchClicks();
   }, [fetchOrders, fetchClicks]);
 
-  // Update Order Status Handler with Backend State Transition Enforcement
-  const handleUpdateStatus = async (orderId, newStatus) => {
+  const dismissOrderError = useCallback((orderId) => {
+    setStatusErrorMap((prev) => {
+      if (!prev[orderId]) return prev;
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+  }, []);
+
+  // Persistent Order Status Update with atomic state merge & non-blocking per-card feedback
+  const executeStatusUpdate = async (orderId, newStatus) => {
+    if (!orderId || !newStatus || updatingOrderId === orderId) return false;
+
     try {
       setUpdatingOrderId(orderId);
+      dismissOrderError(orderId);
       const headers = getAuthHeaders ? getAuthHeaders() : { 'Content-Type': 'application/json' };
       const res = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
         method: 'PATCH',
         headers,
         body: JSON.stringify({ status: newStatus }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
+        const updatedFields = data.data && typeof data.data === 'object' ? data.data : {};
         setOrders((prev) =>
-          prev.map((ord) => (ord._id === orderId ? { ...ord, status: newStatus } : ord))
+          prev.map((ord) =>
+            ord._id === orderId
+              ? { ...ord, ...updatedFields, status: updatedFields.status || newStatus }
+              : ord
+          )
         );
-        if (selectedOrder && selectedOrder._id === orderId) {
-          setSelectedOrder((prev) => ({ ...prev, status: newStatus }));
-        }
-      } else {
-        alert(data.message || 'Status transition rejected.');
+        setSelectedOrder((prev) =>
+          prev && prev._id === orderId
+            ? { ...prev, ...updatedFields, status: updatedFields.status || newStatus }
+            : prev
+        );
+        return true;
       }
-    } catch (err) {
-      alert('Error updating order status. Please check network connection.');
+
+      setStatusErrorMap((prev) => ({
+        ...prev,
+        [orderId]: data?.message || 'Status update rejected by server.',
+      }));
+      return false;
+    } catch (_) {
+      setStatusErrorMap((prev) => ({
+        ...prev,
+        [orderId]: 'Network error updating order status. Previous status retained.',
+      }));
+      return false;
     } finally {
       setUpdatingOrderId(null);
     }
   };
+
+  // Routes Admin status change selections with confirmation guard on cancellation
+  const handleStatusChangeRequest = (orderOrId, newStatus) => {
+    const targetOrder =
+      typeof orderOrId === 'string'
+        ? orders.find((o) => o._id === orderOrId) || selectedOrder
+        : orderOrId;
+
+    if (!targetOrder || !newStatus || newStatus === targetOrder.status) return;
+    if (updatingOrderId === targetOrder._id) return;
+
+    if (newStatus === 'cancelled') {
+      setCancelPromptOrder(targetOrder);
+      return;
+    }
+
+    executeStatusUpdate(targetOrder._id, newStatus);
+  };
+
+  const handleCloseDetailsModal = useCallback(() => {
+    setSelectedOrder(null);
+  }, []);
 
   // Filtered & Sorted Orders
   const filteredOrders = useMemo(() => {
@@ -585,9 +637,16 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                 const items = Array.isArray(ord.items) ? ord.items : [];
                 const totalUnits = items.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
 
+                const currentStatus = ord.status || 'pending';
+                const statusOptions = [
+                  currentStatus,
+                  ...allowedNext.filter((st) => st !== currentStatus),
+                ];
+                const statusError = statusErrorMap[ord._id];
+
                 return (
                   <article key={ord._id || ord.orderNumber} className="admin-order-card">
-                    {/* Section 1: Order Header */}
+                    {/* Section 1: Order Header + Status Dropdown */}
                     <header className="admin-order-card__header">
                       <div className="admin-order-card__header-left">
                         <span className="admin-order-card__ref">#{ord.orderNumber}</span>
@@ -605,11 +664,46 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                       </div>
 
                       <div className="admin-order-card__header-right">
-                        <span className={`admin-order-status-badge admin-order-status-badge--${ord.status || 'pending'}`}>
-                          {STATUS_LABELS[ord.status] || ord.status}
+                        <span className={`admin-order-status-badge admin-order-status-badge--${currentStatus}`}>
+                          {STATUS_LABELS[currentStatus] || currentStatus}
                         </span>
+
+                        <div className="admin-order-header-control">
+                          <select
+                            className={`admin-order-status-select admin-order-header-select admin-order-header-select--${currentStatus}`}
+                            value={currentStatus}
+                            disabled={isUpdating}
+                            onChange={(e) => handleStatusChangeRequest(ord, e.target.value)}
+                            aria-label={`Change status for order ${ord.orderNumber}`}
+                          >
+                            {statusOptions.map((st) => (
+                              <option key={st} value={st}>
+                                {STATUS_LABELS[st] || st}
+                              </option>
+                            ))}
+                          </select>
+                          {isUpdating && (
+                            <span className="admin-order-saving-hint" aria-live="polite">
+                              Saving...
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </header>
+
+                    {statusError && (
+                      <div className="admin-order-card__error" role="alert">
+                        <span>{statusError}</span>
+                        <button
+                          type="button"
+                          className="admin-order-card__error-close"
+                          onClick={() => dismissOrderError(ord._id)}
+                          aria-label="Dismiss status error"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
 
                     {/* Main 3-Column Information Grid */}
                     <div className="admin-order-card__grid">
@@ -850,27 +944,6 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                       </div>
 
                       <div className="admin-order-actions-cell">
-                        {allowedNext.length > 0 && (
-                          <select
-                            className="admin-order-status-select"
-                            value=""
-                            disabled={isUpdating}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleUpdateStatus(ord._id, e.target.value);
-                              }
-                            }}
-                            aria-label="Update order status"
-                          >
-                            <option value="">Update Status...</option>
-                            {allowedNext.map((st) => (
-                              <option key={st} value={st}>
-                                &rarr; Mark as {STATUS_LABELS[st] || st}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-
                         <button
                           type="button"
                           className="admin-btn admin-btn--outline admin-order-details-btn"
@@ -1066,15 +1139,93 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
       )}
 
       {/* =========================================================================
+          CANCELLATION CONFIRMATION MODAL
+          ========================================================================= */}
+      {cancelPromptOrder && (
+        <div
+          className="admin-modal-backdrop admin-order-confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-order-modal-title"
+          onClick={() => {
+            if (updatingOrderId !== cancelPromptOrder._id) {
+              setCancelPromptOrder(null);
+            }
+          }}
+        >
+          <div
+            className="admin-modal admin-order-confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="admin-modal__header">
+              <h3 id="cancel-order-modal-title" className="admin-modal__title">
+                Confirm Order Cancellation
+              </h3>
+              <button
+                type="button"
+                className="admin-modal__close"
+                disabled={updatingOrderId === cancelPromptOrder._id}
+                onClick={() => setCancelPromptOrder(null)}
+                aria-label="Close cancellation dialog"
+              >
+                ×
+              </button>
+            </div>
+            <div className="admin-modal__body admin-order-confirm-body">
+              <p className="admin-order-confirm-text">
+                Are you sure you want to cancel order <strong>#{cancelPromptOrder.orderNumber}</strong>{' '}
+                for <strong>{cancelPromptOrder.customer?.name || 'Customer'}</strong>?
+              </p>
+              <div className="admin-order-confirm-note">
+                Reserved or committed inventory for this order will be safely released back to
+                available stock. Payment status ({getPaymentStatusLabel(cancelPromptOrder)}) remains
+                unchanged.
+              </div>
+            </div>
+            <div className="admin-modal__footer admin-order-confirm-footer">
+              <button
+                type="button"
+                className="admin-btn admin-btn--outline"
+                disabled={updatingOrderId === cancelPromptOrder._id}
+                onClick={() => setCancelPromptOrder(null)}
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn--danger admin-order-confirm-cancel-btn"
+                disabled={updatingOrderId === cancelPromptOrder._id}
+                onClick={async () => {
+                  const target = cancelPromptOrder;
+                  const ok = await executeStatusUpdate(target._id, 'cancelled');
+                  if (ok || !target._id) {
+                    setCancelPromptOrder(null);
+                  } else {
+                    setCancelPromptOrder(null);
+                  }
+                }}
+              >
+                {updatingOrderId === cancelPromptOrder._id
+                  ? 'Cancelling...'
+                  : 'Confirm Cancellation'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
           ORDER DETAILS & SHIPPING LABEL DISPATCH MODAL
           ========================================================================= */}
       <OrderDetailsModal
         selectedOrder={selectedOrder}
-        onClose={() => setSelectedOrder(null)}
+        onClose={handleCloseDetailsModal}
         STATUS_LABELS={STATUS_LABELS}
         ALLOWED_ORDER_TRANSITIONS={ALLOWED_ORDER_TRANSITIONS}
         updatingOrderId={updatingOrderId}
-        onUpdateStatus={handleUpdateStatus}
+        onUpdateStatus={(orderId, nextStatus) => handleStatusChangeRequest(orderId, nextStatus)}
+        statusError={selectedOrder ? statusErrorMap[selectedOrder._id] || '' : ''}
+        onDismissStatusError={dismissOrderError}
         getPaymentMethodInfo={getPaymentMethodInfo}
         getPaymentStatusLabel={getPaymentStatusLabel}
         getOrderRetentionSummary={getOrderRetentionSummary}

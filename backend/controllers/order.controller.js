@@ -1226,21 +1226,22 @@ const VALID_PAYMENT_STATUSES = ['unpaid', 'paid', 'cod_pending', 'refunded'];
 
 const ALLOWED_ORDER_TRANSITIONS = {
   pending: ['whatsapp_opened', 'contacted', 'confirmed', 'cancelled'],
-  whatsapp_opened: ['contacted', 'confirmed', 'cancelled'],
-  contacted: ['confirmed', 'cancelled'],
-  confirmed: ['processing', 'shipped', 'cancelled'],
+  whatsapp_opened: ['pending', 'contacted', 'confirmed', 'cancelled'],
+  contacted: ['pending', 'confirmed', 'cancelled'],
+  confirmed: ['pending', 'processing', 'shipped', 'cancelled'],
   processing: ['shipped', 'cancelled'],
   shipped: ['delivered', 'cancelled'],
   delivered: ['cancelled'],
-  cancelled: [], // Terminal state
+  cancelled: ['pending', 'confirmed'], // Reopening cancelled orders validates and re-reserves stock safely
 };
 
 const COMMIT_ORDER_STATUSES = new Set(['confirmed', 'processing', 'shipped', 'delivered']);
+const REOPEN_ORDER_STATUSES = new Set(['pending', 'whatsapp_opened', 'contacted', 'confirmed']);
 
 /**
  * PATCH /api/orders/:id/status
  * Admin route to update order status or payment status with state machine validation
- * and atomic, idempotent inventory reservation commit / release handling.
+ * and atomic, idempotent inventory reservation commit / release / reopen handling.
  */
 export const updateOrderStatus = async (req, res) => {
   try {
@@ -1275,7 +1276,7 @@ export const updateOrderStatus = async (req, res) => {
         if (!allowedNext.includes(cleanStatus)) {
           return res.status(400).json({
             success: false,
-            message: `Invalid status transition: Cannot move order from "${order.status}" to "${cleanStatus}". Allowed transitions: ${allowedNext.join(', ') || 'None (terminal)'}.`,
+            message: `Invalid status transition: Cannot move order from "${order.status}" to "${cleanStatus}". Allowed transitions: ${allowedNext.join(', ') || 'None'}.`,
           });
         }
         statusChanged = true;
@@ -1332,6 +1333,73 @@ export const updateOrderStatus = async (req, res) => {
               }
             }
             order.inventoryStatus = 'released';
+          }
+        }
+      } else if (order.status === 'cancelled' && REOPEN_ORDER_STATUSES.has(cleanStatus)) {
+        // Reopening a cancelled order: re-validate stock availability and reserve atomically before reopening
+        if (order.inventoryStatus === 'released') {
+          const claimedReopen = await Order.findOneAndUpdate(
+            { _id: order._id, status: 'cancelled', inventoryStatus: 'released' },
+            { $set: { inventoryStatus: 'reserved' } },
+            { new: true }
+          );
+
+          if (!claimedReopen) {
+            return res.status(409).json({
+              success: false,
+              code: 'CONCURRENT_UPDATE',
+              message: 'Order status was updated concurrently. Please refresh and try again.',
+            });
+          }
+
+          const releasedEntries = reservations.filter((entry) => entry.state === 'released');
+          const orderedReopenEntries = [...releasedEntries].sort((a, b) =>
+            `${a.productId}-${a.colorId || ''}-${a.variantId || a.size}`.localeCompare(
+              `${b.productId}-${b.colorId || ''}-${b.variantId || b.size}`
+            )
+          );
+
+          const newlyReserved = [];
+          for (const entry of orderedReopenEntries) {
+            const reservedProduct = await atomicReserveStock(entry);
+            if (!reservedProduct) {
+              await rollbackReservedEntries(newlyReserved);
+              await Order.updateOne(
+                { _id: order._id },
+                { $set: { inventoryStatus: 'released' } }
+              );
+              const label =
+                entry.inventoryMode === 'color_size' && entry.colorName
+                  ? `${entry.colorName} / Size ${entry.size}`
+                  : `Size ${entry.size}`;
+              return res.status(409).json({
+                success: false,
+                code: 'INSUFFICIENT_STOCK',
+                message: `Cannot reopen order #${order.orderNumber}: "${entry.title || 'Product'}" (${label}) no longer has sufficient available stock.`,
+              });
+            }
+            newlyReserved.push(entry);
+          }
+
+          if (COMMIT_ORDER_STATUSES.has(cleanStatus)) {
+            await Order.updateOne(
+              { _id: order._id },
+              { $set: { inventoryStatus: 'committed' } }
+            );
+            for (const entry of orderedReopenEntries) {
+              await atomicCommitReservedStock(entry);
+              entry.state = 'committed';
+              entry.committedAt = now;
+              entry.releasedAt = null;
+            }
+            order.inventoryStatus = 'committed';
+          } else {
+            for (const entry of orderedReopenEntries) {
+              entry.state = 'reserved';
+              entry.reservedAt = now;
+              entry.releasedAt = null;
+            }
+            order.inventoryStatus = 'reserved';
           }
         }
       } else if (COMMIT_ORDER_STATUSES.has(cleanStatus)) {
