@@ -318,11 +318,6 @@ export default function AdminSidebar({
               </button>
             )}
           </div>
-
-          <div className="admin-sidebar__status-pill">
-            <span className="admin-sidebar__status-dot" />
-            <span>API Online &bull; v2.0</span>
-          </div>
         </div>
       </aside>
     </>

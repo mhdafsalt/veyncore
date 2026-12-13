@@ -5,32 +5,27 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--admin-border, #e2e8f0);
-  padding: 0 28px;
+  padding: 0 28px 0 24px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 60;
-  gap: 16px;
+  gap: 14px;
   width: 100%;
   box-sizing: border-box;
 }
 
-.admin-topbar__brand-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
 .admin-topbar__divider {
+  display: none;
   width: 1px;
   height: 22px;
   background-color: var(--admin-border, #e2e8f0);
   flex-shrink: 0;
+  order: 4;
 }
 
 .admin-topbar__logo {
@@ -40,16 +35,8 @@
   object-fit: contain;
   flex-shrink: 0;
   display: block;
-}
-
-.admin-topbar__right {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
+  order: 1;
+  margin-right: auto;
 }
 
 .admin-topbar__user {
@@ -58,6 +45,7 @@
   align-items: flex-end;
   text-align: right;
   min-width: 0;
+  order: 2;
 }
 
 .admin-topbar__user-email {
@@ -95,6 +83,8 @@
   border: 1px solid transparent;
   white-space: nowrap;
   line-height: 1;
+  order: 3;
+  flex-shrink: 0;
 }
 
 .admin-topbar__btn--black {
@@ -128,18 +118,18 @@
   width: 36px;
   height: 36px;
   background: transparent;
-  border: 1px solid #e2e8f0;
+  border: none;
   border-radius: 8px;
   color: #0f172a;
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  order: 5;
+  transition: background-color 0.15s ease;
 }
 
 .admin-mobile-menu-btn:hover {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.05);
 }
 
 .admin-mobile-burger {
@@ -177,15 +167,20 @@
     display: flex;
   }
 
+  .admin-topbar__divider {
+    display: block;
+  }
+
   .admin-topbar {
     padding: 0 18px;
     height: 54px;
     max-width: 100%;
     overflow-x: hidden;
+    gap: 12px;
   }
 
   .admin-topbar__user-email {
-    max-width: 140px;
+    max-width: clamp(110px, 22vw, 150px);
   }
 
   .admin-topbar__logo {
@@ -198,18 +193,20 @@
     display: none !important;
   }
 
-  .admin-topbar {
-    padding: 0 14px;
-    height: 52px;
-    gap: 10px;
+  .admin-topbar__divider {
+    display: none !important;
   }
 
-  .admin-topbar__brand-group {
+  .admin-topbar {
+    justify-content: flex-start;
+    padding: 0 16px;
+    height: 52px;
     gap: 10px;
   }
 
   .admin-topbar__logo {
     height: 16px;
+    margin-right: auto;
   }
 
   .admin-topbar__user {
@@ -219,7 +216,7 @@
 
 @media (max-width: 390px) {
   .admin-topbar {
-    padding: 0 12px;
+    padding: 0 14px;
     gap: 8px;
   }
 
