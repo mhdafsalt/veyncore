@@ -187,18 +187,9 @@ export default function ColorVariantInventoryEditor({
     let chosenName = preset?.name || '';
     let chosenHex = preset?.hex || '#111827';
 
-    if (!chosenName) {
-      const unusedPreset = QUICK_COLOR_PRESETS.find(
-        (p) => !existingNames.has(p.name.toLowerCase())
-      );
-      if (unusedPreset) {
-        chosenName = unusedPreset.name;
-        chosenHex = unusedPreset.hex;
-      } else {
-        let idx = colorVariants.length + 1;
-        while (existingNames.has(`color ${idx}`)) idx += 1;
-        chosenName = `Color ${idx}`;
-      }
+    if (!preset) {
+      chosenName = '';
+      chosenHex = '#111827';
     } else if (existingNames.has(chosenName.toLowerCase())) {
       if (onInventoryError) onInventoryError(`Color "${chosenName}" already exists on this product.`);
       return;
@@ -1140,6 +1131,12 @@ export default function ColorVariantInventoryEditor({
 
       {/* Individual Color Variant Cards */}
       <div className="color-variants-editor__list">
+        {colorVariants.length === 0 && (
+          <div className="color-variants-editor__empty" role="status">
+            <strong>No colors added yet.</strong> Choose a color from Quick colors above (Black, White, Red, Blue, Grey, Beige) or click{' '}
+            <strong>+ Add Color</strong> to enter a custom color. At least one color is required to save in Color Variants mode.
+          </div>
+        )}
         {colorVariants.map((color, colorIndex) => {
           const cSummary = summary.colorVariants.find((s) => s.colorId === color.colorId) || {
             totalPhysicalStock: 0,
@@ -2260,15 +2257,17 @@ export default function ColorVariantInventoryEditor({
       </div>
 
       {/* Bottom Add Another Color Action */}
-      <div className="color-variants-editor__bottom-bar">
-        <button
-          type="button"
-          className="product-modal__inventory-add-btn"
-          onClick={() => handleAddColor(null)}
-        >
-          + Add Another Color
-        </button>
-      </div>
+      {colorVariants.length > 0 && (
+        <div className="color-variants-editor__bottom-bar">
+          <button
+            type="button"
+            className="product-modal__inventory-add-btn"
+            onClick={() => handleAddColor(null)}
+          >
+            + Add Another Color
+          </button>
+        </div>
+      )}
 
       {/* Clean Total Stock Summary */}
       <div className="product-modal__inventory-summary-strip">

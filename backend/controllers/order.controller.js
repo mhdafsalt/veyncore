@@ -728,7 +728,7 @@ export const createOrder = async (req, res) => {
       const rawColorName = String(item.colorName || item.color || '').trim();
       const rawVariantId = String(item.variantId || '').trim();
       const requestedSku = normalizeSku(item.sku || '');
-      const color = rawColorName || String(item.variant || item.fit || 'Standard').trim();
+      const color = rawColorName;
       const handle = String(item.handle || item.productHandle || '').trim();
       const rawId = String(item.productId || item._id || '').trim();
 
@@ -910,7 +910,7 @@ export const createOrder = async (req, res) => {
         itemTotal,
       });
 
-      const resolvedColorName = isColorVariantMode ? variantStatus.colorName : color;
+      const resolvedColorName = isColorVariantMode ? variantStatus.colorName : '';
       const resolvedThumbnail =
         (isColorVariantMode && variantStatus.colorImages?.[0]) ||
         item.thumbnail ||

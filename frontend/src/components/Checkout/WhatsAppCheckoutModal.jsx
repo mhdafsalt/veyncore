@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
 import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
 import { getCartItemLinePricing } from '@/lib/shadesAccessories';
+import { resolveValidItemColorName } from '@/lib/inventoryUtils';
 import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './WhatsAppCheckoutModal.css';
@@ -427,20 +428,17 @@ export default function WhatsAppCheckoutModal() {
           ? Math.round(Number(item.itemTotal))
           : pricing.lineTotal;
       const colour =
-        item.colorName ||
-        (item.color && item.color !== 'Standard' ? item.color : '') ||
-        clientFallback.colorName ||
-        clientFallback.variant ||
-        clientFallback.color ||
-        clientFallback.fit ||
-        'Standard';
+        resolveValidItemColorName(item) ||
+        resolveValidItemColorName(clientFallback);
       const skuVal = item.sku || clientFallback.sku || '';
       const itemAccessories = pricing.selectedAccessories;
 
       lines.push('*PRODUCT DETAILS*');
       lines.push('');
       lines.push(`*Product:* ${item.title || clientFallback.title || 'Product'}`);
-      lines.push(`*Colour:* ${colour}`);
+      if (colour) {
+        lines.push(`*Colour:* ${colour}`);
+      }
       lines.push(`*Size:* ${item.size || clientFallback.size || 'ONE SIZE'}`);
       if (skuVal) {
         lines.push(`*SKU:* ${skuVal}`);
@@ -610,13 +608,14 @@ export default function WhatsAppCheckoutModal() {
         },
         items: items.map((item) => {
           const itemPricing = getCartItemLinePricing(item, parseNumericPrice);
+          const cleanColor = resolveValidItemColorName(item);
           return {
             productId: item.productId || item._id || null,
             handle: item.handle || '',
             title: item.title || 'Product',
-            color: item.colorName || item.variant || item.color || item.fit || 'Standard',
-            colorName: item.colorName || '',
-            colorHex: item.colorHex || '',
+            color: cleanColor,
+            colorName: cleanColor,
+            colorHex: cleanColor || item.colorId ? item.colorHex || '' : '',
             colorId: item.colorId || '',
             variantId: item.variantId || '',
             sku: item.sku || '',
@@ -782,10 +781,7 @@ export default function WhatsAppCheckoutModal() {
             <div className="wa-checkout-items__list">
               {items.map((item, idx) => {
                 const itemPricing = getCartItemLinePricing(item, parseNumericPrice);
-                const displayColor =
-                  item.colorName ||
-                  (item.variant && item.variant !== 'Standard' ? item.variant : '') ||
-                  (item.color && item.color !== 'Standard' ? item.color : '');
+                const displayColor = resolveValidItemColorName(item);
 
                 return (
                   <div

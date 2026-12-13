@@ -448,32 +448,7 @@ export default function ProductModal({
       const existingMainImages = (Array.isArray(prev.images) ? prev.images : [])
         .map((u) => (typeof u === 'string' ? u.trim() : ''))
         .filter(Boolean);
-      const nextColors =
-        existingColors.length > 0
-          ? existingColors
-          : [
-              {
-                colorId: generateStableVariantId('col'),
-                name: 'Black',
-                hex: '#111827',
-                skuPrefix: '',
-                images: existingMainImages,
-                isActive: true,
-                sizeVariants: effectiveSizes.map((sz) => ({
-                  variantId: generateStableVariantId('var'),
-                  size: sz,
-                  sku: generateVariantSku({
-                    productHandle: prev.handle,
-                    productTitle: prev.title,
-                    colorName: 'Black',
-                    size: sz,
-                  }),
-                  stock: 0,
-                  reservedStock: 0,
-                  isActive: true,
-                })),
-              },
-            ];
+      const nextColors = existingColors.length > 0 ? existingColors : [];
 
       const summary = computeInventorySummary({
         inventoryMode: 'color_size',
@@ -487,6 +462,7 @@ export default function ProductModal({
         inventoryMode: 'color_size',
         hasColorVariants: true,
         confirmColorConversion: confirmed || Boolean(prev.confirmColorConversion),
+        availableSizes: String(prev.availableSizes || '').trim() || effectiveSizes.join(', '),
         colorVariants: nextColors,
         images: derivedMedia.images,
         thumbnail: derivedMedia.thumbnail,

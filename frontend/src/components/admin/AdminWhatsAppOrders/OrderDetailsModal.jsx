@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { resolveValidItemColorName } from '@/lib/inventoryUtils';
 import ShippingLabel, { getDefaultStorePhone } from './ShippingLabel';
 
 const formatPrice = (val) => `Rs. ${Number(val || 0).toLocaleString('en-IN')}.00`;
@@ -310,9 +311,7 @@ export default function OrderDetailsModal({
                   <div className="admin-order-detail-items-list">
                     {selectedOrder.items?.map((item, idx) => {
                       const itemThumb = item.thumbnail || item.image;
-                      const itemColor =
-                        item.colorName ||
-                        (item.color && item.color !== 'Standard' ? item.color : 'Standard');
+                      const itemColor = resolveValidItemColorName(item);
                       const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
                       const qty = Math.max(1, Number(item.quantity || 1));
                       const lineTotal =
@@ -337,17 +336,20 @@ export default function OrderDetailsModal({
                           <div className="admin-order-detail-item-main">
                             <div className="admin-order-detail-item-title">{item.title}</div>
                             <div className="admin-order-detail-item-meta">
-                              <span className="admin-order-detail-item-color">
-                                {item.colorHex && (
-                                  <span
-                                    className="admin-order-detail-item-swatch"
-                                    style={{ backgroundColor: item.colorHex }}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                Color: {itemColor}
-                              </span>
-                              <span>| Size: {item.size || 'STD'}</span>
+                              {itemColor && (
+                                <span className="admin-order-detail-item-color">
+                                  {item.colorHex && (
+                                    <span
+                                      className="admin-order-detail-item-swatch"
+                                      style={{ backgroundColor: item.colorHex }}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  Color: {itemColor}
+                                  <span>|</span>
+                                </span>
+                              )}
+                              <span>Size: {item.size || 'STD'}</span>
                               {item.sku && <span>| SKU: {item.sku}</span>}
                               <span>| Qty: {qty}</span>
                             </div>

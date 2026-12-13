@@ -10,6 +10,8 @@ import {
   normalizeSizeName,
   normalizeColorName,
   buildCartLineId,
+  resolveValidItemColorName,
+  normalizeStoredCartItem,
 } from '@/lib/inventoryUtils';
 import {
   getAccessorySelectionSignature,
@@ -197,7 +199,7 @@ export function CartProvider({ children }) {
       if (storedCart) {
         const parsed = JSON.parse(storedCart);
         if (Array.isArray(parsed)) {
-          setCartItems(parsed);
+          setCartItems(parsed.map((entry) => normalizeStoredCartItem(entry)).filter(Boolean));
         }
       }
       const storedDiscount = localStorage.getItem('veyncore_discount');
@@ -343,11 +345,19 @@ export function CartProvider({ children }) {
                 colorId: status.colorId,
                 colorName: status.colorName || cartItem.colorName,
                 color: status.colorName || cartItem.color,
+                variant: status.colorName || cartItem.colorName || '',
                 colorHex: status.colorHex || cartItem.colorHex || '',
                 variantId: status.variantId || cartItem.variantId || '',
                 sku: status.sku || cartItem.sku || '',
               }
-            : {}),
+            : {
+                colorId: '',
+                colorName: '',
+                color: '',
+                variant: '',
+                colorHex: '',
+                ...(status.sku ? { sku: status.sku } : {}),
+              }),
           availableStock: avail,
           maxStock: avail,
           quantity: nextQty,
@@ -388,9 +398,7 @@ export function CartProvider({ children }) {
   const addItem = (item, quantity = 1) => {
     const normalizedSize = normalizeSizeName(item.size || 'ONE SIZE') || 'ONE SIZE';
     const itemColorId = String(item.colorId || '').trim();
-    const itemColorName = normalizeColorName(
-      item.colorName || (item.color && item.color !== 'Standard' ? item.color : '')
-    );
+    const itemColorName = resolveValidItemColorName(item);
     const baseKey = item.productId || item.handle || item.id || 'item';
     const itemAccList = Array.isArray(item.selectedAccessories) ? item.selectedAccessories : [];
     const itemAccSig = getAccessorySelectionSignature(itemAccList);
@@ -411,9 +419,7 @@ export function CartProvider({ children }) {
       if (entrySize !== normalizedSize) return false;
 
       const entryColorId = String(entry.colorId || '').trim();
-      const entryColorName = normalizeColorName(
-        entry.colorName || (entry.color && entry.color !== 'Standard' ? entry.color : '')
-      ).toLowerCase();
+      const entryColorName = resolveValidItemColorName(entry).toLowerCase();
       const hasAnyColor = Boolean(itemColorId || itemColorName || entryColorId || entryColorName);
       if (hasAnyColor) {
         if (itemColorId && entryColorId) {
@@ -542,8 +548,9 @@ export function CartProvider({ children }) {
           size: normalizedSize,
           colorId: itemColorId,
           colorName: itemColorName,
-          colorHex: item.colorHex || '',
-          color: itemColorName || item.color || 'Standard',
+          colorHex: itemColorName || itemColorId ? item.colorHex || '' : '',
+          color: itemColorName,
+          variant: itemColorName,
           variantId: item.variantId || '',
           sku: item.sku || '',
           handle: item.handle || item.productId || item.id,
@@ -654,6 +661,7 @@ export function CartProvider({ children }) {
       setCheckoutItems(
         cartItems.map((item) => {
           const pricing = getCartItemLinePricing(item, parseNumericPrice);
+          const cleanColor = resolveValidItemColorName(item);
           return {
             productId: item.productId || item.id,
             id: item.id,
@@ -664,10 +672,10 @@ export function CartProvider({ children }) {
             fit: item.fit || '',
             swipeCategory: item.swipeCategory || '',
             isObject: Boolean(item.isObject),
-            variant: item.colorName || item.variant || item.fit || item.color || 'Standard',
-            color: item.colorName || item.color || 'Standard',
-            colorName: item.colorName || '',
-            colorHex: item.colorHex || '',
+            variant: cleanColor,
+            color: cleanColor,
+            colorName: cleanColor,
+            colorHex: cleanColor || item.colorId ? item.colorHex || '' : '',
             colorId: item.colorId || '',
             variantId: item.variantId || '',
             sku: item.sku || '',

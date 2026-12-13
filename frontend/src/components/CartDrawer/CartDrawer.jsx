@@ -16,6 +16,7 @@ import {
   getProductDisplaySizes,
   getSizeInventoryStatus,
   buildCartItemFromVariantStatus,
+  resolveValidItemColorName,
 } from '@/lib/inventoryUtils';
 import CouponAccordion from '@/components/CouponAccordion/CouponAccordion';
 import './CartDrawer.css';
@@ -97,7 +98,7 @@ export default function CartDrawer() {
               colorId: firstSizeStatus.colorId || '',
               colorName: firstSizeStatus.colorName || '',
               colorHex: firstSizeStatus.colorHex || '',
-              color: firstSizeStatus.colorName || p.fit || p.subCategory || 'Standard',
+              color: firstSizeStatus.colorName || '',
               variantId: firstSizeStatus.variantId || '',
               sku: firstSizeStatus.sku || '',
               inventoryMode: invSummary.inventoryMode,
@@ -186,31 +187,34 @@ export default function CartDrawer() {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     if (openCheckout) {
       openCheckout(
-        cartItems.map((item) => ({
-          productId: item.productId || item._id || '',
-          id: item.id,
-          title: item.title,
-          handle: item.handle || item.productId || item.id,
-          category: item.category || '',
-          subCategory: item.subCategory || '',
-          fit: item.fit || '',
-          swipeCategory: item.swipeCategory || '',
-          isObject: Boolean(item.isObject),
-          variant: item.colorName || item.variant || item.fit || item.color || 'Standard',
-          color: item.colorName || item.color || 'Standard',
-          colorName: item.colorName || '',
-          colorHex: item.colorHex || '',
-          colorId: item.colorId || '',
-          variantId: item.variantId || '',
-          sku: item.sku || '',
-          size: item.size || 'ONE SIZE',
-          quantity: item.quantity || 1,
-          availableStock: item.availableStock,
-          maxStock: item.maxStock,
-          price: parseNumericPrice(item.price, 1299),
-          image: item.image,
-          url: `${origin}/products/${item.handle || item.productId || item.id}`,
-        })),
+        cartItems.map((item) => {
+          const cleanColor = resolveValidItemColorName(item);
+          return {
+            productId: item.productId || item._id || '',
+            id: item.id,
+            title: item.title,
+            handle: item.handle || item.productId || item.id,
+            category: item.category || '',
+            subCategory: item.subCategory || '',
+            fit: item.fit || '',
+            swipeCategory: item.swipeCategory || '',
+            isObject: Boolean(item.isObject),
+            variant: cleanColor,
+            color: cleanColor,
+            colorName: cleanColor,
+            colorHex: cleanColor || item.colorId ? item.colorHex || '' : '',
+            colorId: item.colorId || '',
+            variantId: item.variantId || '',
+            sku: item.sku || '',
+            size: item.size || 'ONE SIZE',
+            quantity: item.quantity || 1,
+            availableStock: item.availableStock,
+            maxStock: item.maxStock,
+            price: parseNumericPrice(item.price, 1299),
+            image: item.image,
+            url: `${origin}/products/${item.handle || item.productId || item.id}`,
+          };
+        }),
         'cart_drawer'
       );
     }
@@ -318,22 +322,26 @@ export default function CartDrawer() {
                         </div>
 
                         <p className="cart-drawer__item-variant">
-                          {item.colorName ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginRight: '8px' }}>
-                              <span
-                                style={{
-                                  width: '9px',
-                                  height: '9px',
-                                  borderRadius: '50%',
-                                  backgroundColor: item.colorHex || '#111827',
-                                  border: '1px solid rgba(0,0,0,0.2)',
-                                  display: 'inline-block',
-                                }}
-                                aria-hidden="true"
-                              />
-                              Color: {item.colorName} &bull;
-                            </span>
-                          ) : null}
+                          {(() => {
+                            const displayColor = resolveValidItemColorName(item);
+                            if (!displayColor) return null;
+                            return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginRight: '8px' }}>
+                                <span
+                                  style={{
+                                    width: '9px',
+                                    height: '9px',
+                                    borderRadius: '50%',
+                                    backgroundColor: item.colorHex || '#111827',
+                                    border: '1px solid rgba(0,0,0,0.2)',
+                                    display: 'inline-block',
+                                  }}
+                                  aria-hidden="true"
+                                />
+                                Color: {displayColor} &bull;
+                              </span>
+                            );
+                          })()}
                           Size: {item.size || 'ONE SIZE'}
                           {item.sku ? ` • SKU: ${item.sku}` : ''}
                         </p>

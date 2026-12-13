@@ -950,6 +950,73 @@ export const buildCartLineId = (
   return accSig ? `${baseLine}::acc=${accSig}` : baseLine;
 };
 
+const NON_COLOR_PLACEHOLDERS = new Set([
+  'standard',
+  'one size',
+  'default',
+  'none',
+  'n/a',
+  'na',
+]);
+
+/**
+ * Returns a clean, explicit color name for a cart/order item, or '' when no real
+ * color variant is configured. Rejects placeholder labels ('Standard', etc.) and
+ * product classification metadata (fit, subCategory, category, swipeCategory) unless
+ * backed by an explicit colorId or variantId.
+ */
+export const resolveValidItemColorName = (item) => {
+  if (!item || typeof item !== 'object') return '';
+  const hasVariantIdentity = Boolean(
+    String(item.colorId || '').trim() || String(item.variantId || '').trim()
+  );
+
+  const metadataValues = new Set();
+  if (!hasVariantIdentity) {
+    [item.fit, item.subCategory, item.category, item.swipeCategory].forEach((val) => {
+      const clean = normalizeColorName(val).toLowerCase();
+      if (clean) metadataValues.add(clean);
+    });
+  }
+
+  const candidates = [item.colorName, item.color, item.variant];
+  for (const raw of candidates) {
+    const clean = normalizeColorName(raw);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (NON_COLOR_PLACEHOLDERS.has(lower)) continue;
+    if (metadataValues.has(lower)) continue;
+    return clean;
+  }
+  return '';
+};
+
+/**
+ * Normalizes a persisted cart entry without discarding items, quantities,
+ * sizes, prices, accessories, or genuine color variant selections.
+ */
+export const normalizeStoredCartItem = (item) => {
+  if (!item || typeof item !== 'object') return item;
+  const cleanColorName = resolveValidItemColorName(item);
+  if (!cleanColorName && !String(item.colorId || '').trim()) {
+    return {
+      ...item,
+      colorId: '',
+      colorName: '',
+      colorHex: '',
+      color: '',
+      variant: '',
+    };
+  }
+  const resolvedName = cleanColorName || normalizeColorName(item.colorName || '');
+  return {
+    ...item,
+    colorName: resolvedName,
+    color: resolvedName,
+    variant: resolvedName,
+  };
+};
+
 export const buildCartItemFromVariantStatus = (product, status, size, overrides = {}) => {
   const productKey = product?._id || product?.productId || product?.id || product?.handle || 'item';
   const resolvedSize = normalizeSizeName(size || status?.size || 'ONE SIZE') || 'ONE SIZE';
@@ -990,13 +1057,13 @@ export const buildCartItemFromVariantStatus = (product, status, size, overrides 
     swipeCategory: product?.swipeCategory || '',
     isObject: Boolean(product?.isObject || product?.category === 'VEYN-OBJECTS'),
     size: resolvedSize,
-    color: colorName || overrides.color || product?.fit || product?.subCategory || 'Standard',
+    color: colorName,
     colorName,
     colorHex,
     colorId,
     variantId,
     sku,
-    variant: colorName || overrides.variant || product?.fit || product?.subCategory || 'Standard',
+    variant: colorName,
     availableStock: status?.availableStock ?? 0,
     maxStock: status?.availableStock ?? 0,
     inventoryMode: status?.inventoryMode || product?.inventoryMode || 'legacy',

@@ -1742,6 +1742,16 @@
   gap: 12px;
 }
 
+.color-variants-editor__empty {
+  padding: 16px;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .color-variant-card {
   background: #ffffff;
   border: 1px solid #cbd5e1;

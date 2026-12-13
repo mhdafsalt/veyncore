@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { WHATSAPP_NUMBER } from '@/lib/constants';
+import { resolveValidItemColorName } from '@/lib/inventoryUtils';
 
 const formatCurrency = (val) => {
   const num = Number(val || 0);
@@ -200,9 +201,7 @@ export default function ShippingLabel({
           </thead>
           <tbody>
             {items.map((item, idx) => {
-              const colorLabel =
-                item.colorName ||
-                (item.color && item.color !== 'Standard' ? item.color : 'Standard');
+              const colorLabel = resolveValidItemColorName(item) || '—';
               const accessories = Array.isArray(item.selectedAccessories)
                 ? item.selectedAccessories.filter((acc) => Number(acc?.quantity || 0) > 0)
                 : [];
