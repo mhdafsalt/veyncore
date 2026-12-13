@@ -1,15 +1,32 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { API_BASE_URL } from '@/lib/constants';
 import './AnnouncementBar.css';
 
-export default function AnnouncementBar() {
-  const [announcements, setAnnouncements] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+// In-memory cache preserves announcements across rare unmount/remount transitions (e.g. leaving /admin)
+let cachedAnnouncements = null;
 
-  // Fetch dynamic announcements from backend (purely dynamic from database)
+function areListsEqual(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export default function AnnouncementBar() {
+  const pathname = usePathname();
+  const isAdminRoute = Boolean(pathname && pathname.startsWith('/admin'));
+
+  const [announcements, setAnnouncements] = useState(() => cachedAnnouncements || []);
+
+  // Fetch dynamic announcements from backend once on mount (revalidates silently if cached)
   useEffect(() => {
+    if (isAdminRoute) return undefined;
+
     let isMounted = true;
     const controller = new AbortController();
 
@@ -25,14 +42,11 @@ export default function AnnouncementBar() {
             .filter((a) => a.active !== false)
             .map((a) => a.text)
             .filter(Boolean);
-          setAnnouncements(activeList);
+          cachedAnnouncements = activeList;
+          setAnnouncements((prev) => (areListsEqual(prev, activeList) ? prev : activeList));
         }
       } catch (err) {
         // Silently continue
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
       }
     };
 
@@ -41,7 +55,11 @@ export default function AnnouncementBar() {
       isMounted = false;
       controller.abort();
     };
-  }, []);
+  }, [isAdminRoute]);
+
+  if (isAdminRoute) {
+    return null;
+  }
 
   // If no dynamic announcements exist in database, reserve layout space to prevent CLS
   if (!announcements || announcements.length === 0) {

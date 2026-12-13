@@ -2,13 +2,18 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   fetchHeroSlides,
   getCachedHeroSlides,
   seedHeroSlidesCache,
   buildHeroImageSources,
   areHeroSlidesEqual,
+  getVisibleHeroSlideCount,
+  scheduleOtherHeroWarmup,
 } from '@/lib/siteContentCache';
+import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
+import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
 import './HeroSection.css';
 
 export default function HeroSection({
@@ -36,7 +41,9 @@ export default function HeroSection({
   });
   const [primaryImageReady, setPrimaryImageReady] = useState(false);
 
+  const pathname = usePathname();
   const primaryImgRef = useRef(null);
+  const trackRef = useRef(null);
   const slidesNotifiedRef = useRef(false);
   const imageNotifiedRef = useRef(false);
 
@@ -51,6 +58,7 @@ export default function HeroSection({
     if (!imageNotifiedRef.current) {
       imageNotifiedRef.current = true;
       setPrimaryImageReady(true);
+      scheduleOtherHeroWarmup('VEYN-SELECTS');
       if (typeof onHeroPrimaryImageReady === 'function') onHeroPrimaryImageReady();
     }
   }, [onHeroPrimaryImageReady]);
@@ -139,6 +147,16 @@ export default function HeroSection({
   const isTransitioningRef = useRef(false);
   const touchStartXRef = useRef(0);
   const touchEndXRef = useRef(0);
+
+  const activeTransition = useHeroTransitionController({
+    section: 'VEYN-SELECTS',
+    pathname,
+    slides,
+    isLoading,
+    currentIndex,
+    itemsPerView,
+    trackRef,
+  });
 
   // Responsive items-per-view
   useEffect(() => {
@@ -246,6 +264,7 @@ export default function HeroSection({
               ))}
             </div>
           </div>
+          {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
         </div>
       </section>
     );
@@ -254,6 +273,8 @@ export default function HeroSection({
   if (!slides || slides.length === 0) {
     return null;
   }
+
+  const transitionVisibleCount = activeTransition ? getVisibleHeroSlideCount() : 0;
 
   return (
     <section
@@ -272,6 +293,7 @@ export default function HeroSection({
           onTouchEnd={handleTouchEnd}
         >
           <div
+            ref={trackRef}
             className={`hero-carousel__track ${
               enableTransition ? 'hero-carousel__track--animated' : ''
             }`}
@@ -284,7 +306,12 @@ export default function HeroSection({
               const isLCP = idx === 0;
               const isNearVisible =
                 idx >= currentIndex && idx <= currentIndex + itemsPerView;
-              const shouldEagerLoad = isLCP || (primaryImageReady && isNearVisible);
+              const isVisibleTransitionTarget =
+                Boolean(activeTransition) &&
+                idx >= currentIndex &&
+                idx < currentIndex + transitionVisibleCount;
+              const shouldEagerLoad =
+                isLCP || isVisibleTransitionTarget || (primaryImageReady && isNearVisible);
               const { src, srcSet, sizes } = buildHeroImageSources(slide.image);
 
               return (
@@ -307,8 +334,8 @@ export default function HeroSection({
                       width={341}
                       height={405}
                       loading={shouldEagerLoad ? 'eager' : 'lazy'}
-                      fetchPriority={isLCP ? 'high' : 'low'}
-                      decoding={isLCP ? 'auto' : 'async'}
+                      fetchPriority={isLCP || isVisibleTransitionTarget ? 'high' : 'low'}
+                      decoding={isLCP || isVisibleTransitionTarget ? 'auto' : 'async'}
                       onLoad={isLCP ? notifyPrimaryImageReady : undefined}
                       onError={isLCP ? notifyPrimaryImageReady : undefined}
                     />
@@ -318,6 +345,7 @@ export default function HeroSection({
             })}
           </div>
         </div>
+        {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
       </div>
     </section>
   );

@@ -11,9 +11,11 @@ coverage/
 # Next.js generated files & build outputs
 /frontend/.next/
 /frontend/.next-e2e/
+/frontend/.next-verify/
 /frontend/out/
 .next/
 .next-e2e/
+.next-verify/
 out/
 build/
 dist/

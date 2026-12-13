@@ -6,6 +6,7 @@ import Product, {
   publishDueScheduledProducts,
 } from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
+import SiteContent from '../models/content.model.js';
 import { evaluateCouponCodeFromDB } from './coupon.controller.js';
 import {
   computeInventorySummary,
@@ -1373,6 +1374,98 @@ export const updateOrderStatus = async (req, res) => {
       success: false,
       message: 'Failed to update order status.',
       error: error.message,
+    });
+  }
+};
+
+const DEFAULT_SHIPPING_SENDER = {
+  name: 'VEYNCORE',
+  phone: '',
+  addressLine: '',
+  cityDistrict: '',
+  state: '',
+  pincode: '',
+};
+
+const normalizeSenderSettingsPayload = (raw = {}) => ({
+  name: String(raw.name || 'VEYNCORE').trim().slice(0, 80) || 'VEYNCORE',
+  phone: String(raw.phone || '').trim().slice(0, 24),
+  addressLine: String(raw.addressLine || '').trim().slice(0, 300),
+  cityDistrict: String(raw.cityDistrict || '').trim().slice(0, 100),
+  state: String(raw.state || '').trim().slice(0, 80),
+  pincode: String(raw.pincode || '').replace(/\s/g, '').trim().slice(0, 6),
+});
+
+/**
+ * GET /api/orders/sender-settings
+ * Admin route to fetch persisted VEYNCORE sender/dispatch details for shipping labels
+ */
+export const getSenderSettings = async (req, res) => {
+  try {
+    await connectDB();
+    const doc = await SiteContent.findOne({ key: 'main_site_content' })
+      .select('+shippingSender')
+      .lean();
+
+    const sender = normalizeSenderSettingsPayload(doc?.shippingSender || DEFAULT_SHIPPING_SENDER);
+
+    return res.status(200).json({
+      success: true,
+      data: sender,
+    });
+  } catch (error) {
+    console.error('[Order Controller] Fetch sender settings error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to load sender details.',
+    });
+  }
+};
+
+/**
+ * PUT /api/orders/sender-settings
+ * Admin route to update VEYNCORE sender/dispatch details stored on SiteContent
+ */
+export const updateSenderSettings = async (req, res) => {
+  try {
+    await connectDB();
+    const normalized = normalizeSenderSettingsPayload(req.body || {});
+
+    if (normalized.pincode && !/^[1-9][0-9]{5}$/.test(normalized.pincode)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Sender PIN code must be a valid 6-digit Indian postal code.',
+      });
+    }
+
+    if (normalized.phone) {
+      const digits = normalized.phone.replace(/\D/g, '');
+      if (digits.length < 10) {
+        return res.status(400).json({
+          success: false,
+          message: 'Sender mobile number must contain at least 10 digits.',
+        });
+      }
+    }
+
+    const updated = await SiteContent.findOneAndUpdate(
+      { key: 'main_site_content' },
+      { $set: { shippingSender: normalized } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    )
+      .select('+shippingSender')
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Shipping sender details saved.',
+      data: normalizeSenderSettingsPayload(updated?.shippingSender || normalized),
+    });
+  } catch (error) {
+    console.error('[Order Controller] Update sender settings error:', error.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to save sender details.',
     });
   }
 };

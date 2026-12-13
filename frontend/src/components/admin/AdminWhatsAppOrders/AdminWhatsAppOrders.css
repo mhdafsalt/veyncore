@@ -705,3 +705,792 @@
   line-height: 1.45;
   color: var(--admin-text-muted, #64748b);
 }
+
+/* ==========================================================================
+   Order Dispatch Modal (Details + Shipping Label)
+   ========================================================================== */
+.admin-modal--order-dispatch {
+  max-width: 760px;
+}
+
+.admin-order-modal-header {
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.admin-order-modal-header__left {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-order-modal-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-order-modal-submeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.admin-order-modal-submeta .admin-order-detail-retention {
+  margin-top: 0;
+}
+
+.admin-order-modal-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 3px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.admin-order-modal-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-order-modal-tab:hover {
+  color: #0f172a;
+}
+
+.admin-order-modal-tab--active {
+  background-color: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.15);
+}
+
+.admin-order-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.admin-order-detail-card__header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.admin-order-detail-card__header-row .admin-order-detail-card__heading {
+  margin: 0;
+}
+
+.admin-order-address-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.admin-order-address-text {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: #0f172a;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.admin-order-detail-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-order-detail-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-order-detail-item-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.admin-order-detail-item-meta {
+  font-size: 11.5px;
+  color: #64748b;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.admin-order-detail-item-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-order-detail-item-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  display: inline-block;
+}
+
+.admin-order-detail-item-addons {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #475569;
+  font-weight: 500;
+}
+
+.admin-order-detail-item-price {
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.admin-order-detail-total-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.admin-order-detail-status-row {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-order-modal-footer {
+  justify-content: space-between;
+}
+
+/* ==========================================================================
+   Shipping Label Preview & Sender Settings Form
+   ========================================================================== */
+.admin-shipping-label-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-shipping-label-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.admin-shipping-format-group,
+.admin-shipping-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-shipping-toolbar-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-sender-form {
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-sender-form__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.admin-sender-form__header h5 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #0f172a;
+}
+
+.admin-sender-form__header span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.admin-sender-form__error {
+  padding: 8px 10px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.admin-sender-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-sender-form__full {
+  grid-column: 1 / -1;
+}
+
+.admin-sender-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-shipping-label-stage {
+  background-color: #e2e8f0;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+
+/* Courier Shipping Label Sheet (Screen & Print Shared Base) */
+.veyncore-label {
+  width: 100%;
+  background-color: #ffffff;
+  color: #000000;
+  border: 2px solid #000000;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.35;
+}
+
+.veyncore-label--4x6 {
+  max-width: 4in;
+  padding: 10px;
+  font-size: 11px;
+}
+
+.veyncore-label--a4 {
+  max-width: 660px;
+  padding: 18px;
+  font-size: 13px;
+}
+
+.veyncore-label__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #000000;
+}
+
+.veyncore-label__brand-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.veyncore-label__brand {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #000000;
+  line-height: 1.1;
+}
+
+.veyncore-label--a4 .veyncore-label__brand {
+  font-size: 22px;
+}
+
+.veyncore-label__doc-type {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #000000;
+  margin-top: 2px;
+}
+
+.veyncore-label__badge-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.veyncore-label__pay-tag {
+  border: 2px solid #000000;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #000000;
+  background-color: #ffffff;
+}
+
+.veyncore-label__ref {
+  font-size: 10px;
+  font-weight: 700;
+  color: #000000;
+}
+
+.veyncore-label__routing {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 2px solid #000000;
+}
+
+.veyncore-label__to {
+  padding: 10px 2px;
+  border-bottom: 1.5px solid #000000;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.veyncore-label__section-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #000000;
+  margin-bottom: 4px;
+}
+
+.veyncore-label--a4 .veyncore-label__section-tag {
+  font-size: 10px;
+}
+
+.veyncore-label__to-name {
+  font-size: 15px;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: #000000;
+  line-height: 1.2;
+}
+
+.veyncore-label--a4 .veyncore-label__to-name {
+  font-size: 18px;
+}
+
+.veyncore-label__to-phone {
+  font-size: 12px;
+  font-weight: 800;
+  color: #000000;
+  margin-top: 3px;
+}
+
+.veyncore-label__to-address {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #000000;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.veyncore-label--a4 .veyncore-label__to-address {
+  font-size: 13px;
+}
+
+.veyncore-label__to-region {
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #000000;
+}
+
+.veyncore-label__pin-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.veyncore-label__pin-box {
+  display: inline-block;
+  border: 2px solid #000000;
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #000000;
+  background-color: #ffffff;
+}
+
+.veyncore-label--a4 .veyncore-label__pin-box {
+  font-size: 15px;
+  padding: 3px 10px;
+}
+
+.veyncore-label__zone-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #000000;
+}
+
+.veyncore-label__from {
+  padding: 8px 2px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.veyncore-label__from-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #000000;
+}
+
+.veyncore-label__from-line {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #000000;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.veyncore-label--a4 .veyncore-label__from-line {
+  font-size: 12px;
+}
+
+.veyncore-label__from-missing {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px dashed #64748b;
+  background-color: #f8fafc;
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.veyncore-label__meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 2px solid #000000;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.veyncore-label__meta-cell {
+  padding: 6px;
+  border-right: 1px solid #000000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.veyncore-label__meta-cell:last-child {
+  border-right: none;
+}
+
+.veyncore-label__meta-key {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #000000;
+}
+
+.veyncore-label__meta-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #000000;
+  word-break: break-word;
+}
+
+.veyncore-label--a4 .veyncore-label__meta-val {
+  font-size: 12px;
+}
+
+.veyncore-label__items-wrap {
+  padding: 8px 2px;
+  border-bottom: 2px solid #000000;
+}
+
+.veyncore-label__items-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.veyncore-label__items-table thead {
+  display: table-header-group;
+}
+
+.veyncore-label__items-table th {
+  text-align: left;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 4px 4px;
+  border-top: 1px solid #000000;
+  border-bottom: 1.5px solid #000000;
+  color: #000000;
+}
+
+.veyncore-label__items-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid #cbd5e1;
+  vertical-align: top;
+  font-size: 10.5px;
+  color: #000000;
+  word-break: break-word;
+}
+
+.veyncore-label--a4 .veyncore-label__items-table td {
+  font-size: 12px;
+  padding: 6px 5px;
+}
+
+.veyncore-label__items-table tbody tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.veyncore-label__items-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.veyncore-label__col-idx {
+  width: 22px;
+  font-weight: 700;
+}
+
+.veyncore-label__col-size {
+  width: 48px;
+  font-weight: 700;
+}
+
+.veyncore-label__col-color {
+  width: 68px;
+}
+
+.veyncore-label__col-qty {
+  width: 34px;
+  text-align: right !important;
+  font-weight: 800;
+}
+
+.veyncore-label__item-title {
+  display: block;
+  font-weight: 700;
+  color: #000000;
+}
+
+.veyncore-label__item-sub {
+  display: block;
+  font-size: 9.5px;
+  color: #000000;
+  margin-top: 2px;
+}
+
+.veyncore-label__payment {
+  padding-top: 8px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.veyncore-label__payment-box {
+  border: 2px solid #000000;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background-color: #ffffff;
+}
+
+.veyncore-label__payment-mode {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #000000;
+}
+
+.veyncore-label__payment-status {
+  font-size: 10.5px;
+  margin-top: 2px;
+  color: #000000;
+}
+
+.veyncore-label__payment-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.veyncore-label__collect-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #000000;
+}
+
+.veyncore-label__collect-amount {
+  font-size: 17px;
+  font-weight: 900;
+  color: #000000;
+  line-height: 1.15;
+}
+
+.veyncore-label--a4 .veyncore-label__collect-amount {
+  font-size: 20px;
+}
+
+.veyncore-label__prepaid-unverified {
+  font-size: 11px;
+  font-weight: 800;
+  color: #000000;
+}
+
+/* Screen-hidden print portal */
+.veyncore-print-root {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .admin-sender-form__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-shipping-label-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-shipping-label-stage {
+    padding: 10px;
+  }
+
+  .admin-order-modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .veyncore-label__meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .veyncore-label__meta-cell {
+    border-right: none;
+    border-bottom: 1px solid #000000;
+  }
+
+  .veyncore-label__meta-cell:last-child {
+    border-bottom: none;
+  }
+
+  .veyncore-label__payment-box {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .veyncore-label__payment-right {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+
+/* ==========================================================================
+   Isolated @media print Rules (Prints ONLY #veyncore-print-root Shipping Label)
+   ========================================================================== */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  body > *:not(#veyncore-print-root) {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  #veyncore-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  #veyncore-print-root .veyncore-label {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  #veyncore-print-root .veyncore-label__meta-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  #veyncore-print-root .veyncore-label__meta-cell {
+    border-right: 1px solid #000000 !important;
+    border-bottom: none !important;
+  }
+
+  #veyncore-print-root .veyncore-label__meta-cell:last-child {
+    border-right: none !important;
+  }
+
+  #veyncore-print-root .veyncore-label__payment-box {
+    flex-direction: row !important;
+    align-items: center !important;
+  }
+
+  #veyncore-print-root .veyncore-label__payment-right {
+    align-items: flex-end !important;
+    text-align: right !important;
+  }
+}

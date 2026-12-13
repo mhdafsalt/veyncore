@@ -11,8 +11,11 @@
 const EDGES_STORAGE_KEY = 'vc_ymal_edges_v1';
 const LAST_ENTRY_STORAGE_KEY = 'vc_ymal_last_entry_v1';
 const PENDING_FORWARD_STORAGE_KEY = 'vc_ymal_pending_forward_v1';
+const OBJECTS_SCROLL_STORAGE_KEY = 'vc_objects_scroll_v1';
 const PENDING_FORWARD_TTL_MS = 15000;
 const COMMIT_FALLBACK_TIMEOUT_MS = 4500;
+const OBJECTS_RESTORE_FALLBACK_MS = 3000;
+const OBJECTS_POST_COMMIT_SETTLE_MS = 420;
 const POST_COMMIT_SETTLE_MS = 520;
 const MAX_STORED_EDGES = 32;
 
@@ -21,6 +24,69 @@ let idSequence = 0;
 let lastActiveEntry = null;
 let inMemoryPendingForward = null;
 let activePinState = null;
+let activeObjectsRestore = null;
+let inMemoryObjectsScroll = {};
+
+const isVeynObjectsListingPath = (rawPath) => {
+  const p = normalizeRoutePathname(rawPath);
+  return p === '/veyn-objects' || p === '/collections/objects' || p === '/collections/objects-drops';
+};
+
+const isProductDetailPath = (rawPath) => {
+  const p = normalizeRoutePathname(rawPath);
+  return p.startsWith('/products/');
+};
+
+const getCurrentFullUrlKey = () => {
+  if (typeof window === 'undefined') return '';
+  return `${normalizeRoutePathname(window.location.pathname)}${window.location.search || ''}`;
+};
+
+const readObjectsScrollMap = () => {
+  const stored = readSessionJson(OBJECTS_SCROLL_STORAGE_KEY, {});
+  const base = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  return { ...base, ...inMemoryObjectsScroll };
+};
+
+const saveObjectsScrollPosition = (entryId, fullUrlKey, scrollY) => {
+  if (typeof scrollY !== 'number' || !Number.isFinite(scrollY)) return;
+  const cleanY = Math.max(0, Math.round(scrollY));
+  const map = readObjectsScrollMap();
+  const ts = Date.now();
+  if (entryId) {
+    map[`id:${entryId}`] = { y: cleanY, ts };
+    inMemoryObjectsScroll[`id:${entryId}`] = { y: cleanY, ts };
+  }
+  if (fullUrlKey) {
+    map[`url:${fullUrlKey}`] = { y: cleanY, ts };
+    inMemoryObjectsScroll[`url:${fullUrlKey}`] = { y: cleanY, ts };
+  }
+  const keys = Object.keys(map);
+  if (keys.length > MAX_STORED_EDGES * 2) {
+    keys
+      .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+      .slice(0, keys.length - MAX_STORED_EDGES * 2)
+      .forEach((oldKey) => {
+        delete map[oldKey];
+        delete inMemoryObjectsScroll[oldKey];
+      });
+  }
+  writeSessionJson(OBJECTS_SCROLL_STORAGE_KEY, map);
+};
+
+const lookupObjectsSavedScrollY = (targetEntry, fullUrlKey) => {
+  if (typeof targetEntry?.objectsScrollY === 'number' && Number.isFinite(targetEntry.objectsScrollY)) {
+    return Math.max(0, Math.round(targetEntry.objectsScrollY));
+  }
+  const map = readObjectsScrollMap();
+  if (targetEntry?.id && typeof map[`id:${targetEntry.id}`]?.y === 'number') {
+    return Math.max(0, Math.round(map[`id:${targetEntry.id}`].y));
+  }
+  if (fullUrlKey && typeof map[`url:${fullUrlKey}`]?.y === 'number') {
+    return Math.max(0, Math.round(map[`url:${fullUrlKey}`].y));
+  }
+  return null;
+};
 
 export const normalizeRoutePathname = (rawPath) => {
   if (!rawPath || typeof rawPath !== 'string') return '';
@@ -193,24 +259,228 @@ const writeCurrentHistoryEntryMeta = (metaPatch, { forceNewId = false } = {}) =>
   return nextNav;
 };
 
-export const forceInstantScrollTop = () => {
+const forceInstantScrollTo = (targetY) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const cleanY = Math.max(0, Math.round(Number(targetY) || 0));
   const htmlEl = document.documentElement;
   const prevScrollBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
   if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
   try {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    window.scrollTo({ top: cleanY, left: 0, behavior: 'instant' });
   } catch (_) {
-    window.scrollTo(0, 0);
+    window.scrollTo(0, cleanY);
   }
-  if (htmlEl) htmlEl.scrollTop = 0;
-  if (document.body) document.body.scrollTop = 0;
+  if (htmlEl && Math.abs(htmlEl.scrollTop - cleanY) > 1) {
+    htmlEl.scrollTop = cleanY;
+  }
   if (htmlEl) {
-    if (activePinState) {
+    if (activePinState || activeObjectsRestore) {
       htmlEl.style.scrollBehavior = 'auto';
     } else {
       htmlEl.style.scrollBehavior = prevScrollBehavior;
     }
+  }
+};
+
+export const forceInstantScrollTop = () => {
+  forceInstantScrollTo(0);
+};
+
+const clearObjectsBackRestore = ({ restoreAuto = true } = {}) => {
+  const restore = activeObjectsRestore;
+  if (!restore) return;
+  activeObjectsRestore = null;
+
+  if (restore.fallbackTimer) window.clearTimeout(restore.fallbackTimer);
+  if (restore.settleTimer) window.clearTimeout(restore.settleTimer);
+  if (restore.raf1) window.cancelAnimationFrame(restore.raf1);
+  if (restore.raf2) window.cancelAnimationFrame(restore.raf2);
+  restore.extraTimers.forEach((id) => window.clearTimeout(id));
+  if (restore.resizeObserver) {
+    try { restore.resizeObserver.disconnect(); } catch (_) {}
+  }
+
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('scroll', restore.onScroll);
+    window.removeEventListener('wheel', restore.onUserIntent);
+    window.removeEventListener('touchstart', restore.onTouchStart);
+    window.removeEventListener('touchmove', restore.onTouchMove);
+    window.removeEventListener('keydown', restore.onKeyDown);
+  }
+
+  if (typeof document !== 'undefined' && document.documentElement && !activePinState) {
+    const htmlEl = document.documentElement;
+    htmlEl.style.scrollBehavior = restore.prevScrollBehavior;
+    htmlEl.style.overflowAnchor = restore.prevOverflowAnchor;
+  }
+
+  if (restoreAuto && !activePinState) {
+    setScrollRestorationMode('auto');
+  }
+};
+
+const snapObjectsRestoreIfPossible = (restore) => {
+  if (!restore || activeObjectsRestore !== restore || restore.userScrolled) return false;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  if (normalizeRoutePathname(window.location.pathname) !== restore.targetPath) return false;
+
+  const htmlEl = document.documentElement;
+  const maxReachableY = htmlEl
+    ? Math.max(0, htmlEl.scrollHeight - window.innerHeight)
+    : 0;
+  if (restore.targetY > 0 && maxReachableY < restore.targetY - 2) {
+    return false;
+  }
+
+  if (Math.abs(window.scrollY - restore.targetY) > 1) {
+    forceInstantScrollTo(restore.targetY);
+  }
+  return true;
+};
+
+const commitObjectsBackRestore = (restore) => {
+  if (!restore || activeObjectsRestore !== restore || restore.committed) return;
+  restore.committed = true;
+
+  if (restore.fallbackTimer) {
+    window.clearTimeout(restore.fallbackTimer);
+    restore.fallbackTimer = null;
+  }
+
+  window.addEventListener('scroll', restore.onScroll, { passive: true });
+  window.addEventListener('wheel', restore.onUserIntent, { passive: true });
+  window.addEventListener('touchstart', restore.onTouchStart, { passive: true });
+  window.addEventListener('touchmove', restore.onTouchMove, { passive: true });
+  window.addEventListener('keydown', restore.onKeyDown, { passive: true });
+
+  snapObjectsRestoreIfPossible(restore);
+
+  if (typeof ResizeObserver !== 'undefined' && document.body) {
+    restore.resizeObserver = new ResizeObserver(() => {
+      if (activeObjectsRestore !== restore || restore.userScrolled) return;
+      snapObjectsRestoreIfPossible(restore);
+    });
+    restore.resizeObserver.observe(document.body);
+  }
+
+  restore.raf1 = window.requestAnimationFrame(() => {
+    if (activeObjectsRestore !== restore || restore.userScrolled) return;
+    snapObjectsRestoreIfPossible(restore);
+    restore.raf2 = window.requestAnimationFrame(() => {
+      if (activeObjectsRestore !== restore || restore.userScrolled) return;
+      snapObjectsRestoreIfPossible(restore);
+    });
+  });
+
+  [40, 120, 260].forEach((ms) => {
+    restore.extraTimers.push(
+      window.setTimeout(() => {
+        if (activeObjectsRestore !== restore || restore.userScrolled) return;
+        snapObjectsRestoreIfPossible(restore);
+      }, ms)
+    );
+  });
+
+  restore.settleTimer = window.setTimeout(() => {
+    if (activeObjectsRestore !== restore) return;
+    snapObjectsRestoreIfPossible(restore);
+    clearObjectsBackRestore({ restoreAuto: true });
+  }, OBJECTS_POST_COMMIT_SETTLE_MS);
+};
+
+const startObjectsBackRestore = (targetPath, targetY) => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const normalizedTarget = normalizeRoutePathname(targetPath);
+  if (!normalizedTarget || !isVeynObjectsListingPath(normalizedTarget)) return;
+
+  clearActivePinState({ applyAutoRestorationIfPending: false });
+  clearObjectsBackRestore({ restoreAuto: false });
+
+  setScrollRestorationMode('manual');
+
+  const htmlEl = document.documentElement;
+  const prevScrollBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
+  const prevOverflowAnchor = htmlEl ? htmlEl.style.overflowAnchor : '';
+  if (htmlEl) {
+    htmlEl.style.scrollBehavior = 'auto';
+    htmlEl.style.overflowAnchor = 'none';
+  }
+
+  let touchStartY = null;
+  const cleanTargetY = Math.max(0, Math.round(Number(targetY) || 0));
+
+  const restore = {
+    targetPath: normalizedTarget,
+    targetY: cleanTargetY,
+    committed: false,
+    userScrolled: false,
+    prevScrollBehavior,
+    prevOverflowAnchor,
+    fallbackTimer: null,
+    settleTimer: null,
+    raf1: 0,
+    raf2: 0,
+    extraTimers: [],
+    resizeObserver: null,
+    onScroll: () => {
+      if (activeObjectsRestore !== restore || restore.userScrolled) return;
+      snapObjectsRestoreIfPossible(restore);
+    },
+    onUserIntent: (e) => {
+      if (activeObjectsRestore !== restore || !restore.committed) return;
+      if (Math.abs(e.deltaY || 0) > 2) {
+        restore.userScrolled = true;
+        clearObjectsBackRestore({ restoreAuto: true });
+      }
+    },
+    onTouchStart: (e) => {
+      if (e.touches && e.touches.length === 1) {
+        touchStartY = e.touches[0].clientY;
+      }
+    },
+    onTouchMove: (e) => {
+      if (activeObjectsRestore !== restore || !restore.committed || touchStartY === null) return;
+      const currentY = e.touches?.[0]?.clientY;
+      if (typeof currentY === 'number' && Math.abs(currentY - touchStartY) > 12) {
+        restore.userScrolled = true;
+        clearObjectsBackRestore({ restoreAuto: true });
+      }
+    },
+    onKeyDown: (e) => {
+      if (activeObjectsRestore !== restore || !restore.committed) return;
+      if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'End', 'Home'].includes(e.key)) {
+        restore.userScrolled = true;
+        clearObjectsBackRestore({ restoreAuto: true });
+      }
+    },
+  };
+
+  activeObjectsRestore = restore;
+
+  // If listing is already mounted synchronously on popstate, commit immediately
+  if (normalizeRoutePathname(window.location.pathname) === normalizedTarget) {
+    const htmlReady = htmlEl && htmlEl.scrollHeight - window.innerHeight >= cleanTargetY - 2;
+    if (htmlReady) {
+      forceInstantScrollTo(cleanTargetY);
+    }
+  }
+
+  restore.fallbackTimer = window.setTimeout(() => {
+    if (activeObjectsRestore === restore) {
+      if (!restore.committed) {
+        commitObjectsBackRestore(restore);
+      } else {
+        clearObjectsBackRestore({ restoreAuto: true });
+      }
+    }
+  }, OBJECTS_RESTORE_FALLBACK_MS);
+};
+
+export const applyObjectsBackRestoreOnLayout = (rawPathname) => {
+  if (typeof window === 'undefined' || !activeObjectsRestore) return;
+  const currentPath = normalizeRoutePathname(rawPathname || window.location.pathname);
+  if (currentPath && activeObjectsRestore.targetPath === currentPath) {
+    commitObjectsBackRestore(activeObjectsRestore);
   }
 };
 
@@ -466,8 +736,16 @@ export const syncRouteChangeWithYmalLedger = (rawPathname) => {
   const settledMeta = existingMeta || writeCurrentHistoryEntryMeta({ fromYmal: false, parentId: null, parentPath: null });
   setLastActiveEntry(settledMeta);
 
-  // Only revert to 'auto' if we are NOT actively pinning this route back to 0 from a YMAL Back
-  if (!activePinState || activePinState.targetPath !== currentPath) {
+  if (activeObjectsRestore) {
+    if (activeObjectsRestore.targetPath === currentPath) {
+      commitObjectsBackRestore(activeObjectsRestore);
+    } else {
+      clearObjectsBackRestore({ restoreAuto: true });
+    }
+  }
+
+  // Only revert to 'auto' if we are NOT actively pinning or restoring an Objects listing Back
+  if ((!activePinState || activePinState.targetPath !== currentPath) && (!activeObjectsRestore || activeObjectsRestore.targetPath !== currentPath)) {
     setScrollRestorationMode('auto');
   }
 };
@@ -531,8 +809,32 @@ const handleWindowPopState = () => {
     return;
   }
 
-  // Case C: Non-YMAL Back/Forward (e.g., Category -> Product -> Back -> Category)
+  // Case C: Non-YMAL Back/Forward — check targeted VEYN-OBJECTS listing Back from Product Detail
   clearActivePinState({ applyAutoRestorationIfPending: false });
+  if (
+    isVeynObjectsListingPath(destinationPath) &&
+    isProductDetailPath(previousEntry?.path) &&
+    !previousEntry?.fromYmal
+  ) {
+    const savedY = lookupObjectsSavedScrollY(targetEntry, getCurrentFullUrlKey());
+    if (savedY !== null) {
+      setLastActiveEntry(
+        targetEntry || {
+          id: null,
+          path: destinationPath,
+          fromYmal: false,
+          parentId: null,
+          parentPath: null,
+          objectsScrollY: savedY,
+        }
+      );
+      startObjectsBackRestore(destinationPath, savedY);
+      return;
+    }
+  }
+
+  // Default for all other routes (VEYN-SELECTS, Homepage, etc.)
+  clearObjectsBackRestore({ restoreAuto: false });
   setScrollRestorationMode('auto');
   if (targetEntry) {
     setLastActiveEntry(targetEntry);
@@ -577,6 +879,23 @@ const handleWindowPageShow = (event) => {
   }
 };
 
+const handleCaptureObjectsListingClick = (e) => {
+  if (typeof window === 'undefined' || !e) return;
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!isVeynObjectsListingPath(window.location.pathname)) return;
+
+  const anchor = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
+  if (!anchor) return;
+
+  const href = anchor.getAttribute('href') || '';
+  if (!isProductDetailPath(href)) return;
+
+  const currentY = Math.max(0, Math.round(window.scrollY));
+  const fullUrlKey = getCurrentFullUrlKey();
+  const updatedMeta = writeCurrentHistoryEntryMeta({ objectsScrollY: currentY });
+  saveObjectsScrollPosition(updatedMeta?.id, fullUrlKey, currentY);
+};
+
 export const initializeYmalScrollController = () => {
   if (typeof window === 'undefined') return () => {};
   if (initialized) return () => {};
@@ -584,11 +903,14 @@ export const initializeYmalScrollController = () => {
 
   window.addEventListener('popstate', handleWindowPopState);
   window.addEventListener('pageshow', handleWindowPageShow);
+  document.addEventListener('click', handleCaptureObjectsListingClick, true);
 
   return () => {
     initialized = false;
     window.removeEventListener('popstate', handleWindowPopState);
     window.removeEventListener('pageshow', handleWindowPageShow);
+    document.removeEventListener('click', handleCaptureObjectsListingClick, true);
     clearActivePinState({ applyAutoRestorationIfPending: false });
+    clearObjectsBackRestore({ restoreAuto: false });
   };
 };

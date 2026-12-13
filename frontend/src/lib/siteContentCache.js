@@ -221,3 +221,95 @@ export async function fetchSubcategoriesCached({
     }
   }
 }
+
+const preloadedHeroImageCache = new Map();
+const warmedSections = new Set();
+
+export function getVisibleHeroSlideCount() {
+  if (typeof window === 'undefined') return 3;
+  if (window.innerWidth < 768) return 1;
+  if (window.innerWidth < 1024) return 2;
+  return 3;
+}
+
+export function getHeroVisibleSlice(slides = [], startIndex = 0, count = getVisibleHeroSlideCount()) {
+  if (!Array.isArray(slides) || slides.length === 0) return [];
+  const safeCount = Math.max(1, Math.min(count, slides.length));
+  const result = [];
+  for (let i = 0; i < safeCount; i += 1) {
+    result.push(slides[(startIndex + i) % slides.length]);
+  }
+  return result;
+}
+
+function preloadSingleHeroSource(sources) {
+  if (typeof window === 'undefined' || !sources?.src) return Promise.resolve();
+  const key = `${sources.src}|${sources.srcSet || ''}|${sources.sizes || ''}`;
+  const existing = preloadedHeroImageCache.get(key);
+  if (existing) return existing;
+
+  const p = new Promise((resolve) => {
+    const img = new window.Image();
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
+    const finishWithDecode = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {}).finally(done);
+      } else {
+        done();
+      }
+    };
+
+    if (sources.sizes) img.sizes = sources.sizes;
+    if (sources.srcSet) img.srcset = sources.srcSet;
+    img.onload = finishWithDecode;
+    img.onerror = done;
+    img.src = sources.src;
+
+    if (img.complete && img.naturalWidth > 0) {
+      finishWithDecode();
+    }
+  });
+
+  if (preloadedHeroImageCache.size > 40) {
+    preloadedHeroImageCache.clear();
+  }
+  preloadedHeroImageCache.set(key, p);
+  return p;
+}
+
+export async function preloadHeroSlideImages(slides = [], count = getVisibleHeroSlideCount(), startIndex = 0) {
+  if (typeof window === 'undefined' || !Array.isArray(slides) || slides.length === 0) return;
+  const targetSlides = getHeroVisibleSlice(slides, startIndex, count);
+  const tasks = targetSlides.map((s) => preloadSingleHeroSource(buildHeroImageSources(s?.image)));
+  await Promise.allSettled(tasks);
+}
+
+export function scheduleOtherHeroWarmup(activeSection = 'VEYN-SELECTS') {
+  if (typeof window === 'undefined') return;
+  const otherSection = activeSection === 'VEYN-OBJECTS' ? 'VEYN-SELECTS' : 'VEYN-OBJECTS';
+  if (warmedSections.has(otherSection)) return;
+  warmedSections.add(otherSection);
+
+  const runWarmup = () => {
+    fetchHeroSlides({ targetSection: otherSection })
+      .then((slides) => {
+        if (Array.isArray(slides) && slides.length > 0) {
+          return preloadHeroSlideImages(slides, getVisibleHeroSlideCount(), 0);
+        }
+        return undefined;
+      })
+      .catch(() => {});
+  };
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(runWarmup, { timeout: 1500 });
+  } else {
+    window.setTimeout(runWarmup, 200);
+  }
+}

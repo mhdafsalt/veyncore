@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
 import './AdminWhatsAppOrders.css';
+import OrderDetailsModal from './OrderDetailsModal';
 
 const ALLOWED_ORDER_TRANSITIONS = {
   pending: ['confirmed', 'cancelled'],
@@ -116,6 +117,72 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [senderDetails, setSenderDetails] = useState({
+    name: 'VEYNCORE',
+    phone: '',
+    addressLine: '',
+    cityDistrict: '',
+    state: '',
+    pincode: '',
+  });
+  const [savingSender, setSavingSender] = useState(false);
+
+  // Load persisted shipping sender details once when Orders view mounts
+  useEffect(() => {
+    let active = true;
+    const loadSenderSettings = async () => {
+      try {
+        const headers = typeof getAuthHeaders === 'function' ? getAuthHeaders() : {};
+        let res = await fetch(`${API_BASE_URL}/api/orders/sender-settings`, { headers });
+        if (!res.ok) {
+          const fb = await fetch('/api/orders/sender-settings', { headers });
+          if (fb.ok) res = fb;
+        }
+        const json = await res.json();
+        if (active && json?.success && json?.data) {
+          setSenderDetails(json.data);
+        }
+      } catch (_) {
+        // Non-blocking: falls back to empty sender address until configured by Admin
+      }
+    };
+    loadSenderSettings();
+    return () => {
+      active = false;
+    };
+  }, [getAuthHeaders]);
+
+  const handleSaveSenderDetails = async (nextSender) => {
+    setSavingSender(true);
+    try {
+      const headers = {
+        ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}),
+        'Content-Type': 'application/json',
+      };
+      let res = await fetch(`${API_BASE_URL}/api/orders/sender-settings`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(nextSender),
+      });
+      if (!res.ok && res.status === 404) {
+        res = await fetch('/api/orders/sender-settings', {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(nextSender),
+        });
+      }
+      const json = await res.json();
+      if (json?.success && json?.data) {
+        setSenderDetails(json.data);
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      setSavingSender(false);
+    }
+  };
 
   // Click Logs State
   const [clicks, setClicks] = useState(metrics?.recentWhatsAppClicks || []);
@@ -827,208 +894,22 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
       )}
 
       {/* =========================================================================
-          ORDER DETAILS SLIDE-OVER MODAL
+          ORDER DETAILS & SHIPPING LABEL DISPATCH MODAL
           ========================================================================= */}
-      {selectedOrder && (
-        <div className="admin-modal-backdrop" onClick={() => setSelectedOrder(null)}>
-          <div className="admin-modal admin-modal--order-detail" onClick={(e) => e.stopPropagation()}>
-            <div className="admin-modal__header">
-              <div>
-                <h3 className="admin-modal__title">ORDER #{selectedOrder.orderNumber}</h3>
-                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>
-                  Placed on {new Date(selectedOrder.createdAt).toLocaleString('en-IN')}
-                </span>
-                {getOrderRetentionSummary(selectedOrder) && (
-                  <span className="admin-order-detail-retention">
-                    {getOrderRetentionSummary(selectedOrder)}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                className="admin-modal__close"
-                onClick={() => setSelectedOrder(null)}
-                aria-label="Close modal"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="admin-modal__body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Customer Info Card */}
-              <div className="admin-order-detail-card">
-                <h4 className="admin-order-detail-card__heading">CUSTOMER & DELIVERY ADDRESS</h4>
-                <div className="admin-order-detail-grid">
-                  <div>
-                    <span className="admin-order-detail-label">Name</span>
-                    <span className="admin-order-detail-val">{selectedOrder.customer?.name}</span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Mobile</span>
-                    <span className="admin-order-detail-val">+91 {selectedOrder.customer?.phone}</span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Email</span>
-                    <span className="admin-order-detail-val">{selectedOrder.customer?.email || 'None'}</span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Pincode / Destination</span>
-                    <span className="admin-order-detail-val">
-                      {selectedOrder.shippingAddress?.pincode} ({selectedOrder.shippingAddress?.isKerala ? 'Kerala' : 'Outside Kerala'})
-                    </span>
-                  </div>
-                </div>
-                <div style={{ marginTop: '12px' }}>
-                  <span className="admin-order-detail-label">Address</span>
-                  <div style={{ fontSize: '13px', fontWeight: 500, color: '#1e293b', marginTop: '2px' }}>
-                    {selectedOrder.shippingAddress?.addressLine || selectedOrder.shippingAddress?.address}
-                    {selectedOrder.shippingAddress?.landmark && ` (Landmark: ${selectedOrder.shippingAddress.landmark})`}
-                  </div>
-                </div>
-              </div>
-
-              {/* Items Card */}
-              <div className="admin-order-detail-card">
-                <h4 className="admin-order-detail-card__heading">ORDER ITEMS ({selectedOrder.items?.length || 0})</h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {selectedOrder.items?.map((item, idx) => {
-                    const itemThumb = item.thumbnail || item.image;
-                    const itemColor =
-                      item.colorName || (item.color && item.color !== 'Standard' ? item.color : 'Standard');
-                    const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
-                    return (
-                    <div key={idx} className="admin-order-detail-item-row">
-                      {itemThumb && (
-                        <img
-                          src={itemThumb}
-                          alt={item.title}
-                          className="admin-product-thumb"
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = '/images/products/artic-blue-wide.jpg';
-                          }}
-                        />
-                      )}
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: '13px' }}>{item.title}</div>
-                        <div style={{ fontSize: '11.5px', color: '#64748b', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                            {item.colorHex && (
-                              <span
-                                style={{
-                                  width: '9px',
-                                  height: '9px',
-                                  borderRadius: '50%',
-                                  backgroundColor: item.colorHex,
-                                  border: '1px solid rgba(0,0,0,0.2)',
-                                  display: 'inline-block',
-                                }}
-                                aria-hidden="true"
-                              />
-                            )}
-                            Color: {itemColor}
-                          </span>
-                          <span>| Size: {item.size || 'STD'}</span>
-                          {item.sku && <span>| SKU: {item.sku}</span>}
-                          <span>| Qty: {item.quantity}</span>
-                        </div>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: '13px' }}>
-                        Rs. {(unitPrice * (item.quantity || 1)).toLocaleString('en-IN')}.00
-                      </div>
-                    </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Financials & Status Card */}
-              <div className="admin-order-detail-card">
-                <h4 className="admin-order-detail-card__heading">FINANCIAL BREAKDOWN & STATUS</h4>
-                <div className="admin-order-detail-grid">
-                  <div>
-                    <span className="admin-order-detail-label">Subtotal</span>
-                    <span className="admin-order-detail-val">Rs. {Number(selectedOrder.subtotal || 0).toLocaleString('en-IN')}.00</span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Shipping Fee</span>
-                    <span className="admin-order-detail-val">
-                      {selectedOrder.shippingFee === 0 ? 'FREE (Kerala)' : `Rs. ${selectedOrder.shippingFee}.00`}
-                    </span>
-                  </div>
-                  {Number(selectedOrder.codFee) > 0 && (
-                    <div>
-                      <span className="admin-order-detail-label">COD Fee</span>
-                      <span className="admin-order-detail-val" style={{ color: '#92400e', fontWeight: 600 }}>
-                        Rs. {Number(selectedOrder.codFee).toLocaleString('en-IN')}.00
-                      </span>
-                    </div>
-                  )}
-                  <div>
-                    <span className="admin-order-detail-label">Payment Method</span>
-                    <span className="admin-order-detail-val">
-                      {getPaymentMethodInfo(selectedOrder).label} ({getPaymentStatusLabel(selectedOrder)})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Discount Applied</span>
-                    <span className="admin-order-detail-val" style={{ color: selectedOrder.discountAmount > 0 ? '#059669' : '#64748b' }}>
-                      {selectedOrder.discountAmount > 0
-                        ? `-Rs. ${selectedOrder.discountAmount}.00 (${selectedOrder.discountCode})`
-                        : 'None'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="admin-order-detail-label">Total Amount</span>
-                    <span className="admin-order-detail-val" style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>
-                      Rs. {Number(selectedOrder.totalAmount || 0).toLocaleString('en-IN')}.00
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-                  <div>
-                    <span className="admin-order-detail-label">Current Status</span>
-                    <span className={`admin-order-status-badge admin-order-status-badge--${selectedOrder.status}`}>
-                      {STATUS_LABELS[selectedOrder.status] || selectedOrder.status}
-                    </span>
-                  </div>
-
-                  {/* Status transition buttons */}
-                  {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status]?.length > 0 && (
-                    <div className="admin-order-detail-transitions">
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>Transition to:</span>
-                      {ALLOWED_ORDER_TRANSITIONS[selectedOrder.status].map((nextSt) => (
-                        <button
-                          key={nextSt}
-                          type="button"
-                          className={`admin-btn admin-btn--xs ${
-                            nextSt === 'cancelled' ? 'admin-btn--danger' : 'admin-btn--black'
-                          }`}
-                          disabled={updatingOrderId === selectedOrder._id}
-                          onClick={() => handleUpdateStatus(selectedOrder._id, nextSt)}
-                        >
-                          Mark as {STATUS_LABELS[nextSt] || nextSt}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="admin-modal__footer">
-              <button
-                type="button"
-                className="admin-btn admin-btn--outline"
-                onClick={() => setSelectedOrder(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <OrderDetailsModal
+        selectedOrder={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        STATUS_LABELS={STATUS_LABELS}
+        ALLOWED_ORDER_TRANSITIONS={ALLOWED_ORDER_TRANSITIONS}
+        updatingOrderId={updatingOrderId}
+        onUpdateStatus={handleUpdateStatus}
+        getPaymentMethodInfo={getPaymentMethodInfo}
+        getPaymentStatusLabel={getPaymentStatusLabel}
+        getOrderRetentionSummary={getOrderRetentionSummary}
+        senderDetails={senderDetails}
+        onSaveSenderDetails={handleSaveSenderDetails}
+        savingSender={savingSender}
+      />
     </div>
   );
 }

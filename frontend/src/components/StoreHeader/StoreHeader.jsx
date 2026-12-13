@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import AnnouncementBar from '@/components/AnnouncementBar/AnnouncementBar';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
 import SubCategories from '@/components/SubCategories/SubCategories';
@@ -46,10 +45,7 @@ export default function StoreHeader({
 
   return (
     <>
-      {/* 1. Announcement Bar (normal document flow, scrolls away) */}
-      <AnnouncementBar />
-
-      {/* 2. Primary Navbar (Sticky at top: 0, z-index: 100) */}
+      {/* 1. Primary Navbar (Sticky at top: 0, z-index: 100) */}
       <Navbar
         activeMainCategory={activeCategory}
         onSelectCategory={setActiveCategory}

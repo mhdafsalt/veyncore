@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import AnnouncementBar from '@/components/AnnouncementBar/AnnouncementBar';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
 import SubCategories from '@/components/SubCategories/SubCategories';
@@ -13,6 +12,11 @@ import CategoryFits from '@/components/CategoryFits/CategoryFits';
 import VeynObjects from '@/components/VeynObjects/VeynObjects';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
+import {
+  beginCategoryHeroTransition,
+  cancelCategoryHeroTransition,
+  useCategoryHeroTransition,
+} from '@/lib/categoryHeroTransition';
 
 // In-memory flag: prevents re-triggering loader during in-page tab switches,
 // but runs cleanly on initial page entry and page refresh
@@ -36,6 +40,15 @@ export default function StoreFront({
     () => initialCategory === 'VEYN-OBJECTS'
   );
   const [newArrivalsReady, setNewArrivalsReady] = useState(false);
+  const activeHeroTransition = useCategoryHeroTransition();
+  const latchedSteadyCategoryRef = useRef(null);
+  if (activeHeroTransition?.toSection === activeCategory) {
+    latchedSteadyCategoryRef.current = activeCategory;
+  } else if (latchedSteadyCategoryRef.current && latchedSteadyCategoryRef.current !== activeCategory) {
+    latchedSteadyCategoryRef.current = null;
+  }
+  const suppressWrapperFade =
+    Boolean(activeHeroTransition) || latchedSteadyCategoryRef.current === activeCategory;
 
   const handleLoaderComplete = useCallback(() => {
     hasIntroPlayed = true;
@@ -89,6 +102,7 @@ export default function StoreFront({
   // Synchronize category state on browser back/forward navigation
   useEffect(() => {
     const handlePopState = () => {
+      cancelCategoryHeroTransition();
       if (typeof window !== 'undefined') {
         const path = window.location.pathname;
         if (path === '/veyn-objects') {
@@ -106,6 +120,12 @@ export default function StoreFront({
   // Route-aware category switch preserving valid Next.js App Router history state
   const handleSelectCategory = useCallback(
     (catId) => {
+      if (
+        (activeCategory === 'VEYN-SELECTS' && catId === 'VEYN-OBJECTS') ||
+        (activeCategory === 'VEYN-OBJECTS' && catId === 'VEYN-SELECTS')
+      ) {
+        beginCategoryHeroTransition(activeCategory, catId);
+      }
       setActiveCategory(catId);
       setActiveDesktopSizeCardKey(null);
       const targetUrl = catId === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
@@ -113,7 +133,7 @@ export default function StoreFront({
         router.push(targetUrl);
       }
     },
-    [router]
+    [activeCategory, router]
   );
 
   return (
@@ -127,10 +147,7 @@ export default function StoreFront({
       )}
 
       <main>
-        {/* 1. Announcement Bar (normal flow, scrolls away cleanly) */}
-        <AnnouncementBar />
-
-        {/* 2. Navbar (Permanently Sticky at top: 0) */}
+        {/* 1. Navbar (Permanently Sticky at top: 0) */}
         <Navbar
           activeMainCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
@@ -148,8 +165,11 @@ export default function StoreFront({
           canFetchSecondary={heroPrimaryImageReady}
         />
 
-        {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Instant In-Place Zero-Refresh Switch with Silky Fade) */}
-        <div key={activeCategory} className="storefront-content-fade">
+        {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Smooth Crossfade Hero Transition) */}
+        <div
+          key={activeCategory}
+          className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
+        >
           {activeCategory === 'VEYN-OBJECTS' ? (
             <VeynObjects
               activeSizeCardKey={activeDesktopSizeCardKey}

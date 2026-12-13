@@ -1000,9 +1000,6 @@ export default function WhatsAppCheckoutModal() {
                   <div className="wa-payment-option__content">
                     <div className="wa-payment-option__top">
                       <span className="wa-payment-option__name">UPI / Prepaid</span>
-                      <span className="wa-payment-option__fee wa-payment-option__fee--free">
-                        COD Fee: ₹0
-                      </span>
                     </div>
                     <p className="wa-payment-option__desc">
                       Pay securely through UPI after order confirmation on WhatsApp.

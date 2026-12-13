@@ -1,5 +1,17 @@
 import mongoose from 'mongoose';
 
+const shippingSenderSchema = new mongoose.Schema(
+  {
+    name: { type: String, trim: true, default: 'VEYNCORE' },
+    phone: { type: String, trim: true, default: '' },
+    addressLine: { type: String, trim: true, default: '' },
+    cityDistrict: { type: String, trim: true, default: '' },
+    state: { type: String, trim: true, default: '' },
+    pincode: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
 const contentSchema = new mongoose.Schema(
   {
     key: {
@@ -79,6 +91,18 @@ const contentSchema = new mongoose.Schema(
       altText: { type: String, default: '' },
       buttonLink: { type: String, default: '' },
       active: { type: Boolean, default: false },
+    },
+    shippingSender: {
+      type: shippingSenderSchema,
+      select: false,
+      default: () => ({
+        name: 'VEYNCORE',
+        phone: '',
+        addressLine: '',
+        cityDistrict: '',
+        state: '',
+        pincode: '',
+      }),
     },
   },
   {
