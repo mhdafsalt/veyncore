@@ -7,7 +7,7 @@ import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { fetchProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
-import { API_BASE_URL, WHATSAPP_NUMBER } from '@/lib/constants';
+import { API_BASE_URL } from '@/lib/constants';
 import './Navbar.css';
 
 export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCategory }) {
@@ -679,26 +679,15 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
             {/* 8. TRACK ORDER */}
             <li className="navbar__drawer-item">
-              <button
-                type="button"
-                className="navbar__drawer-link navbar__drawer-link--button"
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  if (isAuthenticated) {
-                    openAuthModal('account');
-                  } else {
-                    window.open(
-                      `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-                        'Hello VEYNCORE, I would like to track my order.'
-                      )}`,
-                      '_blank',
-                      'noopener,noreferrer'
-                    );
-                  }
-                }}
+              <a
+                href="https://www.dtdc.com/track-your-shipment/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="navbar__drawer-link"
+                onClick={() => setIsMenuOpen(false)}
               >
                 TRACK ORDER
-              </button>
+              </a>
             </li>
 
             {/* 9. Accordion: POLICIES */}

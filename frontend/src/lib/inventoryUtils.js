@@ -929,6 +929,7 @@ export const extractProductInventoryFields = (product) => {
     hasColorVariants: summary.hasColorVariants,
     sizeVariants,
     colorVariants,
+    ...(product.optionalAccessories ? { optionalAccessories: product.optionalAccessories } : {}),
     stock: product.stock,
     reservedStock: product.reservedStock ?? summary.totalReservedStock,
     availableStock: product.availableStock ?? summary.totalAvailableStock,

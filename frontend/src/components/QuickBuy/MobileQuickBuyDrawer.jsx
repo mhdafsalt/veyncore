@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { FaWhatsapp } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
@@ -16,6 +16,12 @@ import {
   resolveColorVariant,
   buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
+import {
+  isShadesProduct,
+  getEnabledShadesAccessories,
+  clampAccessoryQuantitiesMap,
+  resolveSelectedAccessoriesFromQuantities,
+} from '@/lib/shadesAccessories';
 import './MobileQuickBuyDrawer.css';
 
 /**
@@ -32,33 +38,93 @@ function formatPriceText(val) {
 export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const { addItem, openCart, openCheckout } = useCart();
   const [mounted, setMounted] = useState(false);
+  const [isRendered, setIsRendered] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
+  const [displayProduct, setDisplayProduct] = useState(null);
   const [liveProduct, setLiveProduct] = useState(null);
   const [selectedColorId, setSelectedColorId] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [accessoryQuantities, setAccessoryQuantities] = useState({});
   const [stockFeedback, setStockFeedback] = useState('');
+
+  const closeTimerRef = useRef(null);
+  const rafRef = useRef({ raf1: null, raf2: null });
 
   // SSR portal mount check
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (rafRef.current.raf1) cancelAnimationFrame(rafRef.current.raf1);
+      if (rafRef.current.raf2) cancelAnimationFrame(rafRef.current.raf2);
+    };
   }, []);
+
+  // Synchronously prepare product data before first paint when opening so
+  // frame 1 of the slide-up animation already has pills, prices, and image ready.
+  useLayoutEffect(() => {
+    if (isOpen && product) {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (rafRef.current.raf1) cancelAnimationFrame(rafRef.current.raf1);
+      if (rafRef.current.raf2) cancelAnimationFrame(rafRef.current.raf2);
+
+      const defCol = getFirstAvailableColor(product);
+      setDisplayProduct(product);
+      setLiveProduct(null);
+      setSelectedColorId(defCol?.colorId || '');
+      setSelectedSize(getFirstAvailableSize(product, defCol?.colorId || null) || '');
+      setQuantity(1);
+      setAccessoryQuantities({});
+      setStockFeedback('');
+      setIsRendered(true);
+
+      rafRef.current.raf1 = requestAnimationFrame(() => {
+        rafRef.current.raf2 = requestAnimationFrame(() => {
+          setIsVisible(true);
+        });
+      });
+      return;
+    }
+
+    setIsVisible(false);
+  }, [isOpen, product]);
+
+  // Fallback unmount timer after close transition finishes (handles reduced-motion/hidden tabs)
+  useEffect(() => {
+    if (isOpen || !isRendered) return undefined;
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsRendered(false);
+      setDisplayProduct(null);
+      setLiveProduct(null);
+    }, 280);
+
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [isOpen, isRendered]);
 
   // Silently fetch live inventory when Quick Buy opens so stock counts are always current
   useEffect(() => {
     if (!isOpen || !product) {
-      setLiveProduct(null);
-      return;
+      return undefined;
     }
 
     const lookup = product.handle || product._id || product.id;
     if (!lookup) {
-      setLiveProduct(product);
-      return;
+      return undefined;
     }
 
     let isMounted = true;
     const controller = new AbortController();
-    setLiveProduct(product);
 
     fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}?t=${Date.now()}`, {
       cache: 'no-store',
@@ -68,16 +134,16 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       .then((json) => {
         if (!isMounted || !json?.success || !json?.data) return;
         const fresh = json.data;
-        setLiveProduct((prev) => ({
-          ...(prev || product),
+        setLiveProduct({
+          ...product,
           ...fresh,
-          id: fresh._id || fresh.id || (prev || product)?.id,
+          id: fresh._id || fresh.id || product?.id,
           // Keep sale discount price if drawer was launched from LaunchSale card
           price: product.discountPercentage ? product.price : (fresh.price ?? product.price),
           comparePrice: product.discountPercentage
             ? product.comparePrice
             : (fresh.comparePrice ?? product.comparePrice),
-        }));
+        });
       })
       .catch(() => {});
 
@@ -87,7 +153,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     };
   }, [isOpen, product]);
 
-  const activeProduct = liveProduct || product;
+  const activeProduct = liveProduct || displayProduct || (isOpen ? product : null);
 
   const activeColors = useMemo(
     () => (activeProduct ? getColorVariants(activeProduct, { includeInactive: false }) : []),
@@ -130,7 +196,17 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const maxSelectableQty =
     selectedSizeStatus && selectedSizeStatus.canPurchase ? selectedSizeStatus.availableStock : 0;
 
-  // Reset state when drawer opens or sync safely if stock changes
+  const isShades = useMemo(() => isShadesProduct(activeProduct), [activeProduct]);
+  const enabledShadesAccessories = useMemo(
+    () => getEnabledShadesAccessories(activeProduct),
+    [activeProduct]
+  );
+  const { selectedAccessories, accessoriesTotal } = useMemo(
+    () => resolveSelectedAccessoriesFromQuantities(activeProduct, accessoryQuantities, quantity),
+    [activeProduct, accessoryQuantities, quantity]
+  );
+
+  // Reset state safely if live stock update changes availability
   useEffect(() => {
     if (!isOpen || !activeProduct) return;
     setStockFeedback('');
@@ -140,22 +216,16 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     if (!selectedSize || !currentStatus?.canPurchase) {
       setSelectedSize(getFirstAvailableSize(activeProduct, activeColorRef) || '');
       setQuantity(1);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
       return;
     }
     const maxQty = currentStatus.availableStock;
-    setQuantity((prev) => Math.max(1, Math.min(prev, maxQty)));
+    setQuantity((prev) => {
+      const clamped = Math.max(1, Math.min(prev, maxQty));
+      setAccessoryQuantities((prevAcc) => clampAccessoryQuantitiesMap(prevAcc, clamped));
+      return clamped;
+    });
   }, [isOpen, activeProduct, selectedSize, activeColorRef]);
-
-  // Reset initial selection freshly each time drawer opens on a product
-  useEffect(() => {
-    if (isOpen && product) {
-      const defCol = getFirstAvailableColor(product);
-      setSelectedColorId(defCol?.colorId || '');
-      setSelectedSize(getFirstAvailableSize(product, defCol?.colorId || null) || '');
-      setQuantity(1);
-      setStockFeedback('');
-    }
-  }, [isOpen, product]);
 
   // Lock body scroll while drawer is open
   useEffect(() => {
@@ -180,7 +250,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!mounted || !isOpen || !activeProduct) return null;
+  if (!mounted || !isRendered || !activeProduct) return null;
 
   const images =
     hasColorVariants &&
@@ -210,9 +280,14 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     activeProduct.isObject || activeProduct.category === 'VEYN-OBJECTS'
   );
 
+  const baseTotalPrice = numSalePrice * quantity;
+  const finalTotalPrice = baseTotalPrice + accessoriesTotal;
+
   const handleQtyDecrease = () => {
     setStockFeedback('');
-    setQuantity((q) => Math.max(1, q - 1));
+    const nextQty = quantity > 1 ? quantity - 1 : 1;
+    setQuantity(nextQty);
+    setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, nextQty));
   };
 
   const handleQtyIncrease = () => {
@@ -222,10 +297,29 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     }
     if (quantity >= maxSelectableQty) {
       setStockFeedback(`Only ${maxSelectableQty} unit(s) available for size ${selectedSize}.`);
+      setQuantity(maxSelectableQty);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, maxSelectableQty));
       return;
     }
     setStockFeedback('');
     setQuantity((q) => Math.min(maxSelectableQty, q + 1));
+  };
+
+  const handleAccessoryQuantityChange = (accKey, delta) => {
+    if (isAllSoldOut || !selectedSizeStatus?.canPurchase) return;
+    setAccessoryQuantities((prev) => {
+      const currentQty = Math.max(0, Math.floor(Number(prev?.[accKey]) || 0));
+      const maxAllowed = Math.max(1, quantity);
+      const nextQty = Math.min(maxAllowed, Math.max(0, currentQty + delta));
+      if (nextQty === currentQty) return prev;
+      const updated = { ...prev };
+      if (nextQty === 0) {
+        delete updated[accKey];
+      } else {
+        updated[accKey] = nextQty;
+      }
+      return updated;
+    });
   };
 
   const handleAddToCart = (e) => {
@@ -239,17 +333,30 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
     const avail = selectedSizeStatus.availableStock;
     if (quantity > avail) {
-      setQuantity(Math.max(1, avail));
+      const clampedAvail = Math.max(1, avail);
+      setQuantity(clampedAvail);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
       setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
       return;
     }
 
+    const addQty = Math.min(quantity, avail);
+    const {
+      selectedAccessories: clampedAccessories,
+      accessoriesTotal: clampedAccTotal,
+    } = resolveSelectedAccessoriesFromQuantities(activeProduct, accessoryQuantities, addQty);
+    const lineItemTotal = numSalePrice * addQty + clampedAccTotal;
+
     const addResult = addItem(
       buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
         price: numSalePrice,
+        basePrice: numSalePrice,
+        accessoriesTotal: clampedAccTotal,
+        selectedAccessories: clampedAccessories,
+        itemTotal: lineItemTotal,
         comparePrice: numRegularPrice,
         image: thumbnail,
-        quantity: Math.min(quantity, avail),
+        quantity: addQty,
       })
     );
 
@@ -273,10 +380,19 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
     const avail = selectedSizeStatus.availableStock;
     if (quantity > avail) {
-      setQuantity(Math.max(1, avail));
+      const clampedAvail = Math.max(1, avail);
+      setQuantity(clampedAvail);
+      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
       setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
       return;
     }
+
+    const orderQty = Math.min(quantity, avail);
+    const {
+      selectedAccessories: clampedAccessories,
+      accessoriesTotal: clampedAccTotal,
+    } = resolveSelectedAccessoriesFromQuantities(activeProduct, accessoryQuantities, orderQty);
+    const lineItemTotal = numSalePrice * orderQty + clampedAccTotal;
 
     const productUrl =
       typeof window !== 'undefined'
@@ -290,9 +406,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         [
           buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
             price: numSalePrice,
+            basePrice: numSalePrice,
+            accessoriesTotal: clampedAccTotal,
+            selectedAccessories: clampedAccessories,
+            itemTotal: lineItemTotal,
             comparePrice: numRegularPrice,
             image: thumbnail,
-            quantity: Math.min(quantity, avail),
+            quantity: orderQty,
             url: productUrl,
           }),
         ],
@@ -301,17 +421,43 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     }
   };
 
+  const handleDrawerTransitionEnd = (e) => {
+    if (e.target === e.currentTarget && e.propertyName === 'transform' && !isOpen) {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setIsRendered(false);
+      setDisplayProduct(null);
+      setLiveProduct(null);
+    }
+  };
+
+  const handleDismiss = () => {
+    if (!isOpen) return;
+    onClose();
+  };
+
   const content = (
-    <div className="mobile-quick-buy" role="dialog" aria-modal="true" aria-label="Quick Buy">
+    <div
+      className={`mobile-quick-buy ${isVisible ? 'mobile-quick-buy--open' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick Buy"
+    >
       {/* Dimmed backdrop */}
       <div
         className="mobile-quick-buy__backdrop"
-        onClick={onClose}
+        onClick={handleDismiss}
         aria-hidden="true"
       />
 
       {/* Slide-up Bottom Sheet Drawer */}
-      <div className="mobile-quick-buy__drawer" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="mobile-quick-buy__drawer"
+        onClick={(e) => e.stopPropagation()}
+        onTransitionEnd={handleDrawerTransitionEnd}
+      >
         {/* Drawer Pull Handle / Indicator */}
         <div className="mobile-quick-buy__handle" />
 
@@ -322,6 +468,8 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
               src={thumbnail}
               alt={activeProduct.title}
               className="mobile-quick-buy__thumbnail"
+              loading="eager"
+              decoding="async"
             />
           </div>
 
@@ -338,7 +486,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
           <button
             type="button"
             className="mobile-quick-buy__close-btn"
-            onClick={onClose}
+            onClick={handleDismiss}
             aria-label="Close"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -382,6 +530,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                         setSelectedSize(getFirstAvailableSize(activeProduct, col.colorId) || '');
                       }
                       setQuantity(1);
+                      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
                     }}
                   >
                     <span
@@ -447,6 +596,94 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
             })}
           </div>
         </div>
+
+        {/* SHADES ONLY: Optional Accessories Add-ons */}
+        {isShades && enabledShadesAccessories.length > 0 && (
+          <div className="mobile-quick-buy__accessories" data-testid="quick-buy-shades-accessories">
+            <div className="mobile-quick-buy__accessories-header">
+              <span className="mobile-quick-buy__accessories-title">OPTIONAL ACCESSORIES</span>
+              <span className="mobile-quick-buy__accessories-hint">Max {quantity} per add-on</span>
+            </div>
+
+            <div className="mobile-quick-buy__accessories-list" role="group" aria-label="Optional accessories">
+              {enabledShadesAccessories.map((acc) => {
+                const rawQty = Number(accessoryQuantities?.[acc.key]) || 0;
+                const accQty = Math.min(Math.max(1, quantity), Math.max(0, rawQty));
+                const isSelected = accQty > 0;
+                const isAccDisabled = isAllSoldOut || !selectedSizeStatus?.canPurchase;
+                return (
+                  <div
+                    key={acc.key}
+                    className={`mobile-quick-buy__accessory-card ${
+                      isSelected ? 'mobile-quick-buy__accessory-card--selected' : ''
+                    }`}
+                    data-testid={`qb-accessory-option-${acc.key}`}
+                  >
+                    <div className="mobile-quick-buy__accessory-info">
+                      <span className="mobile-quick-buy__accessory-name">{acc.label}</span>
+                      <span className="mobile-quick-buy__accessory-price">
+                        +₹{acc.price.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    <div
+                      className="mobile-quick-buy__accessory-stepper"
+                      role="group"
+                      aria-label={`${acc.label} quantity`}
+                    >
+                      <button
+                        type="button"
+                        className="mobile-quick-buy__acc-btn"
+                        onClick={() => handleAccessoryQuantityChange(acc.key, -1)}
+                        disabled={isAccDisabled || accQty <= 0}
+                        aria-label={`Decrease ${acc.label} quantity`}
+                        data-testid={`qb-accessory-dec-${acc.key}`}
+                      >
+                        −
+                      </button>
+                      <span
+                        className="mobile-quick-buy__acc-val"
+                        aria-live="polite"
+                        data-testid={`qb-accessory-qty-${acc.key}`}
+                      >
+                        {isAccDisabled ? 0 : accQty}
+                      </span>
+                      <button
+                        type="button"
+                        className="mobile-quick-buy__acc-btn"
+                        onClick={() => handleAccessoryQuantityChange(acc.key, 1)}
+                        disabled={isAccDisabled || accQty >= quantity}
+                        aria-label={`Increase ${acc.label} quantity`}
+                        data-testid={`qb-accessory-inc-${acc.key}`}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {accessoriesTotal > 0 && (
+              <div className="mobile-quick-buy__accessories-breakdown" data-testid="qb-accessories-breakdown">
+                <div className="mobile-quick-buy__acc-breakdown-row">
+                  <span>{quantity > 1 ? `Base Price (×${quantity})` : 'Base Price'}</span>
+                  <span>₹{baseTotalPrice.toLocaleString('en-IN')}</span>
+                </div>
+                {selectedAccessories.map((acc) => (
+                  <div key={acc.key} className="mobile-quick-buy__acc-breakdown-row">
+                    <span>{acc.label} ({acc.quantity} × ₹{acc.price.toLocaleString('en-IN')})</span>
+                    <span>+₹{(acc.price * acc.quantity).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
+                <div className="mobile-quick-buy__acc-breakdown-row mobile-quick-buy__acc-breakdown-row--total">
+                  <span>Total</span>
+                  <span data-testid="qb-final-price">₹{finalTotalPrice.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {isAllSoldOut && (
           <div className="mobile-quick-buy__soldout-banner" role="status">

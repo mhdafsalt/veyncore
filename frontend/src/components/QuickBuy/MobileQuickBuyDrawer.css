@@ -11,26 +11,28 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  pointer-events: none;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
 }
 
-/* Dimmed backdrop */
+.mobile-quick-buy--open {
+  pointer-events: auto;
+}
+
+/* Dimmed backdrop (GPU opacity only — avoids mobile backdrop-filter blur lag) */
 .mobile-quick-buy__backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(2px);
+  background-color: rgba(0, 0, 0, 0.56);
   z-index: 1;
-  animation: mobileQuickBuyFadeIn 0.22s ease-out forwards;
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 220ms cubic-bezier(0.4, 0, 1, 1);
 }
 
-@keyframes mobileQuickBuyFadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.mobile-quick-buy--open .mobile-quick-buy__backdrop {
+  opacity: 1;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Slide-up Bottom Drawer */
@@ -43,20 +45,30 @@
   border-top-left-radius: 16px;
   border-top-right-radius: 16px;
   padding: 12px 18px 24px;
-  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25);
-  animation: mobileQuickBuySlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 200ms cubic-bezier(0.4, 0, 1, 1);
 }
 
-@keyframes mobileQuickBuySlideUp {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
+.mobile-quick-buy--open .mobile-quick-buy__drawer {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Small pull bar indicator at top */
@@ -161,6 +173,186 @@
    -------------------------------------------------------------------------- */
 .mobile-quick-buy__size-section {
   margin-bottom: 18px;
+}
+
+/* --------------------------------------------------------------------------
+   SHADES ONLY: Optional Accessories Selection & Breakdown
+   -------------------------------------------------------------------------- */
+.mobile-quick-buy__accessories {
+  margin-bottom: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f1f1f1;
+}
+
+.mobile-quick-buy__accessories-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mobile-quick-buy__accessories-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #111111;
+}
+
+.mobile-quick-buy__accessories-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: #71717a;
+}
+
+.mobile-quick-buy__accessories-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mobile-quick-buy__accessory-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 9px 11px;
+  background-color: #ffffff;
+  color: #111111;
+  border: 1px solid #e0e0e4;
+  border-radius: 5px;
+  box-sizing: border-box;
+  min-width: 0;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.mobile-quick-buy__accessory-card:only-child {
+  grid-column: 1 / -1;
+}
+
+.mobile-quick-buy__accessory-card--selected {
+  border-color: #111111;
+  background-color: #fafafa;
+  box-shadow: inset 0 0 0 0.5px #111111;
+}
+
+.mobile-quick-buy__accessory-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mobile-quick-buy__accessory-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #111111;
+  line-height: 1.2;
+}
+
+.mobile-quick-buy__accessory-price {
+  font-size: 11px;
+  font-weight: 600;
+  color: #52525b;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-quick-buy__accessory-card--selected .mobile-quick-buy__accessory-price {
+  color: #111111;
+}
+
+.mobile-quick-buy__accessory-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  height: 30px;
+  border: 1px solid #dcdce0;
+  border-radius: 4px;
+  background-color: #f8f8f9;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.mobile-quick-buy__accessory-card--selected .mobile-quick-buy__accessory-stepper {
+  border-color: #111111;
+  background-color: #ffffff;
+}
+
+.mobile-quick-buy__acc-btn {
+  width: 26px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: #111111;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mobile-quick-buy__acc-btn:disabled {
+  color: #a1a1aa;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mobile-quick-buy__acc-val {
+  min-width: 24px;
+  padding: 0 3px;
+  border-left: 1px solid #e6e6ea;
+  border-right: 1px solid #e6e6ea;
+  background-color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-quick-buy__accessories-breakdown {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid #e9e9ec;
+  border-radius: 5px;
+  background-color: #fafafa;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mobile-quick-buy__acc-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: #52525b;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-quick-buy__acc-breakdown-row--total {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid #e4e4e7;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #000000;
+}
+
+@media (max-width: 440px) {
+  .mobile-quick-buy__accessories-list {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
 }
 
 .mobile-quick-buy__size-header {
@@ -534,4 +726,16 @@
   background-color: #e4e4e7;
   box-shadow: none;
   transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-quick-buy__backdrop,
+  .mobile-quick-buy__drawer,
+  .mobile-quick-buy__size-pill,
+  .mobile-quick-buy__color-pill,
+  .mobile-quick-buy__close-btn,
+  .mobile-quick-buy__add-cart-btn,
+  .mobile-quick-buy__whatsapp-btn {
+    transition-duration: 0.01ms !important;
+  }
 }
