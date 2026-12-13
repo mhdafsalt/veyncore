@@ -149,10 +149,14 @@
 .wa-checkout-modal__body {
   padding: 20px;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 20px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 /* ==========================================================================
@@ -355,7 +359,10 @@
   color: #000000;
   background-color: #ffffff;
   outline: none;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
   box-sizing: border-box;
 }
 
@@ -378,7 +385,12 @@
   background-color: #ffffff;
   outline: none;
   resize: vertical;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  overflow-y: auto;
+  scroll-padding-top: 22px;
+  transition:
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
   box-sizing: border-box;
 }
 
@@ -387,16 +399,21 @@
   box-shadow: 0 0 0 1px #000000;
 }
 
-/* Floating Label Default (Resting Inside Input) */
+/* Floating Label Default (Anchored from top so downstream error messages never shift it) */
 .wa-floating-label {
   position: absolute;
   left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 17px;
+  transform: translateY(0);
   font-size: 13px;
+  line-height: 1.25;
   color: #71717a;
   pointer-events: none;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    top 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    font-size 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    letter-spacing 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s ease;
   transform-origin: left top;
   user-select: none;
   display: flex;
@@ -428,18 +445,19 @@
 
 /* Placeholder Visibility:
    Hidden when unfocused so it doesn't clash with the resting label.
-   Reveals smoothly on focus to guide the user! */
+   Delays slightly on focus so the label lifts clear before placeholder appears. */
 .wa-floating-input::placeholder,
 .wa-floating-textarea::placeholder {
   color: transparent;
   opacity: 0;
-  transition: color 0.18s ease, opacity 0.18s ease;
+  transition: color 0.14s ease 0s, opacity 0.14s ease 0s;
 }
 
 .wa-floating-input:focus::placeholder,
 .wa-floating-textarea:focus::placeholder {
   color: #9ca3af;
   opacity: 1;
+  transition: color 0.18s ease 0.05s, opacity 0.18s ease 0.05s;
 }
 
 /* Phone Field Container with +91 Prefix */
@@ -452,7 +470,10 @@
   background-color: #ffffff;
   height: 52px;
   overflow: hidden;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
 }
 
 .wa-floating-phone-wrap:focus-within {
@@ -473,6 +494,15 @@
   justify-content: center;
   user-select: none;
   flex-shrink: 0;
+  transition:
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.wa-floating-phone-wrap:focus-within .wa-floating-phone-prefix {
+  border-right-color: #a1a1aa;
+  color: #18181b;
 }
 
 .wa-floating-phone-input-box {
@@ -509,6 +539,12 @@
   background-color: #fff8f8;
 }
 
+.wa-floating-field--error .wa-floating-phone-prefix {
+  border-right-color: #fecaca;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
 .wa-floating-field--error .wa-floating-input:focus,
 .wa-floating-field--error .wa-floating-textarea:focus,
 .wa-floating-field--error .wa-floating-phone-wrap:focus-within {
@@ -523,6 +559,36 @@
 .wa-field__required {
   color: #dc2626;
   font-weight: 800;
+}
+
+.wa-field__error-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.22s;
+}
+
+.wa-field__error-collapse--visible {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.wa-field__error-inner {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .wa-field__error-msg {
@@ -1000,11 +1066,15 @@
   .wa-checkout-modal {
     padding: 0;
     align-items: flex-end;
+    overflow: hidden;
   }
 
   .wa-checkout-modal__card {
+    width: 100%;
     max-width: 100%;
-    max-height: 94vh;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 14px 14px 0 0;
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     animation: waCardSlideUpMobile 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -1020,12 +1090,28 @@
   }
 
   .wa-checkout-modal__header {
-    padding: 14px 16px;
+    padding: 13px 14px;
+    gap: 8px;
+  }
+
+  .wa-checkout-modal__title {
+    font-size: 0.96rem;
   }
 
   .wa-checkout-modal__body {
-    padding: 16px;
-    gap: 16px;
+    padding: 14px;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
+  }
+
+  .wa-checkout-items,
+  .wa-payment-method,
+  .wa-summary {
+    padding: 12px 13px;
+  }
+
+  .wa-delivery-form {
+    gap: 13px;
   }
 }
 
@@ -1057,30 +1143,57 @@
 }
 
 @media (max-width: 420px) {
-  .wa-payment-method {
+  .wa-checkout-modal__body {
     padding: 12px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+  }
+
+  .wa-checkout-items,
+  .wa-payment-method,
+  .wa-summary {
+    padding: 11px 12px;
+  }
+
+  .wa-checkout-item {
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .wa-checkout-item__thumb {
+    width: 46px;
+    height: 56px;
+  }
+
+  .wa-floating-phone-prefix {
+    padding: 0 10px;
+    font-size: 12.5px;
   }
 
   .wa-payment-option {
-    padding: 11px 12px;
-    gap: 10px;
+    padding: 11px;
+    gap: 9px;
+  }
+
+  .wa-payment-option__top {
+    gap: 4px 8px;
   }
 
   .wa-payment-option__name {
-    font-size: 0.84rem;
+    font-size: 0.81rem;
   }
 
   .wa-payment-option__fee {
-    font-size: 0.69rem;
+    font-size: 0.67rem;
     padding: 2px 6px;
   }
 
   .wa-payment-option__desc {
-    font-size: 0.76rem;
+    font-size: 0.75rem;
   }
 
   .wa-payment-option__note {
-    font-size: 0.7rem;
+    font-size: 0.69rem;
   }
 
   .wa-submit-btn {
@@ -1122,6 +1235,16 @@
 }
 
 @media (max-width: 350px) {
+  .wa-payment-option__top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .wa-payment-option__fee {
+    margin-left: 0;
+  }
+
   .wa-submit-btn__label {
     font-size: 0.7rem;
     flex-wrap: wrap;
@@ -1174,4 +1297,26 @@
 .wa-checkout-item__acc-pill--base {
   color: #4b5563;
   background: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-checkout-modal,
+  .wa-checkout-modal__card,
+  .wa-pincode-status {
+    animation-duration: 0.01ms !important;
+  }
+
+  .wa-floating-input,
+  .wa-floating-textarea,
+  .wa-floating-label,
+  .wa-floating-input::placeholder,
+  .wa-floating-textarea::placeholder,
+  .wa-floating-phone-wrap,
+  .wa-floating-phone-prefix,
+  .wa-field__error-collapse,
+  .wa-payment-option,
+  .wa-submit-btn {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }

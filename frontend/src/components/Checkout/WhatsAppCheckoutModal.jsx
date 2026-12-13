@@ -34,6 +34,43 @@ const WhatsAppIcon = ({ size = 20, className = '' }) => (
 );
 
 /**
+ * Smooth CSS-grid accordion error message wrapper so validation feedback
+ * animates smoothly on appear/disappear without re-animating on keystrokes.
+ */
+const FieldErrorMessage = React.memo(function FieldErrorMessage({ error }) {
+  const [renderedError, setRenderedError] = useState(error || '');
+  const isVisible = Boolean(error);
+
+  useEffect(() => {
+    if (error) {
+      setRenderedError(error);
+    }
+  }, [error]);
+
+  const handleTransitionEnd = (e) => {
+    if (e.target === e.currentTarget && !isVisible && e.propertyName === 'grid-template-rows') {
+      setRenderedError('');
+    }
+  };
+
+  return (
+    <div
+      className={`wa-field__error-collapse ${isVisible ? 'wa-field__error-collapse--visible' : ''}`}
+      onTransitionEnd={handleTransitionEnd}
+      aria-hidden={!isVisible}
+    >
+      <div className="wa-field__error-inner">
+        {renderedError ? (
+          <span className="wa-field__error-msg" role={isVisible ? 'alert' : undefined}>
+            {renderedError}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+});
+
+/**
  * Clean any Indian phone string (+91, leading 0, spaces, dashes) to pure 10-digit number
  */
 const cleanIndianMobileNumber = (phoneStr) => {
@@ -298,14 +335,14 @@ export default function WhatsAppCheckoutModal() {
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (touched[field]) {
       const fieldError = validateField(field, value);
-      setErrors((prev) => ({ ...prev, [field]: fieldError }));
+      setErrors((prev) => (prev[field] === fieldError ? prev : { ...prev, [field]: fieldError }));
     }
   };
 
   const handleBlur = (field) => {
-    setTouched((prev) => ({ ...prev, [field]: true }));
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
     const fieldError = validateField(field, formData[field]);
-    setErrors((prev) => ({ ...prev, [field]: fieldError }));
+    setErrors((prev) => (prev[field] === fieldError ? prev : { ...prev, [field]: fieldError }));
   };
 
   // Revalidate any applied coupon when checkout opens against actual checkout items (Direct Buy vs Cart)
@@ -884,11 +921,7 @@ export default function WhatsAppCheckoutModal() {
               <label htmlFor="checkout-name" className="wa-floating-label">
                 Full Name <span className="wa-field__required">*</span>
               </label>
-              {touched.name && errors.name && (
-                <span className="wa-field__error-msg" role="alert">
-                  {errors.name}
-                </span>
-              )}
+              <FieldErrorMessage error={touched.name ? errors.name : ''} />
             </div>
 
             {/* Phone Number Floating Field */}
@@ -912,11 +945,7 @@ export default function WhatsAppCheckoutModal() {
                   </label>
                 </div>
               </div>
-              {touched.phone && errors.phone && (
-                <span className="wa-field__error-msg" role="alert">
-                  {errors.phone}
-                </span>
-              )}
+              <FieldErrorMessage error={touched.phone ? errors.phone : ''} />
             </div>
 
             {/* Delivery Address Floating Field */}
@@ -934,11 +963,7 @@ export default function WhatsAppCheckoutModal() {
               <label htmlFor="checkout-address" className="wa-floating-label">
                 Delivery Address <span className="wa-field__required">*</span>
               </label>
-              {touched.address && errors.address && (
-                <span className="wa-field__error-msg" role="alert">
-                  {errors.address}
-                </span>
-              )}
+              <FieldErrorMessage error={touched.address ? errors.address : ''} />
             </div>
 
             {/* Pincode Floating Field */}
@@ -961,11 +986,7 @@ export default function WhatsAppCheckoutModal() {
               <label htmlFor="checkout-pincode" className="wa-floating-label">
                 Pincode <span className="wa-field__required">*</span>
               </label>
-              {touched.pincode && errors.pincode && (
-                <span className="wa-field__error-msg" role="alert">
-                  {errors.pincode}
-                </span>
-              )}
+              <FieldErrorMessage error={touched.pincode ? errors.pincode : ''} />
             </div>
 
             {/* Discount Code Accordion (Directly below Pincode, before Payment Method & Order Summary) */}
