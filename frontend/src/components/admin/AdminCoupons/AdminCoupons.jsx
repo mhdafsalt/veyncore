@@ -283,185 +283,188 @@ export default function AdminCoupons({
         </div>
       </div>
 
-      {/* Coupons Table */}
-      <div className="admin-card">
-        <div className="admin-table-responsive">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>CODE / MODE</th>
-                <th>PROMOTION TYPE</th>
-                <th>TARGET &amp; RULES</th>
-                <th>BENEFIT</th>
-                <th>USAGE</th>
-                <th>MIN CART</th>
-                <th>SCHEDULE</th>
-                <th>STATUS</th>
-                <th style={{ textAlign: 'right' }}>ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-                    Loading promotions...
-                  </td>
-                </tr>
-              ) : filteredCoupons.length > 0 ? (
-                filteredCoupons.map((coupon) => {
-                  const statusClass =
-                    coupon.liveStatus === 'active'
-                      ? 'admin-badge--active'
-                      : coupon.liveStatus === 'paused'
-                      ? 'admin-badge--paused'
-                      : coupon.liveStatus === 'scheduled'
-                      ? 'admin-badge--objects'
-                      : 'admin-badge--inactive';
+      {/* Coupons Responsive Cards Grid */}
+      {loading ? (
+        <div className="admin-card admin-coupons-empty-card">
+          <p className="admin-coupons-empty-card__title">Loading promotions...</p>
+        </div>
+      ) : filteredCoupons.length > 0 ? (
+        <div className="admin-coupons-grid">
+          {filteredCoupons.map((coupon) => {
+            const statusClass =
+              coupon.liveStatus === 'active'
+                ? 'admin-badge--active'
+                : coupon.liveStatus === 'paused'
+                ? 'admin-badge--paused'
+                : coupon.liveStatus === 'scheduled'
+                ? 'admin-badge--objects'
+                : 'admin-badge--inactive';
 
-                  const tpl = getTemplateById(
-                    coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
-                  );
+            const tpl = getTemplateById(
+              coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
+            );
 
-                  const benefitLabel =
-                    coupon.couponType === 'bogo'
-                      ? coupon.marketingSummary?.headline ||
-                        `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
-                      : coupon.couponType === 'tiered'
-                      ? coupon.marketingSummary?.headline || 'Tiered'
-                      : coupon.discountType === 'percentage'
-                      ? `${coupon.discountValue}% OFF`
-                      : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
+            const benefitLabel =
+              coupon.couponType === 'bogo'
+                ? coupon.marketingSummary?.headline ||
+                  `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
+                : coupon.couponType === 'tiered'
+                ? coupon.marketingSummary?.headline || 'Tiered'
+                : coupon.discountType === 'percentage'
+                ? `${coupon.discountValue}% OFF`
+                : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
 
-                  const capLabel =
-                    coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
-                      ? coupon.maxDiscountType === 'fixed' ||
-                        (!coupon.maxDiscountType && Number(coupon.maxDiscountAmount) > 100)
-                        ? `Max ₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
-                        : `Upto ${Number(coupon.maxDiscountAmount)}%`
-                      : '';
+            const capLabel =
+              coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
+                ? coupon.maxDiscountType === 'fixed' ||
+                  (!coupon.maxDiscountType && Number(coupon.maxDiscountAmount) > 100)
+                  ? `Max ₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
+                  : `Upto ${Number(coupon.maxDiscountAmount)}%`
+                : '';
 
-                  return (
-                    <tr key={coupon._id}>
-                      <td>
-                        <div className="admin-coupon-code-cell">
-                          <span className="admin-coupon-code-pill">{coupon.code}</span>
-                          {coupon.applicationMode === 'automatic' && (
-                            <span className="admin-coupon-mode-pill">AUTO</span>
-                          )}
-                          {coupon.showAsFloatingOffer && (
-                            <span className="admin-coupon-floating-pill">FLOATING OFFER</span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="admin-coupon-type-badge">
-                          {COUPON_TYPE_LABELS[coupon.couponType] || 'Discount'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="admin-coupon-target-wrap">
-                          <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
-                            {coupon.targetDisplay}
-                          </span>
-                          {tpl && (
-                            <span className="admin-coupon-template-badge">{tpl.name}</span>
-                          )}
-                          {(coupon.firstOrderOnly || coupon.couponType === 'first_order') && (
-                            <span className="admin-coupon-target-sub">First-Order Exclusive</span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="admin-coupon-target-wrap">
-                          <span className="admin-coupon-val-bold">{benefitLabel}</span>
-                          {capLabel && <span className="admin-coupon-target-sub">{capLabel}</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="admin-coupon-usage-text">
-                          {Number(coupon.usageCount) || 0}
-                          {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ' / ∞'}
-                          {Number(coupon.reservedUsageCount) > 0
-                            ? ` (+${coupon.reservedUsageCount} pending)`
-                            : ''}
-                        </span>
-                      </td>
-                      <td>
+            const offerTitle =
+              coupon.customOfferTitle &&
+              coupon.customOfferTitle.trim() &&
+              coupon.customOfferTitle.trim() !== coupon.targetDisplay
+                ? coupon.customOfferTitle.trim()
+                : '';
+
+            const offerDesc = String(coupon.customOfferDescription || '').trim();
+
+            return (
+              <article key={coupon._id} className="admin-coupon-card">
+                <div className="admin-coupon-card__top">
+                  <div className="admin-coupon-code-cell">
+                    <span className="admin-coupon-code-pill">{coupon.code}</span>
+                    {coupon.applicationMode === 'automatic' && (
+                      <span className="admin-coupon-mode-pill">AUTO</span>
+                    )}
+                    {coupon.showAsFloatingOffer && (
+                      <span className="admin-coupon-floating-pill">FLOATING</span>
+                    )}
+                  </div>
+                  <span className={`admin-badge ${statusClass}`}>
+                    {coupon.liveStatus.toUpperCase()}
+                  </span>
+                </div>
+
+                <div className="admin-coupon-card__hero">
+                  <div className="admin-coupon-card__benefit-row">
+                    <span className="admin-coupon-card__benefit">{benefitLabel}</span>
+                    {capLabel && <span className="admin-coupon-card__cap">{capLabel}</span>}
+                  </div>
+                  <span className="admin-coupon-type-badge">
+                    {COUPON_TYPE_LABELS[coupon.couponType] || 'Discount'}
+                  </span>
+                </div>
+
+                <div className="admin-coupon-card__details">
+                  <div className="admin-coupon-card__target">
+                    <span className="admin-coupon-card__detail-label">TARGET / RULE</span>
+                    <span className="admin-coupon-card__target-val">{coupon.targetDisplay}</span>
+                    {offerTitle && (
+                      <span className="admin-coupon-card__offer-title">{offerTitle}</span>
+                    )}
+                    {offerDesc && (
+                      <span className="admin-coupon-card__offer-desc">{offerDesc}</span>
+                    )}
+                    {(coupon.firstOrderOnly || coupon.couponType === 'first_order') && (
+                      <span className="admin-coupon-card__tag">First-Order Exclusive</span>
+                    )}
+                  </div>
+
+                  <div className="admin-coupon-card__meta-grid">
+                    <div className="admin-coupon-card__meta-item">
+                      <span className="admin-coupon-card__detail-label">MIN CART</span>
+                      <span className="admin-coupon-card__meta-val">
                         {coupon.minOrderValue && Number(coupon.minOrderValue) > 0
                           ? `₹${Number(coupon.minOrderValue).toLocaleString('en-IN')}`
-                          : '—'}
-                      </td>
-                      <td className="admin-coupon-date">
-                        <div>{formatCouponDate(coupon.startDate)}</div>
-                        <div>→ {formatCouponDate(coupon.expiryDate)}</div>
-                      </td>
-                      <td>
-                        <span className={`admin-badge ${statusClass}`}>
-                          {coupon.liveStatus.toUpperCase()}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div className="admin-row-actions">
-                          <button
-                            type="button"
-                            className="admin-icon-btn"
-                            disabled={togglingId === coupon._id}
-                            onClick={() => handleToggleRowStatus(coupon._id)}
-                            title={coupon.status === 'paused' ? 'Activate Promotion' : 'Pause Promotion'}
-                            aria-label={coupon.status === 'paused' ? `Activate ${coupon.code}` : `Pause ${coupon.code}`}
-                          >
-                            {coupon.status === 'paused' ? '▶' : '⏸'}
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-icon-btn"
-                            onClick={() => handleOpenEdit(coupon)}
-                            title="Edit Promotion"
-                            aria-label={`Edit ${coupon.code}`}
-                          >
-                            ✎
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-icon-btn admin-icon-btn--danger"
-                            onClick={() => setDeleteTarget(coupon)}
-                            title="Delete Promotion"
-                            aria-label={`Delete ${coupon.code}`}
-                          >
-                            <FiTrash2 size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '52px 20px', color: '#64748b' }}>
-                    <div style={{ maxWidth: '420px', margin: '0 auto' }}>
-                      <p style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>
-                        No promotions found
-                      </p>
-                      <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '18px' }}>
-                        {searchQuery
-                          ? `No promotions match "${searchQuery}".`
-                          : 'Create Standard Coupons, Automatic Offers, BOGO, or Tiered Volume Promotions.'}
-                      </p>
-                      <button
-                        type="button"
-                        className="admin-btn admin-btn--black"
-                        onClick={handleOpenAdd}
-                      >
-                        + Create First Promotion
-                      </button>
+                          : 'None'}
+                      </span>
                     </div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                    <div className="admin-coupon-card__meta-item">
+                      <span className="admin-coupon-card__detail-label">USAGE</span>
+                      <span className="admin-coupon-card__meta-val">
+                        {Number(coupon.usageCount) || 0}
+                        {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ' / ∞'}
+                        {Number(coupon.reservedUsageCount) > 0
+                          ? ` (+${coupon.reservedUsageCount} pending)`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="admin-coupon-card__meta-item admin-coupon-card__meta-item--full">
+                      <span className="admin-coupon-card__detail-label">VALIDITY</span>
+                      <span className="admin-coupon-card__meta-val">
+                        {formatCouponDate(coupon.startDate)} → {formatCouponDate(coupon.expiryDate)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="admin-coupon-card__footer">
+                  <div className="admin-coupon-card__footer-meta">
+                    {tpl ? (
+                      <span className="admin-coupon-template-badge">{tpl.name}</span>
+                    ) : (
+                      <span className="admin-coupon-card__mode-hint">
+                        {coupon.applicationMode === 'automatic' ? 'Auto-applied' : 'Checkout code'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="admin-row-actions">
+                    <button
+                      type="button"
+                      className="admin-icon-btn"
+                      disabled={togglingId === coupon._id}
+                      onClick={() => handleToggleRowStatus(coupon._id)}
+                      title={coupon.status === 'paused' ? 'Activate Promotion' : 'Pause Promotion'}
+                      aria-label={
+                        coupon.status === 'paused'
+                          ? `Activate ${coupon.code}`
+                          : `Pause ${coupon.code}`
+                      }
+                    >
+                      {coupon.status === 'paused' ? '▶' : '⏸'}
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-icon-btn"
+                      onClick={() => handleOpenEdit(coupon)}
+                      title="Edit Promotion"
+                      aria-label={`Edit ${coupon.code}`}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-icon-btn admin-icon-btn--danger"
+                      onClick={() => setDeleteTarget(coupon)}
+                      title="Delete Promotion"
+                      aria-label={`Delete ${coupon.code}`}
+                    >
+                      <FiTrash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
-      </div>
+      ) : (
+        <div className="admin-card admin-coupons-empty-card">
+          <div style={{ maxWidth: '420px', margin: '0 auto' }}>
+            <p className="admin-coupons-empty-card__title">No promotions found</p>
+            <p className="admin-coupons-empty-card__desc">
+              {searchQuery
+                ? `No promotions match "${searchQuery}".`
+                : 'Create Standard Coupons, Automatic Offers, BOGO, or Tiered Volume Promotions.'}
+            </p>
+            <button type="button" className="admin-btn admin-btn--black" onClick={handleOpenAdd}>
+              + Create First Promotion
+            </button>
+          </div>
+        </div>
+      )}
 
       <CouponModal
         isOpen={isModalOpen}

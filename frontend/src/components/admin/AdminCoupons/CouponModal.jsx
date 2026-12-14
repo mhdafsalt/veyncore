@@ -943,7 +943,7 @@ export default function CouponModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form className="admin-coupon-modal-form" onSubmit={handleSubmit}>
           <div className="admin-coupon-modal-body admin-coupon-modal-body--designer">
             {/* LEFT: 9-Section Structured Form */}
             <div className="admin-coupon-form-column">
