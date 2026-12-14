@@ -296,6 +296,23 @@ const couponSchema = new mongoose.Schema(
       default: '',
       maxlength: [120, 'Marketing headline cannot exceed 120 characters'],
     },
+    marketingEyebrow: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [60, 'Campaign eyebrow cannot exceed 60 characters'],
+    },
+    eligibleCollectionLabel: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [80, 'Collection label cannot exceed 80 characters'],
+    },
+    marketingDisplayStyle: {
+      type: String,
+      enum: ['auto', 'flat', 'upto'],
+      default: 'auto',
+    },
     startDate: {
       type: Date,
       default: null,

@@ -1266,6 +1266,27 @@ export default function AdminDashboard() {
     }
   };
 
+  const handlePreviewCouponMarketing = useCallback(
+    async (draftPayload, signal) => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/coupons/preview-marketing`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(draftPayload),
+          signal,
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          return data.data;
+        }
+        return null;
+      } catch (err) {
+        return null;
+      }
+    },
+    [getAuthHeaders]
+  );
+
   // =========================================================================
   // CONTENT SECTION HANDLERS (SUBCATEGORIES, HERO, ANNOUNCEMENTS, SWIPE)
   // =========================================================================
@@ -1885,6 +1906,7 @@ export default function AdminDashboard() {
               onUpdateCoupon={handleUpdateCoupon}
               onToggleStatus={handleToggleCouponStatus}
               onDeleteCoupon={handleDeleteCoupon}
+              onPreviewMarketing={handlePreviewCouponMarketing}
               isSaving={isSaving}
             />
           )}

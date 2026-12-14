@@ -10,9 +10,11 @@ import {
   VALID_PROMOTION_CATEGORIES,
   computeHonestOfferSummary,
   doesProductMatchCategoryTarget,
+  hasMisleadingNumericClaim,
   inferPromotionCategory,
   normalizePhoneDigits,
 } from '../services/promotionEngine.js';
+import { computeInventorySummary } from '../utils/inventoryUtils.js';
 import { buildUsageContextForCoupon } from '../services/couponUsage.service.js';
 import Product, {
   isProductPubliclyVisible,
@@ -653,6 +655,26 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   const stackableWithAutoPromo = Boolean(body.stackableWithAutoPromo);
   const priority = Number.isFinite(Number(body.priority)) ? Math.round(Number(body.priority)) : 0;
   const marketingHeadline = String(body.marketingHeadline || '').trim().slice(0, 120);
+  const marketingEyebrow = String(body.marketingEyebrow || '').trim().slice(0, 60);
+  const eligibleCollectionLabel = String(body.eligibleCollectionLabel || '').trim().slice(0, 80);
+  const marketingDisplayStyle = ['auto', 'flat', 'upto'].includes(
+    String(body.marketingDisplayStyle || '').trim().toLowerCase()
+  )
+    ? String(body.marketingDisplayStyle).trim().toLowerCase()
+    : 'auto';
+
+  if (hasMisleadingNumericClaim(marketingEyebrow)) {
+    return {
+      error:
+        'Campaign eyebrow cannot contain numeric % or ₹ discount claims. Discount figures are automatically verified by the promotion engine.',
+    };
+  }
+  if (hasMisleadingNumericClaim(eligibleCollectionLabel)) {
+    return {
+      error:
+        'Eligible collection label cannot contain numeric % or ₹ discount claims. Enter a scope label such as "ON ALL SHADES".',
+    };
+  }
 
   // Target validation
   const sanitizedCategories = await sanitizeCategoryTargets(body.targetCategories, body, allSubs);
@@ -715,6 +737,12 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   } else if (couponType === 'custom') {
     if (!targetFields.customOfferTitle || targetFields.customOfferTitle.length < 2) {
       return { error: 'Promotional headline/title (min 2 characters) is required for Custom / Occasion offers.' };
+    }
+    if (hasMisleadingNumericClaim(targetFields.customOfferTitle)) {
+      return {
+        error:
+          'Promotional campaign title cannot include unverified % or ₹ figures. Numbers are automatically calculated from your discount rules.',
+      };
     }
   } else if (couponType === 'bogo') {
     const rawBogo = body.bogoConfig || {};
@@ -866,37 +894,62 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     targetFields.customOfferDesign = designResult.design;
   }
 
-  return {
-    data: {
-      code: rawCode,
-      promotionCategory,
-      applicationMode,
-      couponType,
-      discountType,
-      discountValue:
-        isQuantityPromo
-          ? 0
-          : discountType === 'fixed'
-          ? Math.round(discountValue)
-          : Number(discountValue),
-      ...targetFields,
-      minOrderValue: Math.round(minOrderValue),
-      maxDiscountAmount,
-      maxDiscountType,
-      usageLimit,
-      perCustomerLimit,
-      firstOrderOnly,
-      allowedCustomerPhones,
-      allowStacking,
-      stackableWithAutoPromo,
-      priority,
-      marketingHeadline,
-      startDate,
-      expiryDate,
-      status,
-      showAsFloatingOffer,
-    },
+  const draftData = {
+    code: rawCode,
+    promotionCategory,
+    applicationMode,
+    couponType,
+    discountType,
+    discountValue:
+      isQuantityPromo
+        ? 0
+        : discountType === 'fixed'
+        ? Math.round(discountValue)
+        : Number(discountValue),
+    ...targetFields,
+    minOrderValue: Math.round(minOrderValue),
+    maxDiscountAmount,
+    maxDiscountType,
+    usageLimit,
+    perCustomerLimit,
+    firstOrderOnly,
+    allowedCustomerPhones,
+    allowStacking,
+    stackableWithAutoPromo,
+    priority,
+    marketingHeadline: '',
+    marketingEyebrow,
+    eligibleCollectionLabel,
+    marketingDisplayStyle,
+    startDate,
+    expiryDate,
+    status,
+    showAsFloatingOffer,
   };
+
+  if (marketingHeadline && hasMisleadingNumericClaim(marketingHeadline)) {
+    const verifyNow = new Date();
+    const verifiedProducts = await resolveEligibleProductsForMarketing(draftData, verifyNow);
+    const verifiedCtx = await fetchActiveMarketingContext(verifiedProducts, verifyNow);
+    const verifiedSummary = computeHonestOfferSummary(draftData, {
+      eligibleProducts: verifiedProducts,
+      ...verifiedCtx,
+      now: verifyNow,
+    });
+    const allowedHeadline = String(verifiedSummary?.headline || '').trim().toUpperCase();
+    if (marketingHeadline.toUpperCase() !== allowedHeadline) {
+      return {
+        error: allowedHeadline
+          ? `Manual headline "${marketingHeadline}" does not match verified offer "${allowedHeadline}". Leave headline blank to auto-sync.`
+          : `Manual numeric headline "${marketingHeadline}" is not allowed without verified eligible rules.`,
+      };
+    }
+    draftData.marketingHeadline = verifiedSummary.headline;
+  } else {
+    draftData.marketingHeadline = marketingHeadline;
+  }
+
+  return { data: draftData };
 };
 
 async function hydrateEvaluationContext(coupon, resolvedItems, { customerPhone = '', userId = null, now = new Date() } = {}) {
@@ -1390,7 +1443,17 @@ const sendFloatingOfferResponse = (req, res, payload, nowMs, { storeInCache = tr
 /**
  * Helper to fetch live available eligible products for honest marketing headline calculation.
  */
-async function resolveEligibleProductsForMarketing(coupon, now) {
+const PRODUCT_MARKETING_SELECT =
+  '_id title handle category subCategory fit swipeCategory price comparePrice inventoryMode hasColorVariants sizeVariants colorVariants stock reservedStock availableStock inStock isObject publishStatus scheduledPublishAt thumbnail images';
+
+const isProductMarketingEligible = (p, now) => {
+  if (!isProductPubliclyVisible(p, now)) return false;
+  if (p.inStock === false) return false;
+  const inv = computeInventorySummary(p);
+  return Boolean(inv.inStock && inv.totalAvailableStock > 0);
+};
+
+async function resolveEligibleProductsForMarketing(coupon, now = new Date()) {
   await publishDueScheduledProducts(now);
   const couponType = coupon.couponType;
 
@@ -1413,28 +1476,22 @@ async function resolveEligibleProductsForMarketing(coupon, now) {
       _id: { $in: ids },
       isDeleted: { $ne: true },
       isActive: { $ne: false },
-    }).lean();
-    return docs.filter(
-      (p) =>
-        isProductPubliclyVisible(p, now) &&
-        p.inStock !== false &&
-        (p.stock === undefined || Number(p.stock) > 0)
-    );
+    })
+      .select(PRODUCT_MARKETING_SELECT)
+      .lean();
+    return docs.filter((p) => isProductMarketingEligible(p, now));
   }
 
-  // Lightweight projection for category/storewide availability verification
   const candidates = await Product.find({
     isDeleted: { $ne: true },
     isActive: { $ne: false },
     inStock: { $ne: false },
   })
-    .select('_id title handle category subCategory fit swipeCategory price stock inStock isObject publishStatus publishAt scheduledAt thumbnail images')
-    .limit(120)
+    .select(PRODUCT_MARKETING_SELECT)
+    .limit(250)
     .lean();
 
-  const available = candidates.filter(
-    (p) => isProductPubliclyVisible(p, now) && (p.stock === undefined || Number(p.stock) > 0)
-  );
+  const available = candidates.filter((p) => isProductMarketingEligible(p, now));
 
   if (couponType === 'category' || hasCategoryList) {
     const liveSub = await findLiveSubcategoryForCoupon(coupon);
@@ -1443,6 +1500,32 @@ async function resolveEligibleProductsForMarketing(coupon, now) {
   }
 
   return available;
+}
+
+async function fetchActiveMarketingContext(eligibleProducts = [], now = new Date()) {
+  const productIds = (eligibleProducts || []).map((p) => p._id).filter(Boolean);
+  const [activeLaunchSales, activeAutoPromotions] = await Promise.all([
+    productIds.length > 0
+      ? LaunchSale.find({
+          productId: { $in: productIds },
+          status: { $nin: ['paused', 'expired'] },
+          startDateTime: { $lte: now },
+          endDateTime: { $gt: now },
+        })
+          .select('productId discountPercentage status startDateTime endDateTime')
+          .lean()
+      : Promise.resolve([]),
+    Coupon.find({
+      applicationMode: 'automatic',
+      status: 'active',
+      allowStacking: true,
+      $or: [{ startDate: null }, { startDate: { $lte: now } }],
+      $and: [{ $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }] }],
+    })
+      .select('_id code discountType discountValue maxDiscountAmount maxDiscountType applicationMode status allowStacking startDate expiryDate')
+      .lean(),
+  ]);
+  return { activeLaunchSales, activeAutoPromotions };
 }
 
 /**
@@ -1595,8 +1678,21 @@ export const getFloatingOfferCoupon = async (req, res) => {
     }
 
     const eligibleProductsForSummary = await resolveEligibleProductsForMarketing(coupon, now);
+    if ((couponType === 'category' || couponType === 'product') && eligibleProductsForSummary.length === 0) {
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'target_unavailable', data: null },
+        nowMs
+      );
+    }
+
+    const marketingContext = await fetchActiveMarketingContext(eligibleProductsForSummary, now);
     const marketingSummary = computeHonestOfferSummary(coupon, {
       eligibleProducts: eligibleProductsForSummary,
+      ...marketingContext,
+      categoryName: category?.name || '',
+      now,
     });
 
     if (isQuantityPromo && !marketingSummary) {
@@ -1644,7 +1740,10 @@ export const getFloatingOfferCoupon = async (req, res) => {
           firstOrderOnly: Boolean(coupon.firstOrderOnly || couponType === 'first_order'),
           bogoConfig: couponType === 'bogo' ? coupon.bogoConfig : null,
           tieredConfig: couponType === 'tiered' ? coupon.tieredConfig : null,
-          marketingHeadline: String(coupon.marketingHeadline || '').trim(),
+          marketingHeadline: String(marketingSummary?.headline || coupon.marketingHeadline || '').trim(),
+          marketingEyebrow: String(coupon.marketingEyebrow || '').trim(),
+          eligibleCollectionLabel: String(coupon.eligibleCollectionLabel || '').trim(),
+          marketingDisplayStyle: coupon.marketingDisplayStyle || 'auto',
           startDate: coupon.startDate || null,
           expiryDate: coupon.expiryDate || null,
         },
@@ -1672,18 +1771,62 @@ export const getFloatingOfferCoupon = async (req, res) => {
 export const getAllCoupons = async (req, res) => {
   try {
     await connectDB();
-    const coupons = await Coupon.find()
-      .populate('targetProductId', 'title handle category subCategory price thumbnail images isDeleted isActive inStock')
-      .populate('targetProductIds', 'title handle category subCategory price thumbnail isDeleted isActive inStock')
-      .sort({ createdAt: -1 })
-      .lean();
+    await publishDueScheduledProducts(new Date());
     const now = new Date();
+    const [coupons, catalogProducts] = await Promise.all([
+      Coupon.find()
+        .populate('targetProductId', PRODUCT_MARKETING_SELECT)
+        .populate('targetProductIds', PRODUCT_MARKETING_SELECT)
+        .sort({ createdAt: -1 })
+        .lean(),
+      Product.find({
+        isDeleted: { $ne: true },
+        isActive: { $ne: false },
+        inStock: { $ne: false },
+      })
+        .select(PRODUCT_MARKETING_SELECT)
+        .limit(250)
+        .lean(),
+    ]);
+
+    const availableCatalog = catalogProducts.filter((p) => isProductMarketingEligible(p, now));
+    const sharedCtx = await fetchActiveMarketingContext(availableCatalog, now);
+    const hasCategorySubs = coupons.some(
+      (c) =>
+        c.couponType === 'category' ||
+        (Array.isArray(c.targetCategories) && c.targetCategories.length > 0) ||
+        Boolean(c.targetCategorySlug || c.targetCategoryId)
+    );
+    const allSubs = hasCategorySubs ? await Subcategory.find({}).lean() : [];
 
     const formatted = coupons.map((c) => {
       const popProd = c.targetProductId && typeof c.targetProductId === 'object' ? c.targetProductId : null;
       const popProds = Array.isArray(c.targetProductIds)
         ? c.targetProductIds.filter((p) => p && typeof p === 'object')
         : [];
+      const combinedProdTargets = popProds.length > 0 ? popProds : popProd ? [popProd] : [];
+
+      let eligibleForSummary = availableCatalog;
+      let matchedCategoryName = c.targetCategoryName || '';
+      if (c.couponType === 'product' || combinedProdTargets.length > 0) {
+        eligibleForSummary = combinedProdTargets.filter((p) => isProductMarketingEligible(p, now));
+      } else if (
+        c.couponType === 'category' ||
+        (Array.isArray(c.targetCategories) && c.targetCategories.length > 0) ||
+        Boolean(c.targetCategorySlug || c.targetCategoryId)
+      ) {
+        const liveSub = matchSubcategoryInList(allSubs, {
+          targetId: c.targetCategoryId || '',
+          targetMain: c.targetMainCategory || '',
+          targetSlug: c.targetCategorySlug || '',
+        });
+        if (liveSub && liveSub.label) matchedCategoryName = liveSub.label;
+        eligibleForSummary =
+          liveSub === null || liveSub?.active === false
+            ? []
+            : availableCatalog.filter((p) => doesProductMatchCategoryTarget(p, c, liveSub));
+      }
+
       return {
         ...c,
         promotionCategory: inferPromotionCategory(c),
@@ -1698,7 +1841,12 @@ export const getAllCoupons = async (req, res) => {
           : [],
         targetProductTitle: popProd?.title || c.targetProductTitle || '',
         liveStatus: computeLiveStatus(c, now),
-        marketingSummary: computeHonestOfferSummary(c, { eligibleProducts: popProds }),
+        marketingSummary: computeHonestOfferSummary(c, {
+          eligibleProducts: eligibleForSummary,
+          ...sharedCtx,
+          categoryName: matchedCategoryName,
+          now,
+        }),
       };
     });
 
@@ -1712,6 +1860,89 @@ export const getAllCoupons = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve coupons.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * POST /api/coupons/preview-marketing
+ * Protected admin route: computes real server-verified marketing summary for an unsaved draft promotion
+ */
+export const previewCouponMarketing = async (req, res) => {
+  try {
+    await connectDB();
+    const now = new Date();
+    const body = req.body || {};
+    const couponType = VALID_COUPON_TYPES.includes(body.couponType)
+      ? body.couponType
+      : 'cart_value';
+
+    const allSubs = await Subcategory.find({}).lean().catch(() => []);
+    const sanitizedCategories = await sanitizeCategoryTargets(body.targetCategories, body, allSubs);
+    const rawProductIdCandidates = [
+      ...(Array.isArray(body.targetProductIds) ? body.targetProductIds : []),
+      ...(body.targetProductId ? [body.targetProductId] : []),
+    ];
+    const matchedProducts = await sanitizeProductIdList(rawProductIdCandidates);
+
+    const draftCoupon = {
+      _id: body._id || null,
+      code: String(body.code || 'PREVIEW').trim().toUpperCase(),
+      promotionCategory: VALID_PROMOTION_CATEGORIES.includes(body.promotionCategory)
+        ? body.promotionCategory
+        : '',
+      applicationMode: body.applicationMode === 'automatic' ? 'automatic' : 'code',
+      couponType,
+      discountType: body.discountType === 'fixed' ? 'fixed' : 'percentage',
+      discountValue: Number(body.discountValue) || 0,
+      minOrderValue: Math.max(0, Number(body.minOrderValue) || 0),
+      maxDiscountAmount:
+        body.maxDiscountAmount !== null && body.maxDiscountAmount !== '' && body.maxDiscountAmount !== undefined
+          ? Number(body.maxDiscountAmount)
+          : null,
+      maxDiscountType: ['percentage', 'fixed'].includes(body.maxDiscountType) ? body.maxDiscountType : '',
+      firstOrderOnly: Boolean(body.firstOrderOnly || couponType === 'first_order'),
+      allowStacking: Boolean(body.allowStacking),
+      stackableWithAutoPromo: Boolean(body.stackableWithAutoPromo),
+      marketingEyebrow: String(body.marketingEyebrow || '').trim().slice(0, 60),
+      eligibleCollectionLabel: String(body.eligibleCollectionLabel || '').trim().slice(0, 80),
+      marketingDisplayStyle: ['auto', 'flat', 'upto'].includes(body.marketingDisplayStyle)
+        ? body.marketingDisplayStyle
+        : 'auto',
+      targetCategories: sanitizedCategories,
+      targetMainCategory: sanitizedCategories[0]?.mainCategory || body.targetMainCategory || '',
+      targetCategoryId: sanitizedCategories[0]?.categoryId || body.targetCategoryId || '',
+      targetCategorySlug: sanitizedCategories[0]?.categorySlug || body.targetCategorySlug || '',
+      targetCategoryName: sanitizedCategories[0]?.categoryName || body.targetCategoryName || '',
+      targetProductIds: matchedProducts.map((p) => p._id),
+      targetProductId: matchedProducts[0]?._id || null,
+      bogoConfig: body.bogoConfig || {},
+      tieredConfig: body.tieredConfig || {},
+    };
+
+    const eligibleProducts = await resolveEligibleProductsForMarketing(draftCoupon, now);
+    const marketingContext = await fetchActiveMarketingContext(eligibleProducts, now);
+    const marketingSummary = computeHonestOfferSummary(draftCoupon, {
+      eligibleProducts,
+      ...marketingContext,
+      categoryName: draftCoupon.targetCategoryName || '',
+      now,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        marketingSummary,
+        eligibleCount: eligibleProducts.length,
+        hasActiveLaunchSales: (marketingContext.activeLaunchSales || []).length > 0,
+      },
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Preview marketing error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to generate verified marketing preview.',
       error: error.message,
     });
   }

@@ -42,6 +42,7 @@ export default function AdminCoupons({
   onUpdateCoupon,
   onToggleStatus,
   onDeleteCoupon,
+  onPreviewMarketing = null,
   isSaving = false,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -305,28 +306,29 @@ export default function AdminCoupons({
             );
 
             const benefitLabel =
-              coupon.couponType === 'bogo'
-                ? coupon.marketingSummary?.headline ||
-                  `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
+              coupon.marketingSummary?.headline ||
+              (coupon.couponType === 'bogo'
+                ? `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
                 : coupon.couponType === 'tiered'
-                ? coupon.marketingSummary?.headline || 'Tiered'
+                ? 'Tiered'
                 : coupon.discountType === 'percentage'
                 ? `${coupon.discountValue}% OFF`
-                : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
+                : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`);
 
             const capLabel =
               coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
                 ? coupon.maxDiscountType === 'fixed' ||
                   (!coupon.maxDiscountType && Number(coupon.maxDiscountAmount) > 100)
-                  ? `Max ₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
-                  : `Upto ${Number(coupon.maxDiscountAmount)}%`
+                  ? `Max ₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')} cap`
+                  : `Max ${Number(coupon.maxDiscountAmount)}% cap`
                 : '';
 
+            const rawTitleCandidate = String(
+              coupon.marketingEyebrow || coupon.customOfferTitle || ''
+            ).trim();
             const offerTitle =
-              coupon.customOfferTitle &&
-              coupon.customOfferTitle.trim() &&
-              coupon.customOfferTitle.trim() !== coupon.targetDisplay
-                ? coupon.customOfferTitle.trim()
+              rawTitleCandidate && rawTitleCandidate !== coupon.targetDisplay
+                ? rawTitleCandidate
                 : '';
 
             const offerDesc = String(coupon.customOfferDescription || '').trim();
@@ -478,6 +480,7 @@ export default function AdminCoupons({
         subcategories={subcategories}
         products={products}
         onSubmit={handleModalSubmit}
+        onPreviewMarketing={onPreviewMarketing}
         isSaving={isSaving}
       />
 

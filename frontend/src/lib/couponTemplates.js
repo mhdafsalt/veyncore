@@ -424,6 +424,18 @@ export const resolveEffectiveOfferDesign = (coupon) => {
   };
 };
 
+const hasClientNumericClaim = (rawText = '') => {
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+  return (
+    /\b\d+(?:\.\d+)?\s*%/i.test(text) ||
+    /(?:₹|rs\.?|inr)\s*\d+/i.test(text) ||
+    /\bup\s*to\s*\d+/i.test(text) ||
+    /\bflat\s+\d+/i.test(text) ||
+    /\bsave\s+\d+/i.test(text)
+  );
+};
+
 /**
  * Formats display strings & eligibility pills identically for Storefront and Admin Preview.
  * Uses backend-verified marketingSummary when present so "UP TO X%" headlines stay honest.
@@ -441,9 +453,16 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
     };
   }
 
-  const customHeadline = String(coupon.marketingHeadline || coupon.customOfferTitle || '').trim();
+  const cleanEyebrowCandidate = [
+    coupon.marketingEyebrow,
+    coupon.customOfferTitle,
+    coupon.marketingHeadline,
+  ]
+    .map((v) => String(v || '').trim())
+    .find((v) => v && !hasClientNumericClaim(v));
+
   const eyebrowText =
-    customHeadline ||
+    cleanEyebrowCandidate ||
     (coupon.couponType === 'bogo'
       ? 'BUY X GET Y OFFER'
       : coupon.couponType === 'tiered'
@@ -489,7 +508,8 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
       heroUnitText = '% OFF';
     } else if (tiers.length > 0) {
       const maxFixed = Math.max(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
-      isUpTo = tiers.length > 1;
+      const minFixed = Math.min(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
+      isUpTo = tiers.length > 1 && maxFixed > minFixed;
       heroMainText = `₹${maxFixed.toLocaleString('en-IN')}`;
       heroUnitText = 'OFF';
     } else {
@@ -498,20 +518,36 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
     }
   } else {
     const val = Math.max(0, Number(coupon.discountValue) || 0);
+    const capVal = Math.round(Number(coupon.maxDiscountAmount) || 0);
+    const capType = String(coupon.maxDiscountType || '').trim().toLowerCase();
+    const isPctCap = capVal > 0 && (capType === 'percentage' || (!capType && capVal <= 100));
+    const effectivePct =
+      coupon.discountType === 'percentage' && isPctCap ? Math.min(val, capVal) : val;
+
+    isUpTo = false;
     heroMainText =
       coupon.discountType === 'percentage'
-        ? `${val}`
+        ? `${effectivePct}`
         : `₹${Math.round(val).toLocaleString('en-IN')}`;
     heroUnitText = coupon.discountType === 'percentage' ? '% OFF' : 'OFF';
   }
 
+  const rawCollectionLabel = String(coupon.eligibleCollectionLabel || '').trim();
+  const safeCollectionLabel =
+    rawCollectionLabel && !hasClientNumericClaim(rawCollectionLabel)
+      ? rawCollectionLabel.toUpperCase()
+      : '';
+
   const descriptionText =
     String(coupon.customOfferDescription || '').trim() ||
-    String(marketingSummary?.supportingText || '').trim();
+    String(marketingSummary?.supportingText || '').trim() ||
+    safeCollectionLabel;
 
   const conditionPills = [];
   if (coupon.couponType === 'category' && category?.name) {
     conditionPills.push(`CATEGORY: ${category.mainCategory} • ${category.name}`);
+  } else if (safeCollectionLabel && String(coupon.customOfferDescription || '').trim()) {
+    conditionPills.push(safeCollectionLabel);
   }
   if (coupon.firstOrderOnly || coupon.couponType === 'first_order') {
     conditionPills.push('FIRST ORDER ONLY');
@@ -521,14 +557,16 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
       `MIN. CART: ₹${Math.round(Number(coupon.minOrderValue)).toLocaleString('en-IN')}`
     );
   }
-  if (Number(coupon.maxDiscountAmount) > 0) {
+  if (marketingSummary?.maxCapText) {
+    conditionPills.push(marketingSummary.maxCapText);
+  } else if (Number(coupon.maxDiscountAmount) > 0) {
     const capVal = Math.round(Number(coupon.maxDiscountAmount));
-    const capType = String(coupon.maxDiscountType || '').trim();
+    const capType = String(coupon.maxDiscountType || '').trim().toLowerCase();
     const isPctCap = capType === 'percentage' || (!capType && capVal <= 100);
     conditionPills.push(
       isPctCap
-        ? `UP TO ${capVal}% OFF`
-        : `MAX DISCOUNT: ₹${capVal.toLocaleString('en-IN')}`
+        ? `MAX CAP: ${capVal}%`
+        : `MAX SAVINGS: ₹${capVal.toLocaleString('en-IN')}`
     );
   }
 

@@ -3,6 +3,7 @@ import {
   validateCoupon,
   evaluateCartPromotions,
   getFloatingOfferCoupon,
+  previewCouponMarketing,
   getAllCoupons,
   createCoupon,
   updateCoupon,
@@ -20,6 +21,7 @@ router.post('/evaluate-cart', evaluateCartPromotions);
 
 // Protected Admin Coupon Management routes
 router.get('/', authenticate, requireAdmin, getAllCoupons);
+router.post('/preview-marketing', authenticate, requireAdmin, previewCouponMarketing);
 router.post('/', authenticate, requireAdmin, createCoupon);
 router.put('/:id', authenticate, requireAdmin, updateCoupon);
 router.patch('/:id/status', authenticate, requireAdmin, toggleCouponStatus);

@@ -4,6 +4,7 @@ import {
   getCachedResponse,
   setCachedResponse,
   invalidateContentCaches,
+  invalidateCouponCaches,
 } from '../utils/responseCache.js';
 
 // Initial empty content structure (no hardcoded static default content)
@@ -422,6 +423,9 @@ export const updateSectionContent = async (req, res) => {
     content.markModified(section);
     await content.save();
     invalidateContentCaches();
+    if (section === 'subcategories') {
+      invalidateCouponCaches();
+    }
 
     return res.status(200).json({
       success: true,

@@ -84,6 +84,18 @@ const extractSlugFromSub = (sub) => {
 
 const EXCLUDED_NAV_CATS = new Set(['home', 'alldrops', 'allobjects', 'launchsale', 'flashsale', 'newdrops']);
 
+const hasModalNumericClaim = (rawText = '') => {
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+  return (
+    /\b\d+(?:\.\d+)?\s*%/i.test(text) ||
+    /(?:₹|rs\.?|inr)\s*\d+/i.test(text) ||
+    /\bup\s*to\s*\d+/i.test(text) ||
+    /\bflat\s+\d+/i.test(text) ||
+    /\bsave\s+\d+/i.test(text)
+  );
+};
+
 export default function CouponModal({
   isOpen,
   onClose,
@@ -93,6 +105,7 @@ export default function CouponModal({
   subcategories = [],
   products = [],
   onSubmit,
+  onPreviewMarketing = null,
   isSaving = false,
 }) {
   // 1. Basic Info
@@ -100,6 +113,11 @@ export default function CouponModal({
   const [code, setCode] = useState('');
   const [customOfferTitle, setCustomOfferTitle] = useState('');
   const [customOfferDescription, setCustomOfferDescription] = useState('');
+  const [marketingEyebrow, setMarketingEyebrow] = useState('');
+  const [eligibleCollectionLabel, setEligibleCollectionLabel] = useState('');
+  const [marketingDisplayStyle, setMarketingDisplayStyle] = useState('auto');
+  const [serverMarketingPreview, setServerMarketingPreview] = useState(null);
+  const [isPreviewSyncing, setIsPreviewSyncing] = useState(false);
 
   // 2. Promotion & Discount Type
   const [couponType, setCouponType] = useState('percentage');
@@ -268,8 +286,20 @@ export default function CouponModal({
       setCouponType(cType);
       setDiscountType(couponData.discountType || 'percentage');
       setDiscountValue(String(couponData.discountValue ?? '10'));
-      setCustomOfferTitle(String(couponData.marketingHeadline || couponData.customOfferTitle || '').trim());
+      setCustomOfferTitle(String(couponData.customOfferTitle || '').trim());
       setCustomOfferDescription(String(couponData.customOfferDescription || '').trim());
+      setMarketingEyebrow(String(couponData.marketingEyebrow || '').trim());
+      setEligibleCollectionLabel(String(couponData.eligibleCollectionLabel || '').trim());
+      setMarketingDisplayStyle(
+        ['auto', 'flat', 'upto'].includes(couponData.marketingDisplayStyle)
+          ? couponData.marketingDisplayStyle
+          : 'auto'
+      );
+      setServerMarketingPreview(
+        couponData.marketingSummary
+          ? { marketingSummary: couponData.marketingSummary, eligibleCount: couponData.marketingSummary.eligibleProductCount }
+          : null
+      );
 
       const capNum = Number(couponData.maxDiscountAmount) || 0;
       const resolvedCapType = couponData.maxDiscountType || (capNum > 100 ? 'fixed' : capNum > 0 ? 'percentage' : 'fixed');
@@ -414,6 +444,10 @@ export default function CouponModal({
       setIsProductDropdownOpen(false);
       setCustomOfferTitle('');
       setCustomOfferDescription('');
+      setMarketingEyebrow('');
+      setEligibleCollectionLabel('');
+      setMarketingDisplayStyle('auto');
+      setServerMarketingPreview(null);
       setBogoPreset('b1g1');
       setBogoBuyQty('1');
       setBogoGetQty('1');
@@ -665,7 +699,9 @@ export default function CouponModal({
       code: (code || 'VEYN20').toUpperCase(),
       couponType,
       applicationMode,
-      marketingHeadline: customOfferTitle,
+      marketingEyebrow,
+      eligibleCollectionLabel,
+      marketingDisplayStyle,
       customOfferTitle,
       customOfferDescription,
       customOfferTemplate: hasCustomDesign ? customOfferTemplate : '',
@@ -693,12 +729,15 @@ export default function CouponModal({
               getQuantity: Number(bogoGetQty) || 1,
               rewardType: bogoRewardType,
               rewardValue: Number(bogoRewardValue) || 0,
+              qualifyingScope: bogoQualifyingScope,
+              rewardScope: bogoRewardScope,
             }
           : null,
       tieredConfig:
         couponType === 'tiered'
           ? {
               tierBasis,
+              tierScope,
               tiers: tiers.map((t) => ({
                 minThreshold: Number(t.minThreshold) || 1,
                 discountType: t.discountType,
@@ -713,6 +752,9 @@ export default function CouponModal({
     couponType,
     applicationMode,
     showDesignStudio,
+    marketingEyebrow,
+    eligibleCollectionLabel,
+    marketingDisplayStyle,
     customOfferTitle,
     customOfferDescription,
     customOfferTemplate,
@@ -732,9 +774,102 @@ export default function CouponModal({
     bogoGetQty,
     bogoRewardType,
     bogoRewardValue,
+    bogoQualifyingScope,
+    bogoRewardScope,
     tierBasis,
+    tierScope,
     tiers,
     expiryDate,
+  ]);
+
+  // Debounced server verification of live preview (avoids keystroke spam & matches storefront 1:1)
+  useEffect(() => {
+    if (!isOpen || typeof onPreviewMarketing !== 'function') return undefined;
+    const controller = new AbortController();
+    setIsPreviewSyncing(true);
+
+    const timer = setTimeout(async () => {
+      const result = await onPreviewMarketing(
+        {
+          _id: couponData?._id || null,
+          code: (code || 'PREVIEW').toUpperCase(),
+          applicationMode,
+          couponType,
+          discountType:
+            couponType === 'percentage' ? 'percentage' : couponType === 'fixed' ? 'fixed' : discountType,
+          discountValue: ['bogo', 'tiered'].includes(couponType) ? 0 : Number(discountValue) || 0,
+          minOrderValue: minOrderValue !== '' ? Number(minOrderValue) : 0,
+          maxDiscountAmount: maxDiscountAmount !== '' ? Number(maxDiscountAmount) : null,
+          maxDiscountType: maxDiscountAmount !== '' ? maxDiscountType : '',
+          firstOrderOnly: Boolean(firstOrderOnly || couponType === 'first_order'),
+          allowStacking: Boolean(allowStacking),
+          stackableWithAutoPromo: Boolean(stackableWithAutoPromo),
+          marketingEyebrow,
+          eligibleCollectionLabel,
+          marketingDisplayStyle,
+          targetCategories:
+            couponType === 'category' || limitToTargets ? selectedCategories : [],
+          targetMainCategory:
+            (couponType === 'category' || limitToTargets) && selectedCategories[0]
+              ? selectedCategories[0].mainCategory
+              : '',
+          targetCategorySlug:
+            (couponType === 'category' || limitToTargets) && selectedCategories[0]
+              ? selectedCategories[0].categorySlug
+              : '',
+          targetCategoryName:
+            (couponType === 'category' || limitToTargets) && selectedCategories[0]
+              ? selectedCategories[0].categoryName
+              : '',
+          targetProductIds:
+            couponType === 'product' || limitToTargets
+              ? selectedProducts.map((p) => p._id)
+              : [],
+          targetProductId:
+            (couponType === 'product' || limitToTargets) && selectedProducts[0]
+              ? selectedProducts[0]._id
+              : null,
+          bogoConfig: previewCoupon.bogoConfig,
+          tieredConfig: previewCoupon.tieredConfig,
+        },
+        controller.signal
+      );
+
+      if (!controller.signal.aborted) {
+        if (result) {
+          setServerMarketingPreview(result);
+        }
+        setIsPreviewSyncing(false);
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    isOpen,
+    onPreviewMarketing,
+    couponData?._id,
+    code,
+    applicationMode,
+    couponType,
+    discountType,
+    discountValue,
+    minOrderValue,
+    maxDiscountAmount,
+    maxDiscountType,
+    firstOrderOnly,
+    allowStacking,
+    stackableWithAutoPromo,
+    marketingEyebrow,
+    eligibleCollectionLabel,
+    marketingDisplayStyle,
+    limitToTargets,
+    selectedCategories,
+    selectedProducts,
+    previewCoupon.bogoConfig,
+    previewCoupon.tieredConfig,
   ]);
 
   const previewCategory =
@@ -760,8 +895,13 @@ export default function CouponModal({
       : null;
 
   const previewDisplayProps = useMemo(
-    () => buildOfferDisplayProps(previewCoupon, previewCategory),
-    [previewCoupon, previewCategory]
+    () =>
+      buildOfferDisplayProps(
+        previewCoupon,
+        previewCategory,
+        serverMarketingPreview?.marketingSummary || null
+      ),
+    [previewCoupon, previewCategory, serverMarketingPreview]
   );
 
   if (!isOpen) return null;
@@ -812,6 +952,18 @@ export default function CouponModal({
       setValidationError('Promotional headline/title (min 2 chars) is required for Custom offers.');
       return;
     }
+    if (hasModalNumericClaim(customOfferTitle) || hasModalNumericClaim(marketingEyebrow)) {
+      setValidationError(
+        'Campaign eyebrow / title cannot contain unverified % or ₹ figures. Hero discount numbers are auto-verified from your rules.'
+      );
+      return;
+    }
+    if (hasModalNumericClaim(eligibleCollectionLabel)) {
+      setValidationError(
+        'Eligible collection label cannot contain numeric % or ₹ figures. Describe scope only (e.g. "ON ALL SHADES").'
+      );
+      return;
+    }
 
     if (startDate && expiryDate && new Date(expiryDate) <= new Date(startDate)) {
       setValidationError('Expiry date/time must be later than Start date/time.');
@@ -836,7 +988,10 @@ export default function CouponModal({
       allowStacking: Boolean(allowStacking),
       stackableWithAutoPromo: Boolean(stackableWithAutoPromo),
       priority: Number(priority) || 0,
-      marketingHeadline: customOfferTitle.trim(),
+      marketingHeadline: '',
+      marketingEyebrow: marketingEyebrow.trim(),
+      eligibleCollectionLabel: eligibleCollectionLabel.trim(),
+      marketingDisplayStyle,
       customOfferTitle: customOfferTitle.trim(),
       customOfferDescription: customOfferDescription.trim(),
       targetCategories:
@@ -992,29 +1147,51 @@ export default function CouponModal({
                 <div className="admin-coupon-row">
                   <div className="admin-form-group">
                     <label className="admin-form-label">
-                      Storefront Offer Title {couponType === 'custom' ? '*' : '(Optional)'}
+                      {couponType === 'custom' ? 'Campaign Title *' : 'Campaign Eyebrow (Optional)'}
                     </label>
                     <input
                       type="text"
                       className="admin-form-input"
-                      value={customOfferTitle}
-                      onChange={(e) => setCustomOfferTitle(e.target.value)}
-                      placeholder="e.g. BUY 2 BAGGY JEANS, GET 1 FREE"
-                      maxLength={80}
+                      value={couponType === 'custom' ? customOfferTitle : marketingEyebrow || customOfferTitle}
+                      onChange={(e) => {
+                        if (couponType === 'custom') {
+                          setCustomOfferTitle(e.target.value);
+                        } else {
+                          setMarketingEyebrow(e.target.value);
+                          setCustomOfferTitle('');
+                        }
+                      }}
+                      placeholder="e.g. SEASONAL ARCHIVE or MEMBERS PRIVÉ"
+                      maxLength={60}
                       required={couponType === 'custom'}
                     />
+                    <span className="admin-coupon-field-hint">
+                      Non-numeric label only — discount numbers are calculated automatically.
+                    </span>
                   </div>
                   <div className="admin-form-group">
-                    <label className="admin-form-label">Short Supporting Description (Optional)</label>
+                    <label className="admin-form-label">Eligible Collection Label (Optional)</label>
                     <input
                       type="text"
                       className="admin-form-input"
-                      value={customOfferDescription}
-                      onChange={(e) => setCustomOfferDescription(e.target.value)}
-                      placeholder="e.g. Valid on selected VEYN-SELECTS denim fits"
-                      maxLength={240}
+                      value={eligibleCollectionLabel}
+                      onChange={(e) => setEligibleCollectionLabel(e.target.value)}
+                      placeholder="e.g. ON ALL VEYN-SELECTS DENIM"
+                      maxLength={80}
                     />
                   </div>
+                </div>
+
+                <div className="admin-form-group" style={{ marginTop: 10 }}>
+                  <label className="admin-form-label">Short Supporting Description (Optional)</label>
+                  <input
+                    type="text"
+                    className="admin-form-input"
+                    value={customOfferDescription}
+                    onChange={(e) => setCustomOfferDescription(e.target.value)}
+                    placeholder="e.g. Valid on selected VEYN-SELECTS denim fits"
+                    maxLength={240}
+                  />
                 </div>
               </div>
 
@@ -1102,6 +1279,9 @@ export default function CouponModal({
                         max={maxDiscountType === 'percentage' ? '100' : undefined}
                         placeholder={maxDiscountType === 'fixed' ? 'e.g. 500 (₹500 max off)' : 'e.g. 40'}
                       />
+                      <span className="admin-coupon-field-hint">
+                        Calculation cap only — limits discount payout without altering the advertised % headline.
+                      </span>
                     </div>
                   </div>
                 )}
@@ -1699,6 +1879,29 @@ export default function CouponModal({
                   </div>
                 </div>
 
+                <div className="admin-coupon-verified-banner">
+                  <div>
+                    <div className="admin-coupon-verified-banner__label">Verified Storefront Headline</div>
+                    <div className="admin-coupon-verified-banner__value">
+                      {previewDisplayProps.isUpTo ? 'UP TO ' : ''}
+                      {previewDisplayProps.heroMainText}
+                      {previewDisplayProps.heroUnitText}
+                    </div>
+                  </div>
+                  <div style={{ minWidth: 185 }}>
+                    <select
+                      className="admin-form-select"
+                      aria-label="Marketing Display Style"
+                      value={marketingDisplayStyle}
+                      onChange={(e) => setMarketingDisplayStyle(e.target.value)}
+                    >
+                      <option value="auto">Auto-Verify Headline</option>
+                      <option value="flat">Always Exact Rate</option>
+                      <option value="upto">Allow UP TO (If Sales Vary)</option>
+                    </select>
+                  </div>
+                </div>
+
                 <label className="admin-coupon-floating-check">
                   <input
                     type="checkbox"
@@ -1905,6 +2108,17 @@ export default function CouponModal({
                   <h3 className="admin-coupon-preview-title">
                     {showDesignStudio ? activeTemplateObj.name : 'Classic Monochrome Offer'}
                   </h3>
+                  <span
+                    className={`admin-coupon-preview-status ${
+                      isPreviewSyncing || !serverMarketingPreview ? 'is-estimating' : ''
+                    }`}
+                  >
+                    {isPreviewSyncing
+                      ? 'Verifying live catalog...'
+                      : serverMarketingPreview
+                      ? `Verified Live (${serverMarketingPreview.eligibleCount ?? 0} in-stock)`
+                      : 'Estimated Preview'}
+                  </span>
                 </div>
                 <div className="admin-coupon-preview-viewport-tabs">
                   <button

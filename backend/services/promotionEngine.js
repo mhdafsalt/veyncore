@@ -8,6 +8,48 @@
  * - Usage restrictions, first-order checks, anti-double-counting & lowest-priced-free allocation
  */
 
+import { computeInventorySummary } from '../utils/inventoryUtils.js';
+
+export function hasMisleadingNumericClaim(rawText = '') {
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+  return (
+    /\b\d+(?:\.\d+)?\s*%/i.test(text) ||
+    /(?:₹|rs\.?|inr)\s*\d+/i.test(text) ||
+    /\bup\s*to\s*\d+/i.test(text) ||
+    /\bflat\s+\d+/i.test(text) ||
+    /\bsave\s+\d+/i.test(text)
+  );
+}
+
+export function computeMaxCapMetadata(couponDoc) {
+  const rawCap = Number(couponDoc?.maxDiscountAmount);
+  if (!Number.isFinite(rawCap) || rawCap <= 0) {
+    return { hasCap: false, isPctCap: false, isFixedCap: false, capValue: 0, pillText: '', adminLabel: '' };
+  }
+  const capVal = Math.round(rawCap);
+  const capType = String(couponDoc?.maxDiscountType || '').trim().toLowerCase();
+  const isPctCap = capType === 'percentage' || (!capType && capVal <= 100);
+  if (isPctCap) {
+    return {
+      hasCap: true,
+      isPctCap: true,
+      isFixedCap: false,
+      capValue: capVal,
+      pillText: `MAX CAP: ${capVal}%`,
+      adminLabel: `Max ${capVal}% cap`,
+    };
+  }
+  return {
+    hasCap: true,
+    isPctCap: false,
+    isFixedCap: true,
+    capValue: capVal,
+    pillText: `MAX SAVINGS: ₹${capVal.toLocaleString('en-IN')}`,
+    adminLabel: `Max ₹${capVal.toLocaleString('en-IN')} cap`,
+  };
+}
+
 export const VALID_COUPON_TYPES = [
   'category',
   'product',
@@ -1192,22 +1234,79 @@ export function evaluateCouponAgainstVerifiedItems(
  * Computes an honest storefront promotional summary (including genuine "UP TO X% OFF"
  * only when mathematically verified across live active/available products/tiers).
  */
-export function computeHonestOfferSummary(couponDoc, { eligibleProducts = [] } = {}) {
+const isMarketingProductAvailable = (p, now = new Date()) => {
+  if (!p || p.isDeleted === true || p.isActive === false || p.inStock === false) return false;
+  if (p.publishStatus === 'draft' || p.publishStatus === 'archived') return false;
+  if (p.publishStatus === 'scheduled' && p.scheduledPublishAt) {
+    const pubMs = new Date(p.scheduledPublishAt).getTime();
+    if (Number.isFinite(pubMs) && pubMs > now.getTime()) return false;
+  }
+  const hasRichInventory =
+    Boolean(p.inventoryMode) ||
+    (Array.isArray(p.sizeVariants) && p.sizeVariants.length > 0) ||
+    (Array.isArray(p.colorVariants) && p.colorVariants.length > 0);
+  if (hasRichInventory) {
+    const summary = computeInventorySummary(p);
+    return Boolean(summary.inStock && summary.totalAvailableStock > 0);
+  }
+  if (p.availableStock !== undefined && Number(p.availableStock) <= 0) return false;
+  if (p.stock !== undefined && Number(p.stock) <= 0) return false;
+  return true;
+};
+
+const getCleanSupportingLabel = (couponDoc, { defaultLabel = 'ON ELIGIBLE ORDERS', categoryName = '' } = {}) => {
+  const customCol = String(couponDoc?.eligibleCollectionLabel || '').trim();
+  if (customCol && !hasMisleadingNumericClaim(customCol)) {
+    return customCol.toUpperCase();
+  }
+  if (categoryName) {
+    return `ON ${String(categoryName).trim().toUpperCase()}`;
+  }
+  const type = couponDoc?.couponType;
+  if (couponDoc?.firstOrderOnly || type === 'first_order') {
+    return 'FIRST ORDER EXCLUSIVE';
+  }
+  return defaultLabel;
+};
+
+export function computeHonestOfferSummary(
+  couponDoc,
+  {
+    eligibleProducts = [],
+    activeLaunchSales = [],
+    activeAutoPromotions = [],
+    categoryName = '',
+    now = new Date(),
+  } = {}
+) {
   if (!couponDoc) return null;
+  const evalNow = now instanceof Date ? now : new Date(now);
   const type = VALID_COUPON_TYPES.includes(couponDoc.couponType)
     ? couponDoc.couponType
     : 'cart_value';
 
   const availableProducts = Array.isArray(eligibleProducts)
-    ? eligibleProducts.filter(
-        (p) =>
-          p &&
-          p.isDeleted !== true &&
-          p.isActive !== false &&
-          p.inStock !== false &&
-          (p.stock === undefined || Number(p.stock) > 0)
-      )
+    ? eligibleProducts.filter((p) => isMarketingProductAvailable(p, evalNow))
     : [];
+
+  const capMeta = computeMaxCapMetadata(couponDoc);
+  const displayStyle = ['auto', 'flat', 'upto'].includes(couponDoc.marketingDisplayStyle)
+    ? couponDoc.marketingDisplayStyle
+    : 'auto';
+
+  const activeSaleByProdId = new Map();
+  if (Array.isArray(activeLaunchSales)) {
+    for (const sale of activeLaunchSales) {
+      if (!sale || !sale.productId) continue;
+      if (sale.status === 'paused' || sale.status === 'expired') continue;
+      if (sale.startDateTime && new Date(sale.startDateTime) > evalNow) continue;
+      if (sale.endDateTime && new Date(sale.endDateTime) <= evalNow) continue;
+      const pct = Number(sale.discountPercentage) || 0;
+      if (pct > 0 && !activeSaleByProdId.has(String(sale.productId))) {
+        activeSaleByProdId.set(String(sale.productId), Math.min(100, pct));
+      }
+    }
+  }
 
   if (type === 'tiered') {
     const tiers = (couponDoc.tieredConfig?.tiers || []).filter(
@@ -1221,33 +1320,57 @@ export function computeHonestOfferSummary(couponDoc, { eligibleProducts = [] } =
     if (hasScopedTargets && availableProducts.length === 0) return null;
 
     if (pctTiers.length > 0) {
-      const maxPct = Math.min(100, Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0)));
-      const minPct = Math.min(100, Math.min(...pctTiers.map((t) => Number(t.discountValue) || 0)));
+      const rawMaxPct = Math.min(100, Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0)));
+      const rawMinPct = Math.min(100, Math.min(...pctTiers.map((t) => Number(t.discountValue) || 0)));
+      const maxPct = capMeta.isPctCap ? Math.min(rawMaxPct, capMeta.capValue) : rawMaxPct;
+      const minPct = capMeta.isPctCap ? Math.min(rawMinPct, capMeta.capValue) : rawMinPct;
       const sortedByThresh = [...tiers].sort((a, b) => Number(a.minThreshold) - Number(b.minThreshold));
       const minThresh = Number(sortedByThresh[0].minThreshold);
+      const isRange = maxPct > minPct;
       return {
-        displayKind: maxPct > minPct ? 'up_to_percentage' : 'percentage',
-        headline: maxPct > minPct ? `UP TO ${maxPct}% OFF` : `${maxPct}% OFF`,
+        displayKind: isRange ? 'up_to_percentage' : 'percentage',
+        headline: isRange ? `UP TO ${maxPct}% OFF` : `${maxPct}% OFF`,
         heroMainText: `${maxPct}`,
         heroUnitText: '% OFF',
-        isUpTo: maxPct > minPct,
+        isUpTo: isRange,
+        minPercentage: minPct,
         maxPercentage: maxPct,
-        supportingText:
-          couponDoc.tieredConfig?.tierBasis === 'subtotal'
-            ? `SPEND ₹${minThresh.toLocaleString('en-IN')}+ FOR TIERED SAVINGS`
-            : `BUY ${minThresh}+ ITEMS TO UNLOCK TIERS`,
+        maxCapText: capMeta.pillText,
+        eligibleProductCount: availableProducts.length,
+        hasAvailableTargets: availableProducts.length > 0,
+        verifiedSource: 'server_verified',
+        supportingText: getCleanSupportingLabel(couponDoc, {
+          categoryName,
+          defaultLabel:
+            couponDoc.tieredConfig?.tierBasis === 'subtotal'
+              ? `SPEND ₹${minThresh.toLocaleString('en-IN')}+ FOR TIERED SAVINGS`
+              : `BUY ${minThresh}+ ITEMS TO UNLOCK TIERS`,
+        }),
       };
     }
 
-    const maxFixed = Math.max(...fixedTiers.map((t) => Math.round(Number(t.discountValue) || 0)));
+    const fixedVals = fixedTiers.map((t) => Math.round(Number(t.discountValue) || 0));
+    const maxFixed = Math.max(...fixedVals);
+    const minFixed = Math.min(...fixedVals);
+    const isRange = fixedTiers.length > 1 && maxFixed > minFixed;
     return {
-      displayKind: fixedTiers.length > 1 ? 'up_to_fixed' : 'fixed',
-      headline: fixedTiers.length > 1 ? `UP TO ₹${maxFixed.toLocaleString('en-IN')} OFF` : `₹${maxFixed.toLocaleString('en-IN')} OFF`,
+      displayKind: isRange ? 'up_to_fixed' : 'fixed',
+      headline: isRange
+        ? `UP TO ₹${maxFixed.toLocaleString('en-IN')} OFF`
+        : `₹${maxFixed.toLocaleString('en-IN')} OFF`,
       heroMainText: `₹${maxFixed.toLocaleString('en-IN')}`,
       heroUnitText: 'OFF',
-      isUpTo: fixedTiers.length > 1,
+      isUpTo: isRange,
+      minFixed,
       maxFixed,
-      supportingText: 'TIERED VOLUME SAVINGS',
+      maxCapText: capMeta.pillText,
+      eligibleProductCount: availableProducts.length,
+      hasAvailableTargets: availableProducts.length > 0,
+      verifiedSource: 'server_verified',
+      supportingText: getCleanSupportingLabel(couponDoc, {
+        categoryName,
+        defaultLabel: 'TIERED VOLUME SAVINGS',
+      }),
     };
   }
 
@@ -1262,76 +1385,212 @@ export function computeHonestOfferSummary(couponDoc, { eligibleProducts = [] } =
       (cfg.rewardScope && cfg.rewardScope !== 'same_as_qualifying' && cfg.rewardScope !== 'all');
     if (hasScopedTargets && availableProducts.length === 0) return null;
 
+    const baseBogo = {
+      displayKind: 'bogo',
+      isUpTo: false,
+      maxCapText: capMeta.pillText,
+      eligibleProductCount: availableProducts.length,
+      hasAvailableTargets: availableProducts.length > 0,
+      verifiedSource: 'server_verified',
+    };
+
     if (rewardType === 'free') {
       return {
-        displayKind: 'bogo',
+        ...baseBogo,
         headline: `BUY ${buyQty} GET ${getQty} FREE`,
         heroMainText: `B${buyQty}G${getQty}`,
         heroUnitText: 'FREE',
-        isUpTo: false,
-        supportingText: cfg.sameProductRequired
-          ? 'ON IDENTICAL QUALIFYING ITEMS'
-          : 'LOWEST-PRICED ELIGIBLE ITEM FREE',
+        supportingText: getCleanSupportingLabel(couponDoc, {
+          categoryName,
+          defaultLabel: cfg.sameProductRequired
+            ? 'ON IDENTICAL QUALIFYING ITEMS'
+            : 'LOWEST-PRICED ELIGIBLE ITEM FREE',
+        }),
       };
     }
     if (rewardType === 'percentage_discount') {
       return {
-        displayKind: 'bogo',
+        ...baseBogo,
         headline: `BUY ${buyQty} GET ${getQty} AT ${rewardVal}% OFF`,
         heroMainText: `${rewardVal}`,
         heroUnitText: '% OFF',
-        isUpTo: false,
-        supportingText: `BUY ${buyQty}, SAVE ${rewardVal}% ON ${getQty}`,
+        supportingText: getCleanSupportingLabel(couponDoc, {
+          categoryName,
+          defaultLabel: `BUY ${buyQty}, SAVE ${rewardVal}% ON ${getQty}`,
+        }),
       };
     }
     if (rewardType === 'fixed_price') {
       return {
-        displayKind: 'bogo',
+        ...baseBogo,
         headline: `BUY ${buyQty} GET ${getQty} AT ₹${Math.round(rewardVal).toLocaleString('en-IN')}`,
         heroMainText: `₹${Math.round(rewardVal).toLocaleString('en-IN')}`,
         heroUnitText: 'REWARD',
-        isUpTo: false,
-        supportingText: `BUY ${buyQty}, GET ${getQty} FOR ₹${Math.round(rewardVal).toLocaleString('en-IN')}`,
+        supportingText: getCleanSupportingLabel(couponDoc, {
+          categoryName,
+          defaultLabel: `BUY ${buyQty}, GET ${getQty} FOR ₹${Math.round(rewardVal).toLocaleString('en-IN')}`,
+        }),
       };
     }
     return {
-      displayKind: 'bogo',
+      ...baseBogo,
       headline: `BUY ${buyQty} GET ₹${Math.round(rewardVal).toLocaleString('en-IN')} OFF`,
       heroMainText: `₹${Math.round(rewardVal).toLocaleString('en-IN')}`,
       heroUnitText: 'OFF',
-      isUpTo: false,
-      supportingText: `ON ${getQty} REWARD ITEM${getQty > 1 ? 'S' : ''}`,
+      supportingText: getCleanSupportingLabel(couponDoc, {
+        categoryName,
+        defaultLabel: `ON ${getQty} REWARD ITEM${getQty > 1 ? 'S' : ''}`,
+      }),
     };
   }
 
   const val = Math.max(0, Number(couponDoc.discountValue) || 0);
+  const stackableAutos =
+    couponDoc.applicationMode !== 'automatic' && couponDoc.stackableWithAutoPromo === true && Array.isArray(activeAutoPromotions)
+      ? activeAutoPromotions.filter(
+          (ap) =>
+            ap &&
+            String(ap._id || '') !== String(couponDoc._id || '') &&
+            ap.applicationMode === 'automatic' &&
+            ap.status === 'active' &&
+            ap.allowStacking === true &&
+            (!ap.startDate || new Date(ap.startDate) <= evalNow) &&
+            (!ap.expiryDate || new Date(ap.expiryDate) > evalNow)
+        )
+      : [];
+
   if (couponDoc.discountType === 'percentage') {
-    const effectiveCapPct =
-      Number(couponDoc.maxDiscountAmount) > 0 &&
-      (couponDoc.maxDiscountType === 'percentage' || (!couponDoc.maxDiscountType && Number(couponDoc.maxDiscountAmount) <= 100))
-        ? Math.min(val, Number(couponDoc.maxDiscountAmount))
-        : val;
+    const effectiveCouponPct = capMeta.isPctCap ? Math.min(val, capMeta.capValue) : val;
+
+    let minPct = effectiveCouponPct;
+    let maxPct = effectiveCouponPct;
+    let hasActiveSaleStack = false;
+
+    if (displayStyle !== 'flat' && availableProducts.length > 0) {
+      const effectivePcts = [];
+      for (const prod of availableProducts) {
+        const basePrice = Math.max(1, Number(prod.price) || 0);
+        const salePct = activeSaleByProdId.get(String(prod._id)) || 0;
+        const afterSalePrice =
+          salePct > 0 ? Math.round(basePrice * (1 - salePct / 100)) : basePrice;
+
+        let couponDisc = afterSalePrice * (effectiveCouponPct / 100);
+        if (capMeta.isFixedCap && capMeta.capValue > 0) {
+          couponDisc = Math.min(couponDisc, capMeta.capValue);
+        }
+
+        let extraAutoDisc = 0;
+        if (stackableAutos.length > 0) {
+          const remaining = Math.max(0, afterSalePrice - couponDisc);
+          for (const ap of stackableAutos) {
+            if (ap.discountType === 'percentage' && Number(ap.discountValue) > 0) {
+              const apRes = afterSalePrice * (Math.min(100, Number(ap.discountValue)) / 100);
+              const cappedAp =
+                ap.maxDiscountAmount && ap.maxDiscountType === 'fixed'
+                  ? Math.min(apRes, Number(ap.maxDiscountAmount))
+                  : apRes;
+              extraAutoDisc = Math.max(extraAutoDisc, Math.min(remaining, cappedAp));
+            } else if (ap.discountType === 'fixed' && Number(ap.discountValue) > 0) {
+              extraAutoDisc = Math.max(extraAutoDisc, Math.min(remaining, Number(ap.discountValue)));
+            }
+          }
+        }
+
+        const totalDiscFromBase = Math.min(basePrice, (basePrice - afterSalePrice) + couponDisc + extraAutoDisc);
+        const combinedPct = Math.max(0, Math.min(100, Math.round((totalDiscFromBase / basePrice) * 100)));
+        if (salePct > 0 || extraAutoDisc > 0) {
+          hasActiveSaleStack = true;
+        }
+        effectivePcts.push(combinedPct);
+      }
+
+      if (effectivePcts.length > 0) {
+        const computedMin = Math.min(...effectivePcts);
+        const computedMax = Math.max(...effectivePcts);
+        if (hasActiveSaleStack && computedMax > computedMin) {
+          minPct = computedMin;
+          maxPct = computedMax;
+        } else if (hasActiveSaleStack && computedMax === computedMin && computedMax > effectiveCouponPct) {
+          minPct = computedMax;
+          maxPct = computedMax;
+        }
+      }
+    }
+
+    const isRange = maxPct > minPct;
     return {
-      displayKind: 'percentage',
-      headline: `${effectiveCapPct}% OFF`,
-      heroMainText: `${effectiveCapPct}`,
+      displayKind: isRange ? 'up_to_percentage' : 'percentage',
+      headline: isRange ? `UP TO ${maxPct}% OFF` : `${maxPct}% OFF`,
+      heroMainText: `${maxPct}`,
       heroUnitText: '% OFF',
-      isUpTo: false,
-      maxPercentage: effectiveCapPct,
-      supportingText:
-        couponDoc.firstOrderOnly || type === 'first_order'
-          ? 'FIRST ORDER EXCLUSIVE'
-          : 'ON ELIGIBLE ORDERS',
+      isUpTo: isRange,
+      minPercentage: minPct,
+      maxPercentage: maxPct,
+      maxCapText: capMeta.pillText,
+      eligibleProductCount: availableProducts.length,
+      hasAvailableTargets: availableProducts.length > 0,
+      hasActiveSaleStack,
+      verifiedSource: 'server_verified',
+      supportingText: getCleanSupportingLabel(couponDoc, {
+        categoryName,
+        defaultLabel:
+          isRange && hasActiveSaleStack
+            ? 'INCLUDING ACTIVE LAUNCH SALES'
+            : couponDoc.firstOrderOnly || type === 'first_order'
+            ? 'FIRST ORDER EXCLUSIVE'
+            : 'ON ELIGIBLE ORDERS',
+      }),
     };
   }
 
+  const fixedVal = Math.round(val);
+  let minFixed = fixedVal;
+  let maxFixed = fixedVal;
+  let hasActiveSaleStack = false;
+
+  if (displayStyle === 'upto' && availableProducts.length > 0 && activeSaleByProdId.size > 0) {
+    const totals = [];
+    for (const prod of availableProducts) {
+      const basePrice = Math.max(1, Number(prod.price) || 0);
+      const salePct = activeSaleByProdId.get(String(prod._id)) || 0;
+      const saleSaved = salePct > 0 ? Math.round(basePrice * (salePct / 100)) : 0;
+      const afterSale = Math.max(0, basePrice - saleSaved);
+      const couponSaved = Math.min(afterSale, fixedVal);
+      if (saleSaved > 0) hasActiveSaleStack = true;
+      totals.push(saleSaved + couponSaved);
+    }
+    if (totals.length > 0 && hasActiveSaleStack) {
+      const cMin = Math.min(...totals);
+      const cMax = Math.max(...totals);
+      if (cMax > cMin) {
+        minFixed = cMin;
+        maxFixed = cMax;
+      }
+    }
+  }
+
+  const isFixedRange = maxFixed > minFixed;
   return {
-    displayKind: 'fixed',
-    headline: `₹${Math.round(val).toLocaleString('en-IN')} OFF`,
-    heroMainText: `₹${Math.round(val).toLocaleString('en-IN')}`,
+    displayKind: isFixedRange ? 'up_to_fixed' : 'fixed',
+    headline: isFixedRange
+      ? `UP TO ₹${maxFixed.toLocaleString('en-IN')} OFF`
+      : `₹${maxFixed.toLocaleString('en-IN')} OFF`,
+    heroMainText: `₹${maxFixed.toLocaleString('en-IN')}`,
     heroUnitText: 'OFF',
-    isUpTo: false,
-    maxFixed: Math.round(val),
-    supportingText: 'FLAT SAVINGS ON ELIGIBLE ORDERS',
+    isUpTo: isFixedRange,
+    minFixed,
+    maxFixed,
+    maxCapText: capMeta.pillText,
+    eligibleProductCount: availableProducts.length,
+    hasAvailableTargets: availableProducts.length > 0,
+    hasActiveSaleStack,
+    verifiedSource: 'server_verified',
+    supportingText: getCleanSupportingLabel(couponDoc, {
+      categoryName,
+      defaultLabel:
+        couponDoc.firstOrderOnly || type === 'first_order'
+          ? 'FIRST ORDER EXCLUSIVE'
+          : 'FLAT SAVINGS ON ELIGIBLE ORDERS',
+    }),
   };
 }
