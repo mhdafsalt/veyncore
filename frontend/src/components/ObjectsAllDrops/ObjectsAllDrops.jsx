@@ -723,6 +723,19 @@ function ObjectsAllDropsContent() {
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase() : null;
   const isNewDrops = badgeParam === 'new';
 
+  // Reset scroll to top only when switching between subcategories on this listing page
+  const subcategoryScrollKey = `${activeCategoryTab}::${badgeParam || ''}`;
+  const prevSubcategoryScrollKeyRef = useRef(subcategoryScrollKey);
+
+  useEffect(() => {
+    if (prevSubcategoryScrollKeyRef.current === subcategoryScrollKey) return;
+    prevSubcategoryScrollKeyRef.current = subcategoryScrollKey;
+
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [subcategoryScrollKey]);
+
   const activeCategoryLabel = useMemo(() => {
     if (activeCategoryTab && activeCategoryTab !== 'all') {
       const match = dynamicObjectCategories.find(

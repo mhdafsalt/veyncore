@@ -723,6 +723,13 @@ function SubCategoriesInner({
     }
   }, [activeSubId, subcategories, centerActiveTab]);
 
+  const isSameCurrentUrl = (targetUrl) => {
+    if (!pathname || !targetUrl) return false;
+    const currentQs = searchParams ? searchParams.toString() : '';
+    const currentFull = currentQs ? `${pathname}?${currentQs}` : pathname;
+    return currentFull === targetUrl;
+  };
+
   // Unified Dynamic Click Handler for any category tab
   const handleSubClick = (sub, e) => {
     setActiveSubId(sub.id);
@@ -799,6 +806,7 @@ function SubCategoriesInner({
       subLabel === 'ALL DROPS'
     ) {
       const dropsUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
+      if (isSameCurrentUrl(dropsUrl)) return;
       if (pathname === dropsUrl) {
         router.replace(dropsUrl, { scroll: false });
       } else {
@@ -811,6 +819,7 @@ function SubCategoriesInner({
     if (subId === 'new-drops' || subLabel === 'NEW DROPS') {
       const dropsUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
       const targetUrl = `${dropsUrl}?badge=new`;
+      if (isSameCurrentUrl(targetUrl)) return;
       if (pathname === dropsUrl) {
         router.replace(targetUrl, { scroll: false });
       } else {
@@ -824,6 +833,7 @@ function SubCategoriesInner({
 
     // 7. Configured direct route with query parameter (e.g. /collections/all-drops?category=xyz)
     if (subHref && (subHref.startsWith('/collections/') || subHref.startsWith('/products/'))) {
+      if (isSameCurrentUrl(subHref)) return;
       if (pathname && subHref.startsWith(pathname)) {
         router.replace(subHref, { scroll: false });
       } else {
@@ -835,6 +845,7 @@ function SubCategoriesInner({
     // 8. General category filter fallback on drops page
     const targetDropsPage = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
     const targetUrl = `${targetDropsPage}?category=${encodeURIComponent(categoryKey)}`;
+    if (isSameCurrentUrl(targetUrl)) return;
     if (pathname === targetDropsPage) {
       router.replace(targetUrl, { scroll: false });
     } else {
