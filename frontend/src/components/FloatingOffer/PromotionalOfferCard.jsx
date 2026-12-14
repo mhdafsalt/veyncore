@@ -16,6 +16,50 @@ function TemplateDecorations({ templateId, accentColor, secondaryAccent, textCol
   const fillSoft = hexToRgba(accentColor, isLight ? 0.12 : 0.14);
 
   switch (templateId) {
+    case 'veyncore_signature':
+      return (
+        <div className="vc-promo-decor vc-promo-decor--signature" aria-hidden="true">
+          <div className="vc-promo-editorial-border" style={{ borderColor: hexToRgba(textColor, 0.14) }} />
+          <svg className="vc-promo-svg vc-promo-svg--welcome-crest" viewBox="0 0 120 40" fill="none">
+            <line x1="0" y1="20" x2="44" y2="20" stroke={hexToRgba(textColor, 0.25)} strokeWidth="1" />
+            <rect x="54" y="14" width="12" height="12" stroke={accentColor} strokeWidth="1.2" transform="rotate(45 60 20)" />
+            <line x1="76" y1="20" x2="120" y2="20" stroke={hexToRgba(textColor, 0.25)} strokeWidth="1" />
+          </svg>
+        </div>
+      );
+
+    case 'editorial_luxury':
+      return (
+        <div className="vc-promo-decor vc-promo-decor--editorial-luxury" aria-hidden="true">
+          <div className="vc-promo-voucher-double-frame" style={{ borderColor: hexToRgba(accentColor, 0.42) }} />
+          <svg className="vc-promo-svg vc-promo-svg--gift-seal" viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="32" r="24" fill={hexToRgba(accentColor, 0.08)} stroke={hexToRgba(accentColor, 0.42)} strokeWidth="1.2" strokeDasharray="3 2" />
+            <circle cx="32" cy="32" r="17" stroke={hexToRgba(accentColor, 0.32)} strokeWidth="0.9" />
+          </svg>
+        </div>
+      );
+
+    case 'premium_campaign':
+      return (
+        <div className="vc-promo-decor vc-promo-decor--premium-campaign" aria-hidden="true">
+          <svg className="vc-promo-svg vc-promo-svg--couture-arcs" viewBox="0 0 400 400" fill="none">
+            <circle cx="200" cy="140" r="145" stroke={hexToRgba(accentColor, 0.22)} strokeWidth="1" />
+            <circle cx="200" cy="140" r="175" stroke="rgba(255,255,255,0.09)" strokeWidth="1" strokeDasharray="4 6" />
+          </svg>
+          <div className="vc-promo-couture-frame" style={{ borderColor: hexToRgba(accentColor, 0.32) }} />
+        </div>
+      );
+
+    case 'seasonal_premium':
+      return (
+        <div className="vc-promo-decor vc-promo-decor--seasonal-premium" aria-hidden="true">
+          <div className="vc-promo-voucher-double-frame" style={{ borderColor: hexToRgba(accentColor, 0.45) }} />
+          <svg className="vc-promo-svg vc-promo-svg--gift-seal" viewBox="0 0 64 64" fill="none">
+            <polygon points="32,8 37,24 54,24 40,34 45,50 32,40 19,50 24,34 10,24 27,24" fill={hexToRgba(accentColor, 0.14)} stroke={hexToRgba(accentColor, 0.42)} strokeWidth="1" />
+          </svg>
+        </div>
+      );
+
     case 'onam':
       return (
         <div className="vc-promo-decor vc-promo-decor--onam" aria-hidden="true">
@@ -244,6 +288,7 @@ export default function PromotionalOfferCard({
   heroMainText = '',
   heroUnitText = '',
   descriptionText = '',
+  isUpTo = false,
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -378,7 +423,8 @@ export default function PromotionalOfferCard({
 
         {/* Hero Discount Presentation */}
         <div className="vc-promo-card__hero-wrap">
-          <div className="vc-promo-card__hero" aria-label={`${heroMainText} ${heroUnitText}`}>
+          {isUpTo && <div className="vc-promo-card__hero-upto">UP TO</div>}
+          <div className="vc-promo-card__hero" aria-label={`${isUpTo ? 'UP TO ' : ''}${heroMainText} ${heroUnitText}`}>
             <span className="vc-promo-card__hero-main">{heroMainText}</span>
             {heroUnitText ? <span className="vc-promo-card__hero-unit">{heroUnitText}</span> : null}
           </div>
@@ -411,22 +457,30 @@ export default function PromotionalOfferCard({
 
         <div className="vc-promo-card__divider vc-promo-card__divider--bottom" aria-hidden="true" />
 
-        {/* Coupon Code Ticket Strip */}
-        <div className="vc-promo-card__code-section">
-          <div className="vc-promo-card__code-label">COUPON CODE</div>
-          <div className="vc-promo-card__code-box">
-            <span className="vc-promo-card__code-value">{formattedCode}</span>
-            <button
-              type="button"
-              className={`vc-promo-card__copy-btn${copied ? ' is-copied' : ''}`}
-              onClick={isInteractive ? onCopy : undefined}
-              disabled={!isInteractive}
-              aria-label={`Copy coupon code ${formattedCode}`}
-            >
-              {copied ? 'COPIED ✓' : 'COPY'}
-            </button>
+        {/* Coupon Code Ticket Strip OR Automatic Offer Pill */}
+        {coupon?.applicationMode === 'automatic' ? (
+          <div className="vc-promo-card__code-section">
+            <div className="vc-promo-card__auto-badge">
+              AUTOMATICALLY APPLIED AT CHECKOUT
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="vc-promo-card__code-section">
+            <div className="vc-promo-card__code-label">COUPON CODE</div>
+            <div className="vc-promo-card__code-box">
+              <span className="vc-promo-card__code-value">{formattedCode}</span>
+              <button
+                type="button"
+                className={`vc-promo-card__copy-btn${copied ? ' is-copied' : ''}`}
+                onClick={isInteractive ? onCopy : undefined}
+                disabled={!isInteractive}
+                aria-label={`Copy coupon code ${formattedCode}`}
+              >
+                {copied ? 'COPIED ✓' : 'COPY'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Conditions / Validity Metadata */}
         {(conditionPills.length > 0 || expiryLabel) && (

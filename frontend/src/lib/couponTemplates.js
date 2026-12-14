@@ -1,7 +1,8 @@
 /**
  * VEYNCORE Promotional Offer Design System Registry
- * Shared by Admin Coupon Modal (template gallery, customizer, live previews)
+ * Shared by Admin Coupon Modal (4 reusable templates, customizer, live previews)
  * and Customer Homepage FloatingOfferWidget so previews match storefront 1:1.
+ * Legacy template IDs remain supported in read-only lookup for existing MongoDB coupons.
  */
 
 export const FONT_STYLE_OPTIONS = [
@@ -12,17 +13,109 @@ export const FONT_STYLE_OPTIONS = [
 ];
 
 export const LAYOUT_STYLE_OPTIONS = [
-  { id: 'hero-badge', label: 'Hero Medallion', description: 'Framed occasion crest & central discount' },
-  { id: 'ticket-ribbon', label: 'Festive Voucher Ribbon', description: 'Ribbon header with perforated ticket' },
-  { id: 'minimal-split', label: 'Minimal Editorial Split', description: 'Bold magazine typography & hairline rules' },
+  { id: 'minimal-split', label: 'Minimal Editorial Split', description: 'Magazine typography & architectural hairline rules' },
+  { id: 'hero-badge', label: 'Hero Medallion', description: 'Framed occasion crest & centered discount spotlight' },
+  { id: 'ticket-ribbon', label: 'Festive Voucher Ribbon', description: 'Notched ticket perforation & campaign seal' },
 ];
 
+/**
+ * Active Reusable Promotional Templates (Maximum 4 distinct design systems)
+ */
 export const PROMOTIONAL_TEMPLATES = [
+  {
+    id: 'veyncore_signature',
+    name: 'VEYNCORE Signature',
+    category: 'Signature Monochrome',
+    tagline: 'Minimal crisp white card, obsidian ink & architectural hairline rules',
+    defaultTitle: 'VEYNCORE EXCLUSIVE OFFER',
+    defaultDescription: 'Curated contemporary styles with verified savings applied cleanly at checkout.',
+    bgColor: '#FFFFFF',
+    bgSecondary: '#F6F6F7',
+    accentColor: '#111111',
+    secondaryAccent: '#52525B',
+    textColor: '#0A0A0A',
+    mutedTextColor: '#525252',
+    codeBg: '#F4F4F5',
+    codeBorder: '#18181B',
+    buttonBg: '#0A0A0A',
+    buttonText: '#FFFFFF',
+    fontStyle: 'modern-sans',
+    layoutStyle: 'minimal-split',
+    swatches: ['#FFFFFF', '#0A0A0A', '#F4F4F5'],
+  },
+  {
+    id: 'editorial_luxury',
+    name: 'Editorial Luxury',
+    category: 'Luxury Editorial',
+    tagline: 'Warm ivory parchment, serif display & antique brushed brass frame',
+    defaultTitle: 'LIMITED EDITORIAL PRIVILEGE',
+    defaultDescription: 'Handpicked selections from VEYN-SELECTS and VEYN-OBJECTS.',
+    bgColor: '#FAF5EB',
+    bgSecondary: '#EFE2CA',
+    accentColor: '#8A6724',
+    secondaryAccent: '#C5A059',
+    textColor: '#1C1711',
+    mutedTextColor: '#5C4E3C',
+    codeBg: 'rgba(138, 103, 36, 0.08)',
+    codeBorder: 'rgba(138, 103, 36, 0.48)',
+    buttonBg: '#1C1711',
+    buttonText: '#FAF5EB',
+    fontStyle: 'editorial-serif',
+    layoutStyle: 'hero-badge',
+    swatches: ['#FAF5EB', '#8A6724', '#1C1711'],
+  },
+  {
+    id: 'premium_campaign',
+    name: 'Premium Campaign',
+    category: 'High-Contrast Drop',
+    tagline: 'Deep obsidian canvas, metallic champagne gold & bold display hierarchy',
+    defaultTitle: 'FEATURED DROP OFFER',
+    defaultDescription: 'Unlock tiered & drop savings while eligible inventory lasts.',
+    bgColor: '#0D0E12',
+    bgSecondary: '#171923',
+    accentColor: '#E5C36A',
+    secondaryAccent: '#94A3B8',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#CBD5E1',
+    codeBg: 'rgba(229, 195, 106, 0.11)',
+    codeBorder: 'rgba(229, 195, 106, 0.55)',
+    buttonBg: '#E5C36A',
+    buttonText: '#0D0E12',
+    fontStyle: 'bold-display',
+    layoutStyle: 'hero-badge',
+    swatches: ['#0D0E12', '#E5C36A', '#FFFFFF'],
+  },
+  {
+    id: 'seasonal_premium',
+    name: 'Seasonal Premium',
+    category: 'Configurable Seasonal',
+    tagline: 'Deep heritage burgundy voucher ticket — customize colors & seasonal copy',
+    defaultTitle: 'SEASONAL EVENT',
+    defaultDescription: 'Celebrate this season with curated VEYNCORE styles and objects.',
+    bgColor: '#6D0D1A',
+    bgSecondary: '#480610',
+    accentColor: '#F6D693',
+    secondaryAccent: '#F4C7CC',
+    textColor: '#FFFFFF',
+    mutedTextColor: '#FCE7EA',
+    codeBg: 'rgba(255, 255, 255, 0.12)',
+    codeBorder: 'rgba(246, 214, 147, 0.58)',
+    buttonBg: '#FFFFFF',
+    buttonText: '#6D0D1A',
+    fontStyle: 'minimal-classic',
+    layoutStyle: 'ticket-ribbon',
+    swatches: ['#6D0D1A', '#F6D693', '#FFFFFF'],
+  },
+];
+
+/**
+ * Legacy Templates preserved strictly for backward-compatible rendering of existing DB records.
+ */
+export const LEGACY_PROMOTIONAL_TEMPLATES = [
   {
     id: 'onam',
     name: 'Onam Special',
-    category: 'Festive',
-    tagline: 'Deep Kerala green, temple gold & Pookalam motifs',
+    category: 'Legacy Festive',
     defaultTitle: 'ONAM SPECIAL OFFER',
     defaultDescription: 'Celebrate the spirit of Onam with exclusive offers from VEYNCORE.',
     bgColor: '#0B3B24',
@@ -41,8 +134,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'christmas',
     name: 'Christmas Special',
-    category: 'Holiday',
-    tagline: 'Crimson red, evergreen pine, snowflakes & gifts',
+    category: 'Legacy Holiday',
     defaultTitle: 'CHRISTMAS SPECIAL SALE',
     defaultDescription: 'Celebrate Christmas with exclusive seasonal offers from VEYNCORE.',
     bgColor: '#8B1218',
@@ -62,8 +154,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'eid',
     name: 'Eid Special',
-    category: 'Festive',
-    tagline: 'Emerald green, crescent moon, lanterns & gold filigree',
+    category: 'Legacy Festive',
     defaultTitle: 'EID SPECIAL OFFER',
     defaultDescription: 'Celebrate Eid with exclusive offers from VEYNCORE.',
     bgColor: '#063B2C',
@@ -82,8 +173,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'new_year',
     name: 'New Year Special',
-    category: 'Celebration',
-    tagline: 'Midnight black, metallic gold starbursts & champagne',
+    category: 'Legacy Celebration',
     defaultTitle: 'NEW YEAR SALE',
     defaultDescription: 'Start the New Year with exclusive offers from VEYNCORE.',
     bgColor: '#0B0D14',
@@ -103,8 +193,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'welcome',
     name: 'Welcome Offer',
-    category: 'Onboarding',
-    tagline: 'Warm stone beige, jet ink & understated editorial frame',
+    category: 'Legacy Onboarding',
     defaultTitle: 'WELCOME TO VEYNCORE',
     defaultDescription: 'Enjoy a special welcome offer on your first purchase.',
     bgColor: '#EFE6D8',
@@ -123,8 +212,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'premium_sale',
     name: 'Premium Special Sale',
-    category: 'Seasonal',
-    tagline: 'Deep oxblood burgundy, stark white & couture display',
+    category: 'Legacy Seasonal',
     defaultTitle: 'SPECIAL SALE',
     defaultDescription: 'Discover exclusive offers on selected VEYNCORE collections.',
     bgColor: '#6D0D1A',
@@ -143,8 +231,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'luxury_gift',
     name: 'Luxury Gift Voucher',
-    category: 'VIP / Gift',
-    tagline: 'Champagne cream, hanging lanterns & antique gold seal',
+    category: 'Legacy VIP / Gift',
     defaultTitle: 'EXCLUSIVE GIFT OFFER',
     defaultDescription: 'A special offer, exclusively for VEYNCORE customers.',
     bgColor: '#FAF5EB',
@@ -164,8 +251,7 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'custom',
     name: 'Custom Brand Promotion',
-    category: 'Custom',
-    tagline: 'Your own brand colors, typography, layout & banner image',
+    category: 'Legacy Custom',
     defaultTitle: 'SPECIAL VEYNCORE OFFER',
     defaultDescription: 'Apply this exclusive limited-time promotional code at checkout.',
     bgColor: '#111111',
@@ -184,7 +270,7 @@ export const PROMOTIONAL_TEMPLATES = [
 ];
 
 export const TEMPLATE_MAP = Object.freeze(
-  PROMOTIONAL_TEMPLATES.reduce((acc, tpl) => {
+  [...PROMOTIONAL_TEMPLATES, ...LEGACY_PROMOTIONAL_TEMPLATES].reduce((acc, tpl) => {
     acc[tpl.id] = tpl;
     return acc;
   }, {})
@@ -241,12 +327,21 @@ export const getTemplateById = (id) => {
 };
 
 /**
- * Resolves the effective design tokens for a coupon (custom or legacy non-custom).
- * Legacy Category/Product/Cart Value coupons preserve VEYNCORE's signature monochrome ticket.
+ * Resolves the effective design tokens for any promotion (new reusable, custom, or legacy).
  */
 export const resolveEffectiveOfferDesign = (coupon) => {
   const couponType = String(coupon?.couponType || '').trim();
-  if (couponType !== 'custom') {
+  const rawDesign = coupon?.customOfferDesign || {};
+  const rawTemplateId = String(
+    rawDesign.templateId || coupon?.customOfferTemplate || ''
+  ).trim();
+
+  const hasExplicitVisualDesign =
+    couponType === 'custom' ||
+    Boolean(rawTemplateId) ||
+    Boolean(rawDesign.bgColor || rawDesign.accentColor || rawDesign.promoImage);
+
+  if (!hasExplicitVisualDesign) {
     return {
       isLegacyMonochrome: true,
       templateId: 'legacy',
@@ -268,11 +363,7 @@ export const resolveEffectiveOfferDesign = (coupon) => {
     };
   }
 
-  const rawDesign = coupon?.customOfferDesign || {};
-  const rawTemplateId = String(
-    rawDesign.templateId || coupon?.customOfferTemplate || ''
-  ).trim();
-  const matchedTemplate = getTemplateById(rawTemplateId) || TEMPLATE_MAP.welcome;
+  const matchedTemplate = getTemplateById(rawTemplateId) || TEMPLATE_MAP.veyncore_signature;
 
   const bgColor = normalizeHex(rawDesign.bgColor, matchedTemplate.bgColor);
   const isLight = isLightSurface(bgColor);
@@ -296,7 +387,6 @@ export const resolveEffectiveOfferDesign = (coupon) => {
 
   const promoImage = String(rawDesign.promoImage || '').trim();
 
-  // Compute contrast-safe button & pill tokens when custom overrides are active
   const hasBgOverride = Boolean(normalizeHex(rawDesign.bgColor, ''));
   const hasAccentOverride = Boolean(normalizeHex(rawDesign.accentColor, ''));
 
@@ -336,8 +426,9 @@ export const resolveEffectiveOfferDesign = (coupon) => {
 
 /**
  * Formats display strings & eligibility pills identically for Storefront and Admin Preview.
+ * Uses backend-verified marketingSummary when present so "UP TO X%" headlines stay honest.
  */
-export const buildOfferDisplayProps = (coupon, category = null) => {
+export const buildOfferDisplayProps = (coupon, category = null, marketingSummary = null) => {
   if (!coupon) {
     return {
       eyebrowText: 'SPECIAL OFFER',
@@ -346,30 +437,84 @@ export const buildOfferDisplayProps = (coupon, category = null) => {
       descriptionText: '',
       conditionPills: [],
       expiryLabel: null,
+      isUpTo: false,
     };
   }
 
-  const isCustom = coupon.couponType === 'custom';
+  const customHeadline = String(coupon.marketingHeadline || coupon.customOfferTitle || '').trim();
   const eyebrowText =
-    isCustom && String(coupon.customOfferTitle || '').trim()
-      ? String(coupon.customOfferTitle).trim()
-      : 'YOUR EXCLUSIVE OFFER';
+    customHeadline ||
+    (coupon.couponType === 'bogo'
+      ? 'BUY X GET Y OFFER'
+      : coupon.couponType === 'tiered'
+      ? 'TIERED VOLUME SAVINGS'
+      : coupon.firstOrderOnly || coupon.couponType === 'first_order'
+      ? 'FIRST ORDER EXCLUSIVE'
+      : 'YOUR EXCLUSIVE OFFER');
 
-  const val = Math.max(0, Number(coupon.discountValue) || 0);
-  const heroMainText =
-    coupon.discountType === 'percentage'
-      ? `${val}`
-      : `₹${Math.round(val).toLocaleString('en-IN')}`;
-  const heroUnitText = coupon.discountType === 'percentage' ? '% OFF' : 'OFF';
+  let heroMainText = '';
+  let heroUnitText = '';
+  let isUpTo = Boolean(marketingSummary?.isUpTo);
+
+  if (marketingSummary?.heroMainText) {
+    heroMainText = marketingSummary.heroMainText;
+    heroUnitText = marketingSummary.heroUnitText || '';
+  } else if (coupon.couponType === 'bogo') {
+    const cfg = coupon.bogoConfig || {};
+    const buyQ = Math.max(1, Number(cfg.buyQuantity) || 1);
+    const getQ = Math.max(1, Number(cfg.getQuantity) || 1);
+    if (!cfg.rewardType || cfg.rewardType === 'free') {
+      heroMainText = `B${buyQ}G${getQ}`;
+      heroUnitText = 'FREE';
+    } else if (cfg.rewardType === 'percentage_discount') {
+      heroMainText = `${Number(cfg.rewardValue) || 0}`;
+      heroUnitText = `% OFF ${getQ} ITEM${getQ > 1 ? 'S' : ''}`;
+    } else if (cfg.rewardType === 'fixed_price') {
+      heroMainText = `₹${Math.round(Number(cfg.rewardValue) || 0).toLocaleString('en-IN')}`;
+      heroUnitText = 'REWARD PRICE';
+    } else {
+      heroMainText = `₹${Math.round(Number(cfg.rewardValue) || 0).toLocaleString('en-IN')}`;
+      heroUnitText = 'OFF REWARD';
+    }
+  } else if (coupon.couponType === 'tiered') {
+    const tiers = (coupon.tieredConfig?.tiers || []).filter(
+      (t) => Number(t?.discountValue) > 0
+    );
+    const pctTiers = tiers.filter((t) => t.discountType !== 'fixed');
+    if (pctTiers.length > 0) {
+      const maxPct = Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0));
+      const minPct = Math.min(...pctTiers.map((t) => Number(t.discountValue) || 0));
+      isUpTo = maxPct > minPct;
+      heroMainText = `${maxPct}`;
+      heroUnitText = '% OFF';
+    } else if (tiers.length > 0) {
+      const maxFixed = Math.max(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
+      isUpTo = tiers.length > 1;
+      heroMainText = `₹${maxFixed.toLocaleString('en-IN')}`;
+      heroUnitText = 'OFF';
+    } else {
+      heroMainText = 'TIERED';
+      heroUnitText = 'SAVINGS';
+    }
+  } else {
+    const val = Math.max(0, Number(coupon.discountValue) || 0);
+    heroMainText =
+      coupon.discountType === 'percentage'
+        ? `${val}`
+        : `₹${Math.round(val).toLocaleString('en-IN')}`;
+    heroUnitText = coupon.discountType === 'percentage' ? '% OFF' : 'OFF';
+  }
 
   const descriptionText =
-    isCustom && String(coupon.customOfferDescription || '').trim()
-      ? String(coupon.customOfferDescription).trim()
-      : '';
+    String(coupon.customOfferDescription || '').trim() ||
+    String(marketingSummary?.supportingText || '').trim();
 
   const conditionPills = [];
   if (coupon.couponType === 'category' && category?.name) {
     conditionPills.push(`CATEGORY: ${category.mainCategory} • ${category.name}`);
+  }
+  if (coupon.firstOrderOnly || coupon.couponType === 'first_order') {
+    conditionPills.push('FIRST ORDER ONLY');
   }
   if (Number(coupon.minOrderValue) > 0) {
     conditionPills.push(
@@ -378,8 +523,10 @@ export const buildOfferDisplayProps = (coupon, category = null) => {
   }
   if (Number(coupon.maxDiscountAmount) > 0) {
     const capVal = Math.round(Number(coupon.maxDiscountAmount));
+    const capType = String(coupon.maxDiscountType || '').trim();
+    const isPctCap = capType === 'percentage' || (!capType && capVal <= 100);
     conditionPills.push(
-      capVal <= 100
+      isPctCap
         ? `UP TO ${capVal}% OFF`
         : `MAX DISCOUNT: ₹${capVal.toLocaleString('en-IN')}`
     );
@@ -404,6 +551,6 @@ export const buildOfferDisplayProps = (coupon, category = null) => {
     descriptionText,
     conditionPills,
     expiryLabel,
+    isUpTo,
   };
 };
-

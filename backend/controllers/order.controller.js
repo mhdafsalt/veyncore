@@ -7,7 +7,17 @@ import Product, {
 } from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import SiteContent from '../models/content.model.js';
-import { evaluateCouponCodeFromDB } from './coupon.controller.js';
+import {
+  evaluateCouponCodeFromDB,
+  evaluateCartPromotionsFromDB,
+} from './coupon.controller.js';
+import {
+  reserveCouponUsageAtomic,
+  linkCouponUsageToOrder,
+  rollbackCouponReservationDoc,
+  consumeOrderCouponUsage,
+  releaseOrderCouponUsage,
+} from '../services/couponUsage.service.js';
 import {
   computeInventorySummary,
   getSizeInventoryStatus,
@@ -936,8 +946,13 @@ export const createOrder = async (req, res) => {
       resolvedCouponItems.push({
         product: matchedDbProduct,
         quantity: qty,
+        basePrice,
+        accessoriesTotal,
         unitPrice,
         itemTotal,
+        colorName: variantStatus.colorName || '',
+        size: variantStatus.size,
+        title: matchedDbProduct.title || requestedTitle,
       });
 
       const resolvedColorName = isColorVariantMode ? variantStatus.colorName : '';
@@ -991,15 +1006,35 @@ export const createOrder = async (req, res) => {
     const codFee = resolvedPaymentMethod === 'whatsapp_cod' ? COD_SERVICE_FEE : 0;
     const initialPaymentStatus = resolvedPaymentMethod === 'whatsapp_cod' ? 'cod_pending' : 'unpaid';
 
-    // 6. Calculate Discounts (authoritative DB coupon validation)
-    const discountEvaluation = await evaluateDiscount(
-      discountCode,
-      resolvedCouponItems,
-      calculatedSubtotal
-    );
+    // 6. Calculate Authoritative Promotions & Discounts (manual code + automatic promos + stacking + usage limits)
+    const userId = req.user?._id || customer.userId || null;
+    const promoEval = await evaluateCartPromotionsFromDB({
+      code: discountCode,
+      items: resolvedCouponItems,
+      subtotal: calculatedSubtotal,
+      itemsAlreadyResolved: true,
+      customerPhone: phone,
+      userId,
+      replaceAutoWithCode: Boolean(req.body.replaceAutoWithCode),
+    });
+
+    const trimmedInputCode = String(discountCode || '').trim().toUpperCase();
+    if (trimmedInputCode && (!promoEval.manualCoupon || !promoEval.manualCoupon.valid)) {
+      return res.status(400).json({
+        success: false,
+        couponError: true,
+        reason: promoEval.manualCoupon?.reason || 'invalid_coupon',
+        message: promoEval.manualCoupon?.message || `Coupon "${trimmedInputCode}" is invalid.`,
+      });
+    }
+
+    const activeManual = promoEval.manualCoupon?.valid ? promoEval.manualCoupon : null;
+    const activeAuto = promoEval.automaticPromotion?.valid ? promoEval.automaticPromotion : null;
+    const primaryPromo = activeManual || activeAuto || null;
+
     const roundedSubtotal = Math.max(0, Math.round(calculatedSubtotal));
-    const discountAmount = Math.max(0, Math.round(discountEvaluation.amount));
-    const validatedDiscountCode = discountEvaluation.valid ? discountEvaluation.code : '';
+    const discountAmount = Math.max(0, Math.round(promoEval.totalDiscountAmount || 0));
+    const validatedDiscountCode = primaryPromo ? primaryPromo.code : '';
 
     // 7. Calculate Grand Total
     const totalAmount = Math.max(0, roundedSubtotal - discountAmount + shippingFee + codFee);
@@ -1062,46 +1097,123 @@ export const createOrder = async (req, res) => {
       });
     }
 
+    // 8b. Atomically Reserve Coupon Usage Slots (prevents concurrent race over usageLimit / perCustomerLimit)
+    const reservedCouponUsages = [];
+    const promosToReserve = [
+      activeManual?._couponDoc
+        ? { doc: activeManual._couponDoc, savings: activeManual.discountAmount || 0 }
+        : null,
+      activeAuto?._couponDoc && String(activeAuto._couponDoc._id) !== String(activeManual?._couponDoc?._id)
+        ? { doc: activeAuto._couponDoc, savings: activeAuto.discountAmount || 0 }
+        : null,
+    ].filter(Boolean);
+
+    for (const pEntry of promosToReserve) {
+      const couponReserve = await reserveCouponUsageAtomic({
+        couponDoc: pEntry.doc,
+        customerPhone: phone,
+        userId,
+        discountAmount: pEntry.savings,
+        now,
+      });
+      if (!couponReserve.ok) {
+        for (const u of reservedCouponUsages) {
+          await rollbackCouponReservationDoc(u);
+        }
+        await rollbackReservedEntries(reservedEntries);
+        reservedEntries.length = 0;
+        return res.status(409).json({
+          success: false,
+          couponError: true,
+          reason: couponReserve.reason,
+          message: couponReserve.message,
+        });
+      }
+      if (couponReserve.usageDoc) {
+        reservedCouponUsages.push(couponReserve.usageDoc);
+      }
+    }
+
     // 9. Generate Guaranteed Unique Order Number & Persist Order
     const requestedRef = req.body.orderNumber || req.body.orderRef || '';
     const orderNumber = await generateUniqueOrderNumber(requestedRef);
 
     const deleteAt = computeOrderDeleteAt(now);
 
-    const newOrder = await Order.create({
-      orderNumber,
-      customer: {
-        name,
-        phone,
-        email,
-        userId: req.user?._id || customer.userId || null,
-      },
-      shippingAddress: {
-        addressLine,
-        pincode,
-        isKerala,
-      },
-      items: verifiedItems,
-      subtotal: roundedSubtotal,
-      discountCode: validatedDiscountCode,
-      discountAmount,
-      shippingFee,
-      codFee,
-      totalAmount,
-      currency: 'INR',
-      status: 'pending',
-      paymentStatus: initialPaymentStatus,
-      paymentMethod: resolvedPaymentMethod,
-      whatsappHandoffAt: now,
-      createdAt: now,
-      deleteAt,
-      inventoryStatus: reservedEntries.length > 0 ? 'reserved' : 'none',
-      inventoryReservations: reservedEntries,
-      source,
-      notes: String(notes || '').trim(),
-      ip: req.ip || '',
-      userAgent: req.get('user-agent') || '',
-    });
+    const promotionBreakdown = primaryPromo
+      ? {
+          promotionId: activeManual?._couponDoc?._id || primaryPromo?._couponDoc?._id || null,
+          automaticPromotionId: activeAuto?._couponDoc?._id || null,
+          code: activeManual?.code || '',
+          automaticPromotionCode: activeAuto?.code || '',
+          promotionType:
+            activeManual && activeAuto ? 'mixed' : primaryPromo.couponType || '',
+          promotionCategory: primaryPromo.promotionCategory || '',
+          automaticPromotionTitle: activeAuto?.customOfferTitle || activeAuto?.rulesSummary || '',
+          manualDiscountAmount: activeManual ? activeManual.discountAmount : 0,
+          automaticDiscountAmount: activeAuto ? activeAuto.discountAmount : 0,
+          discountAmount,
+          eligibleSubtotal: primaryPromo.eligibleSubtotal || roundedSubtotal,
+          freeQuantity:
+            (activeManual?.freeQuantity || 0) + (activeAuto?.freeQuantity || 0),
+          eligibleItems: primaryPromo.eligibleItems || [],
+          rewardItems: [
+            ...(activeAuto?.rewardItems || []),
+            ...(activeManual?.rewardItems || []),
+          ],
+          rulesSummary: [activeAuto?.rulesSummary, activeManual?.rulesSummary]
+            .filter(Boolean)
+            .join(' + '),
+        }
+      : undefined;
+
+    let newOrder;
+    try {
+      newOrder = await Order.create({
+        orderNumber,
+        customer: {
+          name,
+          phone,
+          email,
+          userId,
+        },
+        shippingAddress: {
+          addressLine,
+          pincode,
+          isKerala,
+        },
+        items: verifiedItems,
+        subtotal: roundedSubtotal,
+        discountCode: validatedDiscountCode,
+        discountAmount,
+        ...(promotionBreakdown ? { promotionBreakdown } : {}),
+        shippingFee,
+        codFee,
+        totalAmount,
+        currency: 'INR',
+        status: 'pending',
+        paymentStatus: initialPaymentStatus,
+        paymentMethod: resolvedPaymentMethod,
+        whatsappHandoffAt: now,
+        createdAt: now,
+        deleteAt,
+        inventoryStatus: reservedEntries.length > 0 ? 'reserved' : 'none',
+        inventoryReservations: reservedEntries,
+        source,
+        notes: String(notes || '').trim(),
+        ip: req.ip || '',
+        userAgent: req.get('user-agent') || '',
+      });
+    } catch (createErr) {
+      for (const u of reservedCouponUsages) {
+        await rollbackCouponReservationDoc(u);
+      }
+      throw createErr;
+    }
+
+    for (const u of reservedCouponUsages) {
+      await linkCouponUsageToOrder(u._id, newOrder._id, newOrder.orderNumber);
+    }
     invalidateProductRelatedCaches();
 
     return res.status(201).json({
@@ -1114,11 +1226,13 @@ export const createOrder = async (req, res) => {
         subtotal: newOrder.subtotal,
         discountCode: newOrder.discountCode,
         discountAmount: newOrder.discountAmount,
-        couponType: discountEvaluation.details?.couponType || '',
-        targetCategoryName: discountEvaluation.details?.targetCategoryName || '',
-        targetProductTitle: discountEvaluation.details?.targetProductTitle || '',
-        minOrderValue: discountEvaluation.details?.minOrderValue || 0,
-        eligibleSubtotal: discountEvaluation.details?.eligibleSubtotal || 0,
+        customOfferTitle: primaryPromo?.customOfferTitle || '',
+        couponType: primaryPromo?.couponType || '',
+        targetCategoryName: primaryPromo?.targetCategoryName || '',
+        targetProductTitle: primaryPromo?.targetProductTitle || '',
+        minOrderValue: primaryPromo?.minOrderValue || 0,
+        eligibleSubtotal: primaryPromo?.eligibleSubtotal || 0,
+        promotionBreakdown: newOrder.promotionBreakdown || null,
         shippingFee: newOrder.shippingFee,
         codFee: newOrder.codFee,
         totalAmount: newOrder.totalAmount,
@@ -1470,6 +1584,14 @@ export const updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
+
+    // Update coupon usage ledger cleanly based on order confirmation/cancellation lifecycle
+    if (cleanStatus === 'cancelled') {
+      await releaseOrderCouponUsage(order._id, now);
+    } else if (COMMIT_ORDER_STATUSES.has(cleanStatus) || nextPaymentStatus === 'paid') {
+      await consumeOrderCouponUsage(order._id, now);
+    }
+
     invalidateProductRelatedCaches();
 
     return res.status(200).json({

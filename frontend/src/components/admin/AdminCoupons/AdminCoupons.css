@@ -943,3 +943,195 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   UPGRADED 9-SECTION PROMOTION BUILDER & MULTI-TARGET / BOGO / TIERED CONTROLS
+   ============================================================================ */
+.admin-coupon-section-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-coupon-section-card--accent {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.admin-coupon-section-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.admin-coupon-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.admin-coupon-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #0f172a;
+}
+
+.admin-coupon-section-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.admin-coupon-checks-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-coupon-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.admin-coupon-preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-coupon-subbox {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.admin-coupon-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-coupon-chip {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.admin-coupon-chip.is-selected {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.admin-coupon-product-list {
+  margin-top: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.admin-coupon-product-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  cursor: pointer;
+  text-align: left;
+}
+
+.admin-coupon-product-item.is-selected {
+  background: #f1f5f9;
+}
+
+.admin-coupon-tiers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-coupon-tier-row {
+  display: grid;
+  grid-template-columns: 90px 85px 90px minmax(0, 1fr) 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-coupon-review-card {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.admin-coupon-review-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.admin-coupon-mode-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.admin-coupon-usage-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .admin-coupon-tier-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -24,7 +24,12 @@ const COUPON_TYPE_LABELS = {
   category: 'Category-Based',
   product: 'Product-Based',
   cart_value: 'Cart Value-Based',
-  custom: 'Custom / Occasion-Based',
+  percentage: 'Percentage (%)',
+  fixed: 'Fixed Amount (₹)',
+  first_order: 'First Order / Welcome',
+  bogo: 'Buy X Get Y (BOGO)',
+  tiered: 'Tiered Quantity / Spend',
+  custom: 'Custom / Campaign',
 };
 
 export default function AdminCoupons({
@@ -45,6 +50,7 @@ export default function AdminCoupons({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [togglingId, setTogglingId] = useState('');
 
   const activeFloatingCoupon = useMemo(
     () => (coupons || []).find((c) => Boolean(c.showAsFloatingOffer)) || null,
@@ -60,29 +66,62 @@ export default function AdminCoupons({
           liveStatus = 'scheduled';
         } else if (c.expiryDate && now > new Date(c.expiryDate)) {
           liveStatus = 'expired';
+        } else if (
+          c.usageLimit &&
+          Number(c.usageLimit) > 0 &&
+          (Number(c.usageCount) || 0) >= Number(c.usageLimit)
+        ) {
+          liveStatus = 'exhausted';
         }
       }
-      const cType = ['category', 'product', 'cart_value', 'custom'].includes(c.couponType)
-        ? c.couponType
-        : 'cart_value';
 
-      let targetDisplay = '—';
+      const cType = COUPON_TYPE_LABELS[c.couponType] ? c.couponType : 'cart_value';
+
+      let targetDisplay = 'All Catalog';
       if (cType === 'category') {
-        const liveCat = (subcategories || []).find(
-          (s) =>
-            (c.targetCategoryId &&
+        if (Array.isArray(c.targetCategories) && c.targetCategories.length > 1) {
+          targetDisplay = `${c.targetCategories.length} Categories (${c.targetCategories
+            .slice(0, 2)
+            .map((tc) => tc.categoryName || tc.categorySlug)
+            .join(', ')})`;
+        } else {
+          const liveCat = (subcategories || []).find(
+            (s) =>
+              c.targetCategoryId &&
               (String(s._id || '') === String(c.targetCategoryId) ||
-                String(s.id || '') === String(c.targetCategoryId))) &&
-            (!c.targetMainCategory || (s.mainCategory || 'VEYN-SELECTS') === c.targetMainCategory)
-        );
-        const catLabel = (liveCat?.label || c.targetCategoryName || c.targetCategorySlug || '').replace(/⚡|⚡️/g, '').trim();
-        targetDisplay = c.targetMainCategory ? `${c.targetMainCategory}: ${catLabel}` : catLabel || '—';
+                String(s.id || '') === String(c.targetCategoryId)) &&
+              (!c.targetMainCategory || (s.mainCategory || 'VEYN-SELECTS') === c.targetMainCategory)
+          );
+          const catLabel = (liveCat?.label || c.targetCategoryName || c.targetCategorySlug || '')
+            .replace(/⚡|⚡️/g, '')
+            .trim();
+          targetDisplay = c.targetMainCategory ? `${c.targetMainCategory}: ${catLabel}` : catLabel || '—';
+        }
       } else if (cType === 'product') {
-        targetDisplay = c.targetProduct?.title || c.targetProductTitle || 'Selected Product';
-      } else if (cType === 'custom') {
-        targetDisplay = String(c.customOfferTitle || '').trim() || '—';
-      } else {
-        targetDisplay = `Subtotal ≥ ₹${Number(c.minOrderValue || 0).toLocaleString('en-IN')}`;
+        const count = Array.isArray(c.targetProductIds) ? c.targetProductIds.length : 0;
+        targetDisplay =
+          count > 1
+            ? `${count} Selected Products`
+            : c.targetProduct?.title || c.targetProductTitle || 'Selected Product';
+      } else if (cType === 'bogo') {
+        const cfg = c.bogoConfig || {};
+        targetDisplay = `Buy ${cfg.buyQuantity || 1} Get ${cfg.getQuantity || 1} (${
+          cfg.rewardType === 'free' || !cfg.rewardType
+            ? 'Free'
+            : cfg.rewardType === 'percentage_discount'
+            ? `${cfg.rewardValue}% OFF`
+            : `₹${cfg.rewardValue}`
+        })`;
+      } else if (cType === 'tiered') {
+        const tiers = c.tieredConfig?.tiers || [];
+        targetDisplay =
+          tiers.length > 0
+            ? `${tiers.length} Tiers (${c.tieredConfig?.tierBasis === 'subtotal' ? '₹' : 'Qty'})`
+            : 'Tiered Rules';
+      } else if (cType === 'custom' || c.marketingHeadline || c.customOfferTitle) {
+        targetDisplay = String(c.marketingHeadline || c.customOfferTitle || '').trim() || 'Storewide';
+      } else if (Number(c.minOrderValue) > 0) {
+        targetDisplay = `Subtotal ≥ ₹${Number(c.minOrderValue).toLocaleString('en-IN')}`;
       }
 
       return { ...c, couponType: cType, liveStatus, targetDisplay };
@@ -90,7 +129,7 @@ export default function AdminCoupons({
   }, [coupons, subcategories]);
 
   const counts = useMemo(() => {
-    const res = { all: 0, active: 0, scheduled: 0, paused: 0, expired: 0 };
+    const res = { all: 0, active: 0, scheduled: 0, paused: 0, expired: 0, exhausted: 0 };
     couponsWithStatus.forEach((c) => {
       res.all += 1;
       if (res[c.liveStatus] !== undefined) res[c.liveStatus] += 1;
@@ -111,6 +150,7 @@ export default function AdminCoupons({
       return (
         String(c.code || '').toLowerCase().includes(q) ||
         String(c.targetDisplay || '').toLowerCase().includes(q) ||
+        String(c.customOfferTitle || '').toLowerCase().includes(q) ||
         String(c.customOfferDescription || '').toLowerCase().includes(q)
       );
     });
@@ -143,13 +183,23 @@ export default function AdminCoupons({
     setDeleteTarget(null);
   };
 
+  const handleToggleRowStatus = async (couponId) => {
+    if (!onToggleStatus || togglingId === couponId) return;
+    setTogglingId(couponId);
+    try {
+      await onToggleStatus(couponId);
+    } finally {
+      setTogglingId('');
+    }
+  };
+
   return (
     <div className="admin-view admin-coupons">
       <div className="admin-view__header">
         <div>
-          <h1 className="admin-view__title">COUPON MANAGEMENT</h1>
+          <h1 className="admin-view__title">COUPONS &amp; PROMOTIONS</h1>
           <p className="admin-view__subtitle">
-            Manage Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based discount codes.
+            Manage discount codes, automatic offers, Buy X Get Y (BOGO) deals, tiered volume savings, and floating campaigns.
           </p>
         </div>
         <div className="admin-view__actions">
@@ -158,7 +208,7 @@ export default function AdminCoupons({
             className="admin-btn admin-btn--black admin-coupons__add-btn"
             onClick={handleOpenAdd}
           >
-            + ADD COUPON
+            + CREATE PROMOTION
           </button>
           {onRefresh && (
             <button
@@ -166,8 +216,8 @@ export default function AdminCoupons({
               className="admin-btn admin-btn--outline admin-coupons__refresh-btn"
               onClick={onRefresh}
               disabled={loading}
-              title="Refresh coupons from database"
-              aria-label="Refresh coupons"
+              title="Refresh promotions from database"
+              aria-label="Refresh promotions"
             >
               <svg
                 className={`admin-coupons__refresh-icon ${
@@ -194,7 +244,7 @@ export default function AdminCoupons({
       {/* Filter Pills, Type Filter & Search */}
       <div className="admin-coupons-toolbar">
         <div className="admin-filter-pills">
-          {['ALL', 'ACTIVE', 'SCHEDULED', 'PAUSED', 'EXPIRED'].map((tab) => (
+          {['ALL', 'ACTIVE', 'SCHEDULED', 'PAUSED', 'EXPIRED', 'EXHAUSTED'].map((tab) => (
             <button
               key={tab}
               type="button"
@@ -211,13 +261,14 @@ export default function AdminCoupons({
             className="admin-form-select admin-coupons-type-filter"
             value={filterType}
             onChange={(e) => setFilterType(e.target.value)}
-            aria-label="Filter by coupon type"
+            aria-label="Filter by promotion type"
           >
             <option value="ALL">All Types</option>
-            <option value="category">Category-Based</option>
-            <option value="product">Product-Based</option>
-            <option value="cart_value">Cart Value-Based</option>
-            <option value="custom">Custom / Occasion-Based</option>
+            {Object.entries(COUPON_TYPE_LABELS).map(([k, lbl]) => (
+              <option key={k} value={k}>
+                {lbl}
+              </option>
+            ))}
           </select>
 
           <div className="admin-coupons-search">
@@ -226,7 +277,7 @@ export default function AdminCoupons({
               placeholder="Search code or target..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search coupons"
+              aria-label="Search promotions"
             />
           </div>
         </div>
@@ -238,15 +289,13 @@ export default function AdminCoupons({
           <table className="admin-table">
             <thead>
               <tr>
-                <th>COUPON CODE</th>
-                <th>COUPON TYPE</th>
-                <th>TARGET</th>
-                <th>DISCOUNT TYPE</th>
-                <th>VALUE</th>
-                <th>MIN ELIGIBLE</th>
-                <th>UPTO</th>
-                <th>START DATE</th>
-                <th>EXPIRY DATE</th>
+                <th>CODE / MODE</th>
+                <th>PROMOTION TYPE</th>
+                <th>TARGET &amp; RULES</th>
+                <th>BENEFIT</th>
+                <th>USAGE</th>
+                <th>MIN CART</th>
+                <th>SCHEDULE</th>
                 <th>STATUS</th>
                 <th style={{ textAlign: 'right' }}>ACTIONS</th>
               </tr>
@@ -254,8 +303,8 @@ export default function AdminCoupons({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-                    Loading coupons...
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
+                    Loading promotions...
                   </td>
                 </tr>
               ) : filteredCoupons.length > 0 ? (
@@ -269,11 +318,36 @@ export default function AdminCoupons({
                       ? 'admin-badge--objects'
                       : 'admin-badge--inactive';
 
+                  const tpl = getTemplateById(
+                    coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
+                  );
+
+                  const benefitLabel =
+                    coupon.couponType === 'bogo'
+                      ? coupon.marketingSummary?.headline ||
+                        `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
+                      : coupon.couponType === 'tiered'
+                      ? coupon.marketingSummary?.headline || 'Tiered'
+                      : coupon.discountType === 'percentage'
+                      ? `${coupon.discountValue}% OFF`
+                      : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
+
+                  const capLabel =
+                    coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
+                      ? coupon.maxDiscountType === 'fixed' ||
+                        (!coupon.maxDiscountType && Number(coupon.maxDiscountAmount) > 100)
+                        ? `Max ₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
+                        : `Upto ${Number(coupon.maxDiscountAmount)}%`
+                      : '';
+
                   return (
                     <tr key={coupon._id}>
                       <td>
                         <div className="admin-coupon-code-cell">
                           <span className="admin-coupon-code-pill">{coupon.code}</span>
+                          {coupon.applicationMode === 'automatic' && (
+                            <span className="admin-coupon-mode-pill">AUTO</span>
+                          )}
                           {coupon.showAsFloatingOffer && (
                             <span className="admin-coupon-floating-pill">FLOATING OFFER</span>
                           )}
@@ -281,7 +355,7 @@ export default function AdminCoupons({
                       </td>
                       <td>
                         <span className="admin-coupon-type-badge">
-                          {COUPON_TYPE_LABELS[coupon.couponType] || 'Cart Value-Based'}
+                          {COUPON_TYPE_LABELS[coupon.couponType] || 'Discount'}
                         </span>
                       </td>
                       <td>
@@ -289,36 +363,27 @@ export default function AdminCoupons({
                           <span className="admin-coupon-target-text" title={coupon.targetDisplay}>
                             {coupon.targetDisplay}
                           </span>
-                          {coupon.couponType === 'custom' && (() => {
-                            const tpl = getTemplateById(
-                              coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
-                            );
-                            return tpl ? (
-                              <span className="admin-coupon-template-badge">
-                                {tpl.name}
-                              </span>
-                            ) : null;
-                          })()}
-                          {coupon.couponType === 'custom' && coupon.customOfferDescription && (
-                            <span
-                              className="admin-coupon-target-sub"
-                              title={coupon.customOfferDescription}
-                            >
-                              {coupon.customOfferDescription}
-                            </span>
+                          {tpl && (
+                            <span className="admin-coupon-template-badge">{tpl.name}</span>
+                          )}
+                          {(coupon.firstOrderOnly || coupon.couponType === 'first_order') && (
+                            <span className="admin-coupon-target-sub">First-Order Exclusive</span>
                           )}
                         </div>
                       </td>
                       <td>
-                        <span className="admin-coupon-type-label">
-                          {coupon.discountType === 'percentage' ? 'Percentage (%)' : 'Fixed (₹)'}
-                        </span>
+                        <div className="admin-coupon-target-wrap">
+                          <span className="admin-coupon-val-bold">{benefitLabel}</span>
+                          {capLabel && <span className="admin-coupon-target-sub">{capLabel}</span>}
+                        </div>
                       </td>
                       <td>
-                        <span className="admin-coupon-val-bold">
-                          {coupon.discountType === 'percentage'
-                            ? `${coupon.discountValue}%`
-                            : `₹${Number(coupon.discountValue).toLocaleString('en-IN')}`}
+                        <span className="admin-coupon-usage-text">
+                          {Number(coupon.usageCount) || 0}
+                          {coupon.usageLimit ? ` / ${coupon.usageLimit}` : ' / ∞'}
+                          {Number(coupon.reservedUsageCount) > 0
+                            ? ` (+${coupon.reservedUsageCount} pending)`
+                            : ''}
                         </span>
                       </td>
                       <td>
@@ -326,15 +391,10 @@ export default function AdminCoupons({
                           ? `₹${Number(coupon.minOrderValue).toLocaleString('en-IN')}`
                           : '—'}
                       </td>
-                      <td>
-                        {coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
-                          ? Number(coupon.maxDiscountAmount) <= 100
-                            ? `${Number(coupon.maxDiscountAmount)}%`
-                            : `₹${Number(coupon.maxDiscountAmount).toLocaleString('en-IN')}`
-                          : '—'}
+                      <td className="admin-coupon-date">
+                        <div>{formatCouponDate(coupon.startDate)}</div>
+                        <div>→ {formatCouponDate(coupon.expiryDate)}</div>
                       </td>
-                      <td className="admin-coupon-date">{formatCouponDate(coupon.startDate)}</td>
-                      <td className="admin-coupon-date">{formatCouponDate(coupon.expiryDate)}</td>
                       <td>
                         <span className={`admin-badge ${statusClass}`}>
                           {coupon.liveStatus.toUpperCase()}
@@ -345,8 +405,9 @@ export default function AdminCoupons({
                           <button
                             type="button"
                             className="admin-icon-btn"
-                            onClick={() => onToggleStatus(coupon._id)}
-                            title={coupon.status === 'paused' ? 'Activate Coupon' : 'Pause Coupon'}
+                            disabled={togglingId === coupon._id}
+                            onClick={() => handleToggleRowStatus(coupon._id)}
+                            title={coupon.status === 'paused' ? 'Activate Promotion' : 'Pause Promotion'}
                             aria-label={coupon.status === 'paused' ? `Activate ${coupon.code}` : `Pause ${coupon.code}`}
                           >
                             {coupon.status === 'paused' ? '▶' : '⏸'}
@@ -355,7 +416,7 @@ export default function AdminCoupons({
                             type="button"
                             className="admin-icon-btn"
                             onClick={() => handleOpenEdit(coupon)}
-                            title="Edit Coupon"
+                            title="Edit Promotion"
                             aria-label={`Edit ${coupon.code}`}
                           >
                             ✎
@@ -364,7 +425,7 @@ export default function AdminCoupons({
                             type="button"
                             className="admin-icon-btn admin-icon-btn--danger"
                             onClick={() => setDeleteTarget(coupon)}
-                            title="Delete Coupon"
+                            title="Delete Promotion"
                             aria-label={`Delete ${coupon.code}`}
                           >
                             <FiTrash2 size={15} aria-hidden="true" />
@@ -376,22 +437,22 @@ export default function AdminCoupons({
                 })
               ) : (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: 'center', padding: '52px 20px', color: '#64748b' }}>
-                    <div style={{ maxWidth: '400px', margin: '0 auto' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '52px 20px', color: '#64748b' }}>
+                    <div style={{ maxWidth: '420px', margin: '0 auto' }}>
                       <p style={{ fontSize: '15px', fontWeight: 600, color: '#0f172a', marginBottom: '8px' }}>
-                        No coupons found
+                        No promotions found
                       </p>
                       <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '18px' }}>
                         {searchQuery
-                          ? `No coupons match "${searchQuery}".`
-                          : 'Create Category-Based, Product-Based, Cart Value-Based, or Custom / Occasion-Based coupons.'}
+                          ? `No promotions match "${searchQuery}".`
+                          : 'Create Standard Coupons, Automatic Offers, BOGO, or Tiered Volume Promotions.'}
                       </p>
                       <button
                         type="button"
                         className="admin-btn admin-btn--black"
                         onClick={handleOpenAdd}
                       >
-                        + Create First Coupon
+                        + Create First Promotion
                       </button>
                     </div>
                   </td>
@@ -422,8 +483,8 @@ export default function AdminCoupons({
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
         isDeleting={isSaving}
-        title="Delete Coupon"
-        message={`Are you sure you want to delete coupon "${deleteTarget?.code || ''}"? Existing products, cart data, and orders will not be affected.`}
+        title="Delete Promotion"
+        message={`Are you sure you want to delete promotion "${deleteTarget?.code || ''}"? Historical orders remain completely intact.`}
       />
     </div>
   );

@@ -5,6 +5,15 @@ import Coupon, {
   extractSubcategorySlug,
   toCategorySlug,
 } from '../models/coupon.model.js';
+import {
+  VALID_COUPON_TYPES,
+  VALID_PROMOTION_CATEGORIES,
+  computeHonestOfferSummary,
+  doesProductMatchCategoryTarget,
+  inferPromotionCategory,
+  normalizePhoneDigits,
+} from '../services/promotionEngine.js';
+import { buildUsageContextForCoupon } from '../services/couponUsage.service.js';
 import Product, {
   isProductPubliclyVisible,
   publishDueScheduledProducts,
@@ -35,6 +44,12 @@ const isFloatingOfferIndexConflict = (err) =>
 
 const VALID_CUSTOM_TEMPLATE_IDS = new Set([
   '',
+  // 4 reusable core templates
+  'veyncore_signature',
+  'editorial_luxury',
+  'premium_campaign',
+  'seasonal_premium',
+  // Legacy template IDs preserved for existing MongoDB coupons
   'onam',
   'christmas',
   'eid',
@@ -87,7 +102,6 @@ const sanitizePromoImageUrl = (raw) => {
   const val = String(raw || '').trim();
   if (!val) return '';
   if (val.length > 1000) return null;
-  // Block HTML/CSS/script characters and dangerous URI schemes
   if (/[<>"'`]/.test(val) || /^(javascript|data|vbscript):/i.test(val)) {
     return null;
   }
@@ -99,7 +113,6 @@ const sanitizePromoImageUrl = (raw) => {
 const sanitizeCustomOfferDesign = (rawDesign, fallbackTemplate = '') => {
   const src = rawDesign && typeof rawDesign === 'object' ? rawDesign : {};
   const rawTemplateId = String(src.templateId ?? fallbackTemplate ?? '').trim().slice(0, 40);
-  // Map legacy aliases gracefully if encountered while validating modern template IDs
   const templateId = VALID_CUSTOM_TEMPLATE_IDS.has(rawTemplateId)
     ? rawTemplateId
     : rawTemplateId === 'festive'
@@ -141,11 +154,6 @@ const sanitizeCustomOfferDesign = (rawDesign, fallbackTemplate = '') => {
   };
 };
 
-/**
- * Atomically clears any previous showAsFloatingOffer=true document before persisting
- * the newly selected coupon. Uses a MongoDB transaction when supported, falling back
- * gracefully to serialized updateMany + partial-unique-index retry on standalone/mocked DBs.
- */
 const saveCouponWithSingleFloatingOffer = async ({
   createData = null,
   existingDoc = null,
@@ -155,7 +163,6 @@ const saveCouponWithSingleFloatingOffer = async ({
     ? Boolean(createData.showAsFloatingOffer)
     : Boolean(updateData?.showAsFloatingOffer);
 
-  // If not turning ON floating offer, simply persist target without touching other coupons
   if (!wantsFloating) {
     if (createData) {
       return await Coupon.create(createData);
@@ -166,7 +173,6 @@ const saveCouponWithSingleFloatingOffer = async ({
 
   const excludeFilter = existingDoc ? { _id: { $ne: existingDoc._id } } : {};
 
-  // Attempt atomic Mongoose transaction when running on a replica-set MongoDB deployment
   let session = null;
   try {
     if (mongoose.connection?.db && typeof mongoose.startSession === 'function') {
@@ -211,7 +217,6 @@ const saveCouponWithSingleFloatingOffer = async ({
     }
   }
 
-  // Serialized fallback for standalone MongoDB / mocked unit tests (backed by partial unique index)
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await Coupon.updateMany(
       { ...excludeFilter, showAsFloatingOffer: true },
@@ -232,69 +237,81 @@ const saveCouponWithSingleFloatingOffer = async ({
   }
 };
 
-/**
- * Compute live status for Admin table display (active, paused, scheduled, expired)
- */
 const computeLiveStatus = (coupon, now = new Date()) => {
   if (coupon.status === 'paused') return 'paused';
   if (coupon.startDate && now < new Date(coupon.startDate)) return 'scheduled';
   if (coupon.expiryDate && now > new Date(coupon.expiryDate)) return 'expired';
+  if (
+    coupon.usageLimit &&
+    Number(coupon.usageLimit) > 0 &&
+    (Number(coupon.usageCount) || 0) >= Number(coupon.usageLimit)
+  ) {
+    return 'exhausted';
+  }
   return 'active';
 };
 
-/**
- * Lookup live Subcategory record by targetCategoryId / targetMainCategory / slug
- * Returns undefined if category system unavailable; null if specifically deleted.
- */
-const findLiveSubcategoryForCoupon = async (coupon) => {
-  if (!coupon || coupon.couponType !== 'category') return undefined;
-
-  const targetId = String(coupon.targetCategoryId || '').trim();
-  const targetMain = String(coupon.targetMainCategory || '').trim();
-  const targetSlug = toCategorySlug(coupon.targetCategorySlug || coupon.targetCategoryName || '');
-
-  // Check primary Subcategory collection
+const loadAllSubcategoriesMerged = async () => {
   const allSubs = await Subcategory.find({}).lean();
-  if (Array.isArray(allSubs) && allSubs.length > 0) {
-    const matchById = allSubs.find((s) => {
-      if (targetId && (String(s._id || '') === targetId || String(s.id || '') === targetId)) {
-        return !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
-      }
-      return false;
-    });
-    if (matchById) return matchById;
-
-    const matchBySlug = allSubs.find((s) => {
-      const sameMain = !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
-      return sameMain && extractSubcategorySlug(s) === targetSlug;
-    });
-    if (matchBySlug) return matchBySlug;
-
-    return null; // Category was deleted from DB
-  }
-
-  // Fallback to SiteContent subcategories array if Subcategory collection is empty
+  if (Array.isArray(allSubs) && allSubs.length > 0) return allSubs;
   const content = await SiteContent.findOne({ key: 'main_site_content' }).lean();
-  const contentSubs = Array.isArray(content?.subcategories) ? content.subcategories : [];
-  if (contentSubs.length > 0) {
-    const match =
-      contentSubs.find((s) => {
-        const sameMain = !targetMain || (s.mainCategory || 'VEYN-SELECTS') === targetMain;
-        if (!sameMain) return false;
-        return (
-          (targetId && (String(s._id || '') === targetId || String(s.id || '') === targetId)) ||
-          (targetSlug && extractSubcategorySlug(s) === targetSlug)
-        );
-      }) || null;
-    return match;
-  }
+  return Array.isArray(content?.subcategories) ? content.subcategories : [];
+};
 
-  return undefined;
+const matchSubcategoryInList = (subs, { targetId = '', targetMain = '', targetSlug = '' }) => {
+  if (!Array.isArray(subs) || subs.length === 0) return undefined;
+  const cleanId = String(targetId || '').trim();
+  const cleanMain = String(targetMain || '').toUpperCase().trim();
+  const cleanSlug = toCategorySlug(targetSlug);
+
+  const byId = subs.find((s) => {
+    if (cleanId && (String(s._id || '') === cleanId || String(s.id || '') === cleanId)) {
+      return !cleanMain || (s.mainCategory || 'VEYN-SELECTS') === cleanMain;
+    }
+    return false;
+  });
+  if (byId) return byId;
+
+  const bySlug = subs.find((s) => {
+    const sameMain = !cleanMain || (s.mainCategory || 'VEYN-SELECTS') === cleanMain;
+    return sameMain && cleanSlug && extractSubcategorySlug(s) === cleanSlug;
+  });
+  if (bySlug) return bySlug;
+
+  return null;
+};
+
+const findLiveSubcategoryForCoupon = async (coupon) => {
+  if (!coupon) return undefined;
+  const needsSub =
+    coupon.couponType === 'category' ||
+    (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
+    Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
+  if (!needsSub) return undefined;
+
+  const allSubs = await loadAllSubcategoriesMerged();
+  if (allSubs.length === 0) return undefined;
+
+  const primary =
+    Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
+      ? coupon.targetCategories[0]
+      : coupon;
+
+  return matchSubcategoryInList(allSubs, {
+    targetId: primary.categoryId || coupon.targetCategoryId,
+    targetMain: primary.mainCategory || coupon.targetMainCategory,
+    targetSlug:
+      primary.categorySlug ||
+      primary.categoryName ||
+      coupon.targetCategorySlug ||
+      coupon.targetCategoryName ||
+      '',
+  });
 };
 
 /**
  * Resolves cart items authoritatively against Product & LaunchSale collections in MongoDB.
- * Never trusts client-submitted prices, categories, or handles.
+ * Preserves exact basePrice, accessoriesTotal, and itemTotal without rounding drift.
  */
 export const resolveCartItemsFromDB = async (rawItems = []) => {
   if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
@@ -302,7 +319,6 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
   const now = new Date();
   await publishDueScheduledProducts(now);
 
-  // Batch fetch all distinct products referenced in the cart in a single DB query
   const objectIds = [];
   const handles = [];
   for (const item of rawItems) {
@@ -334,7 +350,6 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
     visibleProductIds.push(p._id);
   }
 
-  // Batch fetch active LaunchSales for all resolved products in 1 query
   const activeSaleByProductId = new Map();
   if (visibleProductIds.length > 0) {
     try {
@@ -365,10 +380,10 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
 
     if (!product) continue;
 
-    let unitPrice = Number(product.price) || 0;
+    let basePrice = Math.max(0, Number(product.price) || 0);
     const activeSale = activeSaleByProductId.get(String(product._id));
     if (activeSale && Number(activeSale.discountPercentage) > 0) {
-      unitPrice = Math.round(unitPrice * (1 - Number(activeSale.discountPercentage) / 100));
+      basePrice = Math.round(basePrice * (1 - Number(activeSale.discountPercentage) / 100));
     }
 
     const accessoryResult = resolveSelectedAccessoriesForProduct(
@@ -376,53 +391,151 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
       item?.selectedAccessories || item?.accessories || [],
       { strict: false, maxQuantity: qty }
     );
-    const verifiedItemTotal = Math.max(0, unitPrice) * qty + (accessoryResult.accessoriesTotal || 0);
-    const verifiedUnitPrice = qty > 0 ? Math.round(verifiedItemTotal / qty) : Math.max(0, unitPrice);
+    const accessoriesTotal = Math.round(accessoryResult.accessoriesTotal || 0);
+    const verifiedItemTotal = basePrice * qty + accessoriesTotal;
+    const verifiedUnitPrice = qty > 0 ? Math.round(verifiedItemTotal / qty) : basePrice;
 
     resolved.push({
       product,
       quantity: qty,
+      basePrice,
+      accessoriesTotal,
       unitPrice: verifiedUnitPrice,
       itemTotal: verifiedItemTotal,
+      colorName: String(item?.colorName || item?.color || ''),
+      size: String(item?.size || ''),
+      title: product.title || item?.title || '',
     });
   }
 
   return resolved;
 };
 
+const sanitizeCategoryTargets = async (rawCategories, fallbackBody, allSubs) => {
+  const inputList =
+    Array.isArray(rawCategories) && rawCategories.length > 0
+      ? rawCategories
+      : fallbackBody?.targetCategoryId || fallbackBody?.targetCategorySlug
+      ? [
+          {
+            mainCategory: fallbackBody.targetMainCategory,
+            categoryId: fallbackBody.targetCategoryId,
+            categorySlug: fallbackBody.targetCategorySlug,
+            categoryName: fallbackBody.targetCategoryName,
+          },
+        ]
+      : [];
+
+  const sanitized = [];
+  const seen = new Set();
+
+  for (const rawCat of inputList) {
+    const targetMain = String(rawCat?.mainCategory || '').trim().toUpperCase();
+    const targetId = String(rawCat?.categoryId || rawCat?.id || '').trim();
+    const rawSlug = toCategorySlug(rawCat?.categorySlug || rawCat?.categoryName || rawCat?.slug || targetId);
+    const liveSub = matchSubcategoryInList(allSubs, {
+      targetId,
+      targetMain,
+      targetSlug: rawSlug,
+    });
+
+    const cleanMain = String(liveSub?.mainCategory || targetMain || '').toUpperCase().trim();
+    const cleanName = String(liveSub?.label || rawCat?.categoryName || rawCat?.label || '')
+      .replace(/⚡|⚡️/g, '')
+      .trim();
+    const cleanSlug = (liveSub ? extractSubcategorySlug(liveSub) : '') || rawSlug;
+    const cleanId = String(liveSub?.id || liveSub?._id || targetId || cleanSlug).trim();
+
+    if (!cleanSlug) continue;
+    const dedupKey = `${cleanMain}:${cleanSlug}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    sanitized.push({
+      mainCategory: ['VEYN-SELECTS', 'VEYN-OBJECTS'].includes(cleanMain) ? cleanMain : '',
+      categoryId: cleanId,
+      categorySlug: cleanSlug,
+      categoryName: cleanName || cleanSlug.toUpperCase(),
+    });
+  }
+
+  return sanitized;
+};
+
+const sanitizeProductIdList = async (rawIds) => {
+  const validIds = Array.from(
+    new Set(
+      (Array.isArray(rawIds) ? rawIds : [])
+        .map((id) => String(id?._id || id || '').trim())
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    )
+  );
+  if (validIds.length === 0) return [];
+  const products = await Product.find({
+    _id: { $in: validIds },
+    isDeleted: { $ne: true },
+    isActive: { $ne: false },
+  })
+    .select('_id handle title')
+    .lean();
+  return products;
+};
+
 /**
- * Shared server-side validator & sanitizer for creating and updating the 3 coupon types
+ * Shared server-side validator & sanitizer for creating and updating all promotion types.
  */
 const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, existingDoc = null) => {
-  const rawCode = String(body.code || '').trim().toUpperCase();
+  const applicationMode = body.applicationMode === 'automatic' ? 'automatic' : 'code';
+  let rawCode = String(body.code || '').trim().toUpperCase();
+
+  if (!rawCode && applicationMode === 'automatic') {
+    rawCode = existingDoc?.code || `AUTO-${Date.now().toString(36).toUpperCase()}`;
+  }
+
   if (!rawCode) {
-    return { error: 'Coupon code is required.' };
+    return { error: 'Promotion code is required.' };
   }
   if (/\s/.test(rawCode)) {
-    return { error: 'Coupon code cannot contain spaces.' };
+    return { error: 'Promotion code cannot contain spaces.' };
   }
   if (!/^[A-Z0-9_-]{2,32}$/.test(rawCode)) {
     return {
-      error: 'Coupon code must be 2–32 characters using letters, numbers, hyphens, or underscores.',
+      error: 'Promotion code must be 2–32 characters using letters, numbers, hyphens, or underscores.',
     };
   }
 
-  const couponType = String(body.couponType || '').trim().toLowerCase();
-  if (!['category', 'product', 'cart_value', 'custom'].includes(couponType)) {
-    return { error: 'Coupon type must be category, product, cart_value, or custom.' };
+  const couponType = String(body.couponType || existingDoc?.couponType || 'cart_value')
+    .trim()
+    .toLowerCase();
+  if (!VALID_COUPON_TYPES.includes(couponType)) {
+    return { error: `Invalid promotion type "${couponType}".` };
   }
 
-  const discountType = String(body.discountType || '').trim().toLowerCase();
+  const promotionCategory = VALID_PROMOTION_CATEGORIES.includes(String(body.promotionCategory || ''))
+    ? String(body.promotionCategory || '')
+    : inferPromotionCategory({ couponType, applicationMode });
+
+  const isQuantityPromo = couponType === 'bogo' || couponType === 'tiered';
+
+  let discountType = String(body.discountType || existingDoc?.discountType || 'percentage')
+    .trim()
+    .toLowerCase();
+  if (couponType === 'percentage') discountType = 'percentage';
+  if (couponType === 'fixed') discountType = 'fixed';
   if (!['percentage', 'fixed'].includes(discountType)) {
     return { error: 'Discount type must be either percentage or fixed.' };
   }
 
-  const discountValue = Number(body.discountValue);
-  if (isNaN(discountValue) || discountValue <= 0) {
-    return { error: 'Discount value must be greater than 0.' };
-  }
-  if (discountType === 'percentage' && discountValue > 100) {
-    return { error: 'Percentage discount cannot exceed 100%.' };
+  let discountValue = Number(body.discountValue ?? 0);
+  if (!isQuantityPromo) {
+    if (isNaN(discountValue) || discountValue <= 0) {
+      return { error: 'Discount value must be greater than 0.' };
+    }
+    if (discountType === 'percentage' && discountValue > 100) {
+      return { error: 'Percentage discount cannot exceed 100%.' };
+    }
+  } else {
+    discountValue = Math.max(0, Number(discountValue) || 0);
   }
 
   let minOrderValue = 0;
@@ -436,6 +549,9 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     return { error: 'Minimum cart subtotal is required and must be greater than 0 for Cart Value-Based coupons.' };
   }
 
+  const maxDiscountType = ['percentage', 'fixed'].includes(String(body.maxDiscountType || ''))
+    ? String(body.maxDiscountType)
+    : '';
   let maxDiscountAmount = null;
   if (
     body.maxDiscountAmount !== undefined &&
@@ -443,8 +559,11 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     body.maxDiscountAmount !== ''
   ) {
     const parsedMax = Number(body.maxDiscountAmount);
-    if (isNaN(parsedMax) || parsedMax <= 0 || parsedMax > 100) {
-      return { error: 'Upto discount percentage must be between 1 and 100 when configured.' };
+    if (isNaN(parsedMax) || parsedMax <= 0) {
+      return { error: 'Maximum discount cap must be greater than 0 when configured.' };
+    }
+    if (maxDiscountType === 'percentage' && parsedMax > 100) {
+      return { error: 'Maximum percentage cap cannot exceed 100%.' };
     }
     maxDiscountAmount = Math.round(parsedMax);
   }
@@ -456,6 +575,8 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
       return { error: 'Invalid Start Date format.' };
     }
     startDate = parsedStart;
+  } else if (body.startDate === undefined && existingDoc?.startDate) {
+    startDate = existingDoc.startDate;
   }
 
   let expiryDate = null;
@@ -465,13 +586,19 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
       return { error: 'Invalid Expiry Date format.' };
     }
     expiryDate = parsedExpiry;
+  } else if (body.expiryDate === undefined && existingDoc?.expiryDate) {
+    expiryDate = existingDoc.expiryDate;
   }
 
   if (startDate && expiryDate && expiryDate <= startDate) {
     return { error: 'Expiry date/time must be later than Start date/time.' };
   }
 
-  const status = body.status === 'paused' ? 'paused' : 'active';
+  const status =
+    body.status === 'paused' || body.status === 'active'
+      ? body.status
+      : existingDoc?.status || 'active';
+
   const showAsFloatingOffer =
     body.showAsFloatingOffer !== undefined
       ? Boolean(body.showAsFloatingOffer)
@@ -485,116 +612,285 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     : { code: rawCode };
   const duplicate = await Coupon.findOne(conflictQuery).lean();
   if (duplicate) {
-    return { error: `Coupon code "${rawCode}" already exists.` };
+    return { error: `Promotion code "${rawCode}" already exists.` };
   }
 
-  // Target validation & strict cleanup of unrelated fields when couponType changes
+  const allSubs = await loadAllSubcategoriesMerged();
+
+  // Usage restrictions
+  let usageLimit = null;
+  if (body.usageLimit !== undefined && body.usageLimit !== null && body.usageLimit !== '') {
+    const parsed = parseInt(body.usageLimit, 10);
+    if (isNaN(parsed) || parsed < 1) {
+      return { error: 'Total usage limit must be at least 1 when set.' };
+    }
+    usageLimit = parsed;
+  }
+
+  let perCustomerLimit = null;
+  if (
+    body.perCustomerLimit !== undefined &&
+    body.perCustomerLimit !== null &&
+    body.perCustomerLimit !== ''
+  ) {
+    const parsed = parseInt(body.perCustomerLimit, 10);
+    if (isNaN(parsed) || parsed < 1) {
+      return { error: 'Per-customer usage limit must be at least 1 when set.' };
+    }
+    perCustomerLimit = parsed;
+  }
+
+  const firstOrderOnly =
+    couponType === 'first_order' || Boolean(body.firstOrderOnly);
+
+  const allowedCustomerPhones = Array.isArray(body.allowedCustomerPhones)
+    ? Array.from(
+        new Set(body.allowedCustomerPhones.map((p) => normalizePhoneDigits(p)).filter(Boolean))
+      )
+    : [];
+
+  const allowStacking = Boolean(body.allowStacking);
+  const stackableWithAutoPromo = Boolean(body.stackableWithAutoPromo);
+  const priority = Number.isFinite(Number(body.priority)) ? Math.round(Number(body.priority)) : 0;
+  const marketingHeadline = String(body.marketingHeadline || '').trim().slice(0, 120);
+
+  // Target validation
+  const sanitizedCategories = await sanitizeCategoryTargets(body.targetCategories, body, allSubs);
+  const rawProductIdCandidates = [
+    ...(Array.isArray(body.targetProductIds) ? body.targetProductIds : []),
+    ...(body.targetProductId ? [body.targetProductId] : []),
+  ];
+  const matchedProducts = await sanitizeProductIdList(rawProductIdCandidates);
+
   let targetFields = {
-    targetMainCategory: '',
-    targetCategoryId: '',
-    targetCategorySlug: '',
-    targetCategoryName: '',
-    targetProductId: null,
-    targetProductHandle: '',
-    targetProductTitle: '',
-    customOfferTitle: '',
-    customOfferDescription: '',
+    targetCategories: sanitizedCategories,
+    targetMainCategory: sanitizedCategories[0]?.mainCategory || '',
+    targetCategoryId: sanitizedCategories[0]?.categoryId || '',
+    targetCategorySlug: sanitizedCategories[0]?.categorySlug || '',
+    targetCategoryName: sanitizedCategories[0]?.categoryName || '',
+    targetProductIds: matchedProducts.map((p) => p._id),
+    targetProductId: matchedProducts[0]?._id || null,
+    targetProductHandle: matchedProducts[0]?.handle || '',
+    targetProductTitle: matchedProducts[0]?.title || '',
+    customOfferTitle: String(body.customOfferTitle || '').trim().slice(0, 80),
+    customOfferDescription: String(body.customOfferDescription || '').trim().slice(0, 240),
     customOfferTemplate: '',
     customOfferDesign: { ...EMPTY_CUSTOM_OFFER_DESIGN },
+    bogoConfig: {
+      preset: '',
+      buyQuantity: 1,
+      getQuantity: 1,
+      rewardType: 'free',
+      rewardValue: 100,
+      sameProductRequired: false,
+      maxRewardQuantity: null,
+      qualifyingScope: 'all',
+      rewardScope: 'same_as_qualifying',
+      rewardCategories: [],
+      rewardProductIds: [],
+    },
+    tieredConfig: {
+      tierBasis: 'quantity',
+      tierScope: 'all',
+      tiers: [],
+    },
   };
 
   if (couponType === 'category') {
-    const targetMainCategory = String(body.targetMainCategory || '').trim().toUpperCase();
-    if (!['VEYN-SELECTS', 'VEYN-OBJECTS'].includes(targetMainCategory)) {
-      return { error: 'Main category (VEYN-SELECTS or VEYN-OBJECTS) is required for Category-Based coupons.' };
+    if (sanitizedCategories.length === 0) {
+      return { error: 'Please select at least one valid target category.' };
     }
-    const targetCategoryId = String(body.targetCategoryId || '').trim();
-    const rawSlug = toCategorySlug(body.targetCategorySlug || body.targetCategoryName || targetCategoryId);
-
-    const liveSub = await findLiveSubcategoryForCoupon({
-      couponType: 'category',
-      targetMainCategory,
-      targetCategoryId,
-      targetCategorySlug: rawSlug,
-      targetCategoryName: body.targetCategoryName,
-    });
-
-    const targetCategoryName = String(
-      liveSub?.label || body.targetCategoryName || ''
-    ).trim();
-    const targetCategorySlug =
-      (liveSub ? extractSubcategorySlug(liveSub) : '') || rawSlug;
-
-    if (!targetCategoryId || !targetCategorySlug) {
-      return { error: 'Please select a target category.' };
+    if (!['VEYN-SELECTS', 'VEYN-OBJECTS'].includes(sanitizedCategories[0].mainCategory)) {
+      const targetMainCategory = String(body.targetMainCategory || '').trim().toUpperCase();
+      if (!['VEYN-SELECTS', 'VEYN-OBJECTS'].includes(targetMainCategory)) {
+        return { error: 'Main category (VEYN-SELECTS or VEYN-OBJECTS) is required for Category-Based coupons.' };
+      }
+      sanitizedCategories[0].mainCategory = targetMainCategory;
+      targetFields.targetMainCategory = targetMainCategory;
     }
-
-    targetFields = {
-      ...targetFields,
-      targetMainCategory,
-      targetCategoryId: String(liveSub?.id || liveSub?._id || targetCategoryId),
-      targetCategorySlug,
-      targetCategoryName: targetCategoryName || targetCategorySlug.toUpperCase(),
-    };
   } else if (couponType === 'product') {
-    const targetProductId = String(body.targetProductId || '').trim();
-    if (!targetProductId || !mongoose.Types.ObjectId.isValid(targetProductId)) {
-      return { error: 'Please select a valid target product.' };
+    if (matchedProducts.length === 0) {
+      return { error: 'Please select at least one valid active product.' };
     }
-    const prod = await Product.findOne({
-      _id: targetProductId,
-      isDeleted: { $ne: true },
-      isActive: { $ne: false },
-    }).lean();
-    if (!prod) {
-      return { error: 'Selected target product is deleted or unavailable.' };
+  } else if (couponType === 'custom') {
+    if (!targetFields.customOfferTitle || targetFields.customOfferTitle.length < 2) {
+      return { error: 'Promotional headline/title (min 2 characters) is required for Custom / Occasion offers.' };
+    }
+  } else if (couponType === 'bogo') {
+    const rawBogo = body.bogoConfig || {};
+    const buyQuantity = parseInt(rawBogo.buyQuantity, 10) || 1;
+    const getQuantity = parseInt(rawBogo.getQuantity, 10) || 1;
+    if (buyQuantity < 1 || getQuantity < 1) {
+      return { error: 'Buy quantity and reward quantity must both be at least 1.' };
+    }
+    const rewardType = ['free', 'percentage_discount', 'fixed_price', 'fixed_discount'].includes(
+      rawBogo.rewardType
+    )
+      ? rawBogo.rewardType
+      : 'free';
+    const rewardValue =
+      rewardType === 'free' ? 100 : Number(rawBogo.rewardValue);
+    if (rewardType !== 'free' && (isNaN(rewardValue) || rewardValue <= 0)) {
+      return { error: 'Reward value must be greater than 0 for discounted/fixed-price rewards.' };
+    }
+    if (rewardType === 'percentage_discount' && rewardValue > 100) {
+      return { error: 'Reward percentage discount cannot exceed 100%.' };
+    }
+    const qualifyingScope = ['all', 'category', 'products'].includes(rawBogo.qualifyingScope)
+      ? rawBogo.qualifyingScope
+      : 'all';
+    const rewardScope = ['same_as_qualifying', 'all', 'category', 'products'].includes(
+      rawBogo.rewardScope
+    )
+      ? rawBogo.rewardScope
+      : 'same_as_qualifying';
+
+    if (qualifyingScope === 'category' && sanitizedCategories.length === 0) {
+      return { error: 'Select qualifying categories for this Buy X Get Y promotion.' };
+    }
+    if (qualifyingScope === 'products' && matchedProducts.length === 0) {
+      return { error: 'Select qualifying products for this Buy X Get Y promotion.' };
     }
 
-    targetFields = {
-      ...targetFields,
-      targetProductId: prod._id,
-      targetProductHandle: prod.handle || '',
-      targetProductTitle: prod.title || '',
+    const rewardCategories =
+      rewardScope === 'category'
+        ? await sanitizeCategoryTargets(rawBogo.rewardCategories, null, allSubs)
+        : [];
+    const rewardProds =
+      rewardScope === 'products'
+        ? await sanitizeProductIdList(rawBogo.rewardProductIds)
+        : [];
+
+    if (rewardScope === 'category' && rewardCategories.length === 0) {
+      return { error: 'Select reward categories for this Buy X Get Y promotion.' };
+    }
+    if (rewardScope === 'products' && rewardProds.length === 0) {
+      return { error: 'Select reward products for this Buy X Get Y promotion.' };
+    }
+
+    const maxRewardQuantity =
+      rawBogo.maxRewardQuantity !== undefined &&
+      rawBogo.maxRewardQuantity !== null &&
+      rawBogo.maxRewardQuantity !== ''
+        ? Math.max(1, parseInt(rawBogo.maxRewardQuantity, 10) || 1)
+        : null;
+
+    targetFields.bogoConfig = {
+      preset: ['b1g1', 'b2g1', 'b3g1', 'bxgy_percent', 'bxgy_fixed', 'custom'].includes(
+        rawBogo.preset
+      )
+        ? rawBogo.preset
+        : 'custom',
+      buyQuantity,
+      getQuantity,
+      rewardType,
+      rewardValue: rewardType === 'fixed_price' || rewardType === 'fixed_discount'
+        ? Math.round(rewardValue)
+        : Number(rewardValue),
+      sameProductRequired: Boolean(rawBogo.sameProductRequired),
+      maxRewardQuantity,
+      qualifyingScope,
+      rewardScope,
+      rewardCategories,
+      rewardProductIds: rewardProds.map((p) => p._id),
     };
-  } else if (couponType === 'custom') {
-    const customOfferTitle = String(body.customOfferTitle || '').trim();
-    const customOfferDescription = String(body.customOfferDescription || '').trim();
-    const rawTemplate = String(body.customOfferTemplate || '').trim().slice(0, 40);
-    if (!customOfferTitle) {
-      return { error: 'Custom Offer Title is required for Custom / Occasion-Based coupons.' };
+  } else if (couponType === 'tiered') {
+    const rawTiered = body.tieredConfig || {};
+    const tierBasis = rawTiered.tierBasis === 'subtotal' ? 'subtotal' : 'quantity';
+    const tierScope = ['all', 'category', 'products'].includes(rawTiered.tierScope)
+      ? rawTiered.tierScope
+      : 'all';
+
+    if (tierScope === 'category' && sanitizedCategories.length === 0) {
+      return { error: 'Select eligible categories for this Tiered promotion.' };
     }
-    if (customOfferTitle.length < 2) {
-      return { error: 'Custom Offer Title must be at least 2 characters.' };
+    if (tierScope === 'products' && matchedProducts.length === 0) {
+      return { error: 'Select eligible products for this Tiered promotion.' };
     }
-    if (customOfferTitle.length > 80) {
-      return { error: 'Custom Offer Title cannot exceed 80 characters.' };
+
+    const rawTiers = Array.isArray(rawTiered.tiers) ? rawTiered.tiers : [];
+    const cleanTiers = [];
+    const thresholdSet = new Set();
+    for (const t of rawTiers) {
+      const minThreshold = Number(t?.minThreshold);
+      const tDiscType = t?.discountType === 'fixed' ? 'fixed' : 'percentage';
+      const tDiscVal = Number(t?.discountValue);
+      if (isNaN(minThreshold) || minThreshold <= 0) {
+        return { error: 'Each tier must have a qualifying threshold greater than 0.' };
+      }
+      if (isNaN(tDiscVal) || tDiscVal <= 0) {
+        return { error: 'Each tier discount value must be greater than 0.' };
+      }
+      if (tDiscType === 'percentage' && tDiscVal > 100) {
+        return { error: 'Tier percentage discount cannot exceed 100%.' };
+      }
+      if (thresholdSet.has(minThreshold)) {
+        return { error: `Duplicate tier threshold (${minThreshold}) is not allowed.` };
+      }
+      thresholdSet.add(minThreshold);
+      cleanTiers.push({
+        minThreshold: Math.round(minThreshold),
+        discountType: tDiscType,
+        discountValue: tDiscType === 'fixed' ? Math.round(tDiscVal) : Number(tDiscVal),
+        maxDiscountAmount:
+          t?.maxDiscountAmount !== null &&
+          t?.maxDiscountAmount !== undefined &&
+          t?.maxDiscountAmount !== '' &&
+          Number(t.maxDiscountAmount) > 0
+            ? Math.round(Number(t.maxDiscountAmount))
+            : null,
+        label: String(t?.label || '').trim().slice(0, 80),
+      });
     }
-    if (customOfferDescription.length > 240) {
-      return { error: 'Promotional description cannot exceed 240 characters.' };
+
+    if (cleanTiers.length === 0) {
+      return { error: 'Add at least one valid discount tier.' };
     }
+    cleanTiers.sort((a, b) => a.minThreshold - b.minThreshold);
+
+    targetFields.tieredConfig = {
+      tierBasis,
+      tierScope,
+      tiers: cleanTiers,
+    };
+  }
+
+  // Always validate & store customOfferDesign cleanly if supplied (e.g. for custom or floating promo styling)
+  const rawTemplate = String(body.customOfferTemplate || '').trim().slice(0, 40);
+  if (couponType === 'custom' || (body.customOfferDesign && typeof body.customOfferDesign === 'object') || rawTemplate) {
     const designResult = sanitizeCustomOfferDesign(body.customOfferDesign, rawTemplate);
     if (designResult.error) {
       return { error: designResult.error };
     }
-    const effectiveTemplateKey = designResult.design.templateId || rawTemplate;
-    targetFields = {
-      ...targetFields,
-      customOfferTitle,
-      customOfferDescription,
-      customOfferTemplate: effectiveTemplateKey,
-      customOfferDesign: designResult.design,
-    };
+    targetFields.customOfferTemplate = designResult.design.templateId || rawTemplate;
+    targetFields.customOfferDesign = designResult.design;
   }
 
   return {
     data: {
       code: rawCode,
+      promotionCategory,
+      applicationMode,
       couponType,
       discountType,
-      discountValue: discountType === 'fixed' ? Math.round(discountValue) : Number(discountValue),
+      discountValue:
+        isQuantityPromo
+          ? 0
+          : discountType === 'fixed'
+          ? Math.round(discountValue)
+          : Number(discountValue),
       ...targetFields,
       minOrderValue: Math.round(minOrderValue),
       maxDiscountAmount,
+      maxDiscountType,
+      usageLimit,
+      perCustomerLimit,
+      firstOrderOnly,
+      allowedCustomerPhones,
+      allowStacking,
+      stackableWithAutoPromo,
+      priority,
+      marketingHeadline,
       startDate,
       expiryDate,
       status,
@@ -603,14 +899,62 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   };
 };
 
+async function hydrateEvaluationContext(coupon, resolvedItems, { customerPhone = '', userId = null, now = new Date() } = {}) {
+  let liveSubcategory = undefined;
+  let liveTargetProduct = undefined;
+  let liveTargetProducts = undefined;
+
+  const needsCategoryLookup =
+    coupon.couponType === 'category' ||
+    (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
+    Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
+
+  if (needsCategoryLookup) {
+    liveSubcategory = await findLiveSubcategoryForCoupon(coupon);
+  }
+
+  const prodIds = Array.from(
+    new Set([
+      ...(Array.isArray(coupon.targetProductIds) ? coupon.targetProductIds.map(String) : []),
+      ...(coupon.targetProductId ? [String(coupon.targetProductId)] : []),
+    ])
+  ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+  if (prodIds.length > 0) {
+    const inCartProducts = resolvedItems
+      .map((r) => r?.product)
+      .filter((p) => p && prodIds.includes(String(p._id)));
+
+    if (inCartProducts.length === prodIds.length) {
+      liveTargetProducts = inCartProducts;
+      liveTargetProduct = inCartProducts[0];
+    } else {
+      liveTargetProducts = await Product.find({ _id: { $in: prodIds } }).lean();
+      liveTargetProduct = liveTargetProducts[0] || null;
+    }
+  }
+
+  const usageContext = await buildUsageContextForCoupon(coupon, {
+    customerPhone,
+    userId,
+    now,
+  });
+
+  return {
+    liveSubcategory,
+    liveTargetProduct,
+    liveTargetProducts,
+    usageContext,
+  };
+}
+
 /**
- * Shared DB-backed evaluation helper used by both /api/coupons/validate and /api/orders.
- * Pre-resolved items may be passed from createOrder; otherwise cart items are resolved from DB.
+ * Shared DB-backed single coupon evaluation helper (preserved contract).
  */
 export const evaluateCouponCodeFromDB = async (
   code,
   rawOrResolvedItems = [],
-  { fallbackSubtotal = null, itemsAlreadyResolved = false } = {}
+  { fallbackSubtotal = null, itemsAlreadyResolved = false, customerPhone = '', userId = null } = {}
 ) => {
   const cleanCode = String(code || '').trim().toUpperCase();
   const safeFallback = Math.max(0, Math.round(Number(fallbackSubtotal) || 0));
@@ -639,35 +983,314 @@ export const evaluateCouponCodeFromDB = async (
     return evaluateCouponAgainstVerifiedItems(null, [], { fallbackSubtotal: safeFallback });
   }
 
-  let liveSubcategory = undefined;
-  let liveTargetProduct = undefined;
+  const now = new Date();
+  const ctx = await hydrateEvaluationContext(coupon, resolvedItems, {
+    customerPhone,
+    userId,
+    now,
+  });
 
-  if (coupon.couponType === 'category') {
-    liveSubcategory = await findLiveSubcategoryForCoupon(coupon);
-  } else if (coupon.couponType === 'product' && coupon.targetProductId) {
-    const targetInCart = resolvedItems.find(
-      (r) => String(r?.product?._id) === String(coupon.targetProductId)
-    )?.product;
-    liveTargetProduct =
-      targetInCart || (await Product.findOne({ _id: coupon.targetProductId }).lean());
+  const evalRes = evaluateCouponAgainstVerifiedItems(coupon, resolvedItems, {
+    ...ctx,
+    fallbackSubtotal: safeFallback,
+    now,
+  });
+
+  return {
+    ...evalRes,
+    _couponDoc: evalRes.valid ? coupon : null,
+  };
+};
+
+/**
+ * Checks whether an automatic promo and a manual coupon can safely combine.
+ */
+function canCombinePromotions(manualEval, autoEval) {
+  if (!manualEval?.valid || !autoEval?.valid) return false;
+  if (String(manualEval.code) === String(autoEval.code)) return false;
+  if (!manualEval.stackableWithAutoPromo || !autoEval.allowStacking) return false;
+  // Disallow double percentage or double fixed unless both explicitly configured allowStacking
+  if (
+    manualEval.couponType === 'bogo' &&
+    autoEval.couponType === 'bogo'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Evaluates active automatic promotions + optional manual code against verified cart items.
+ */
+export const evaluateCartPromotionsFromDB = async ({
+  code = '',
+  items = [],
+  subtotal = 0,
+  itemsAlreadyResolved = false,
+  customerPhone = '',
+  userId = null,
+  replaceAutoWithCode = false,
+} = {}) => {
+  const now = new Date();
+  const resolvedItems = itemsAlreadyResolved
+    ? items
+    : await resolveCartItemsFromDB(items);
+
+  const safeFallback = Math.max(0, Math.round(Number(subtotal) || 0));
+  const cartSubtotal =
+    resolvedItems.length > 0
+      ? Math.round(resolvedItems.reduce((s, e) => s + (e.itemTotal || e.unitPrice * e.quantity || 0), 0))
+      : safeFallback;
+
+  // 1. Evaluate all active automatic promotions
+  const autoPromos = await Coupon.find({
+    applicationMode: 'automatic',
+    status: 'active',
+    $or: [{ startDate: null }, { startDate: { $lte: now } }],
+    $and: [{ $or: [{ expiryDate: null }, { expiryDate: { $gt: now } }] }],
+  })
+    .sort({ priority: -1, createdAt: -1 })
+    .lean();
+
+  let bestAutoEval = null;
+  for (const promo of autoPromos) {
+    const ctx = await hydrateEvaluationContext(promo, resolvedItems, {
+      customerPhone,
+      userId,
+      now,
+    });
+    const res = evaluateCouponAgainstVerifiedItems(promo, resolvedItems, {
+      ...ctx,
+      fallbackSubtotal: cartSubtotal,
+      now,
+    });
+    if (res.valid && res.discountAmount > 0) {
+      if (
+        !bestAutoEval ||
+        (promo.priority || 0) > (bestAutoEval._couponDoc?.priority || 0) ||
+        ((promo.priority || 0) === (bestAutoEval._couponDoc?.priority || 0) &&
+          res.discountAmount > bestAutoEval.discountAmount)
+      ) {
+        bestAutoEval = { ...res, _couponDoc: promo };
+      }
+    }
   }
 
-  return evaluateCouponAgainstVerifiedItems(coupon, resolvedItems, {
-    liveSubcategory,
-    liveTargetProduct,
-    fallbackSubtotal: safeFallback,
-    now: new Date(),
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!cleanCode) {
+    return {
+      cartSubtotal,
+      resolvedItems,
+      automaticPromotion: bestAutoEval,
+      manualCoupon: null,
+      totalDiscountAmount: bestAutoEval ? bestAutoEval.discountAmount : 0,
+      finalSubtotal: bestAutoEval
+        ? Math.max(0, cartSubtotal - bestAutoEval.discountAmount)
+        : cartSubtotal,
+      stackingConflict: null,
+    };
+  }
+
+  // 2. Evaluate manual code
+  const manualEval = await evaluateCouponCodeFromDB(cleanCode, resolvedItems, {
+    fallbackSubtotal: cartSubtotal,
+    itemsAlreadyResolved: true,
+    customerPhone,
+    userId,
   });
+
+  if (!manualEval.valid) {
+    return {
+      cartSubtotal,
+      resolvedItems,
+      automaticPromotion: bestAutoEval,
+      manualCoupon: manualEval,
+      totalDiscountAmount: bestAutoEval ? bestAutoEval.discountAmount : 0,
+      finalSubtotal: bestAutoEval
+        ? Math.max(0, cartSubtotal - bestAutoEval.discountAmount)
+        : cartSubtotal,
+      stackingConflict: null,
+    };
+  }
+
+  // 3. Apply explicit stacking rules when both automatic promotion & manual code qualify
+  if (bestAutoEval && bestAutoEval.valid) {
+    if (String(bestAutoEval.code) === String(manualEval.code)) {
+      return {
+        cartSubtotal,
+        resolvedItems,
+        automaticPromotion: null,
+        manualCoupon: {
+          valid: false,
+          reason: 'duplicate_promotion',
+          message: `Promotion "${manualEval.code}" is already active automatically on your cart.`,
+        },
+        totalDiscountAmount: bestAutoEval.discountAmount,
+        finalSubtotal: Math.max(0, cartSubtotal - bestAutoEval.discountAmount),
+        stackingConflict: 'duplicate_promotion',
+      };
+    }
+
+    if (!canCombinePromotions(manualEval, bestAutoEval)) {
+      if (!replaceAutoWithCode) {
+        return {
+          cartSubtotal,
+          resolvedItems,
+          automaticPromotion: bestAutoEval,
+          manualCoupon: {
+            valid: false,
+            reason: 'stacking_conflict',
+            message: `Coupon "${manualEval.code}" cannot be combined with active automatic offer "${bestAutoEval.code}" (${bestAutoEval.rulesSummary}).`,
+          },
+          totalDiscountAmount: bestAutoEval.discountAmount,
+          finalSubtotal: Math.max(0, cartSubtotal - bestAutoEval.discountAmount),
+          stackingConflict: 'stacking_conflict',
+        };
+      }
+      // If caller explicitly chooses to use the manual coupon instead of automatic promo:
+      return {
+        cartSubtotal,
+        resolvedItems,
+        automaticPromotion: null,
+        manualCoupon: manualEval,
+        totalDiscountAmount: manualEval.discountAmount,
+        finalSubtotal: Math.max(0, cartSubtotal - manualEval.discountAmount),
+        stackingConflict: null,
+      };
+    }
+
+    // Compatible stackable combination: cap manual discount against remaining subtotal after auto promo
+    const remainingAfterAuto = Math.max(0, cartSubtotal - bestAutoEval.discountAmount);
+    const adjustedManualDiscount = Math.min(remainingAfterAuto, manualEval.discountAmount);
+    const combinedTotal = Math.min(
+      cartSubtotal,
+      bestAutoEval.discountAmount + adjustedManualDiscount
+    );
+    return {
+      cartSubtotal,
+      resolvedItems,
+      automaticPromotion: bestAutoEval,
+      manualCoupon: { ...manualEval, discountAmount: adjustedManualDiscount },
+      totalDiscountAmount: combinedTotal,
+      finalSubtotal: Math.max(0, cartSubtotal - combinedTotal),
+      stackingConflict: null,
+    };
+  }
+
+  return {
+    cartSubtotal,
+    resolvedItems,
+    automaticPromotion: null,
+    manualCoupon: manualEval,
+    totalDiscountAmount: manualEval.discountAmount,
+    finalSubtotal: Math.max(0, cartSubtotal - manualEval.discountAmount),
+    stackingConflict: null,
+  };
+};
+
+const formatPublicPromoSummary = (evalResult) => {
+  if (!evalResult) return null;
+  return {
+    code: evalResult.code,
+    couponType: evalResult.couponType,
+    promotionCategory: evalResult.promotionCategory || '',
+    applicationMode: evalResult.applicationMode || 'code',
+    customOfferTitle: evalResult.customOfferTitle || '',
+    customOfferDescription: evalResult.customOfferDescription || '',
+    discountType: evalResult.discountType,
+    discountValue: evalResult.discountValue,
+    minOrderValue: evalResult.minOrderValue || 0,
+    maxDiscountAmount: evalResult.maxDiscountAmount ?? null,
+    maxDiscountType: evalResult.maxDiscountType || '',
+    targetMainCategory: evalResult.targetMainCategory || '',
+    targetCategoryId: evalResult.targetCategoryId || '',
+    targetCategorySlug: evalResult.targetCategorySlug || '',
+    targetCategoryName: evalResult.targetCategoryName || '',
+    targetCategories: evalResult.targetCategories || [],
+    targetProductId: evalResult.targetProductId || '',
+    targetProductIds: evalResult.targetProductIds || [],
+    targetProductHandle: evalResult.targetProductHandle || '',
+    targetProductTitle: evalResult.targetProductTitle || '',
+    eligibleSubtotal: evalResult.eligibleSubtotal,
+    cartSubtotal: evalResult.cartSubtotal,
+    discountAmount: evalResult.discountAmount,
+    finalSubtotal: evalResult.finalSubtotal,
+    freeQuantity: evalResult.freeQuantity || 0,
+    rewardItems: evalResult.rewardItems || [],
+    eligibleItems: evalResult.eligibleItems || [],
+    rulesSummary: evalResult.rulesSummary || evalResult.label || '',
+    label: evalResult.label,
+  };
+};
+
+/**
+ * POST /api/coupons/evaluate-cart
+ * Evaluates active automatic promotions (+ optional manual code) for Cart & Checkout.
+ */
+export const evaluateCartPromotions = async (req, res) => {
+  try {
+    await connectDB();
+    const {
+      code = '',
+      items = [],
+      subtotal = 0,
+      customerPhone = '',
+      replaceAutoWithCode = false,
+    } = req.body || {};
+
+    const result = await evaluateCartPromotionsFromDB({
+      code,
+      items,
+      subtotal,
+      customerPhone,
+      userId: req.user?._id || null,
+      replaceAutoWithCode: Boolean(replaceAutoWithCode),
+    });
+
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    return res.status(200).json({
+      success: true,
+      cartSubtotal: result.cartSubtotal,
+      totalDiscountAmount: result.totalDiscountAmount,
+      finalSubtotal: result.finalSubtotal,
+      automaticPromotion: result.automaticPromotion
+        ? formatPublicPromoSummary(result.automaticPromotion)
+        : null,
+      manualCoupon: result.manualCoupon?.valid
+        ? formatPublicPromoSummary(result.manualCoupon)
+        : null,
+      manualCouponError:
+        result.manualCoupon && !result.manualCoupon.valid
+          ? {
+              reason: result.manualCoupon.reason,
+              message: result.manualCoupon.message,
+            }
+          : null,
+      stackingConflict: result.stackingConflict,
+    });
+  } catch (error) {
+    console.error('[Coupon Controller] Evaluate cart error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to evaluate cart promotions.',
+    });
+  }
 };
 
 /**
  * POST /api/coupons/validate
- * Public route: validates coupon against verified products & quantities from MongoDB
+ * Public route: validates manual coupon code against verified products & active promotions.
  */
 export const validateCoupon = async (req, res) => {
   try {
     await connectDB();
-    const { code, items = [], subtotal } = req.body || {};
+    const {
+      code,
+      items = [],
+      subtotal,
+      customerPhone = '',
+      replaceAutoWithCode = false,
+    } = req.body || {};
 
     if (!code || !String(code).trim()) {
       return res.status(400).json({
@@ -677,17 +1300,22 @@ export const validateCoupon = async (req, res) => {
       });
     }
 
-    const result = await evaluateCouponCodeFromDB(code, items, {
-      fallbackSubtotal: subtotal,
-      itemsAlreadyResolved: false,
+    const evalRes = await evaluateCartPromotionsFromDB({
+      code,
+      items,
+      subtotal,
+      customerPhone,
+      userId: req.user?._id || null,
+      replaceAutoWithCode: Boolean(replaceAutoWithCode),
     });
 
-    if (!result.valid) {
+    const manual = evalRes.manualCoupon;
+    if (!manual || !manual.valid) {
       return res.status(400).json({
         success: false,
         valid: false,
-        reason: result.reason,
-        message: result.message,
+        reason: manual?.reason || 'invalid',
+        message: manual?.message || 'Invalid coupon code.',
       });
     }
 
@@ -695,28 +1323,14 @@ export const validateCoupon = async (req, res) => {
     return res.status(200).json({
       success: true,
       valid: true,
-      message: result.message,
+      message: manual.message,
       data: {
-        code: result.code,
-        couponType: result.couponType,
-        customOfferTitle: result.customOfferTitle || '',
-        customOfferDescription: result.customOfferDescription || '',
-        discountType: result.discountType,
-        discountValue: result.discountValue,
-        minOrderValue: result.minOrderValue,
-        maxDiscountAmount: result.maxDiscountAmount,
-        targetMainCategory: result.targetMainCategory,
-        targetCategoryId: result.targetCategoryId,
-        targetCategorySlug: result.targetCategorySlug,
-        targetCategoryName: result.targetCategoryName,
-        targetProductId: result.targetProductId,
-        targetProductHandle: result.targetProductHandle,
-        targetProductTitle: result.targetProductTitle,
-        eligibleSubtotal: result.eligibleSubtotal,
-        cartSubtotal: result.cartSubtotal,
-        discountAmount: result.discountAmount,
-        finalSubtotal: result.finalSubtotal,
-        label: result.label,
+        ...formatPublicPromoSummary(manual),
+        automaticPromotion: evalRes.automaticPromotion
+          ? formatPublicPromoSummary(evalRes.automaticPromotion)
+          : null,
+        totalDiscountAmount: evalRes.totalDiscountAmount,
+        combinedFinalSubtotal: evalRes.finalSubtotal,
       },
     });
   } catch (error) {
@@ -729,12 +1343,6 @@ export const validateCoupon = async (req, res) => {
   }
 };
 
-/**
- * GET /api/coupons/floating-offer
- * Public route: returns the single coupon with showAsFloatingOffer=true ONLY when
- * eligible under existing coupon rules. Never falls back to another coupon and never
- * invents products for category/cart_value coupons.
- */
 const getClampedFloatingOfferTtlMs = (payload, nowMs) => {
   const defaultTtlMs = 20 * 1000;
   if (payload?.active && payload?.data?.coupon?.expiryDate) {
@@ -779,6 +1387,69 @@ const sendFloatingOfferResponse = (req, res, payload, nowMs, { storeInCache = tr
   return res.status(200).json(payload);
 };
 
+/**
+ * Helper to fetch live available eligible products for honest marketing headline calculation.
+ */
+async function resolveEligibleProductsForMarketing(coupon, now) {
+  await publishDueScheduledProducts(now);
+  const couponType = coupon.couponType;
+
+  const hasProductList =
+    (Array.isArray(coupon.targetProductIds) && coupon.targetProductIds.length > 0) ||
+    Boolean(coupon.targetProductId);
+  const hasCategoryList =
+    (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
+    Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
+
+  if (couponType === 'product' || (hasProductList && !hasCategoryList)) {
+    const ids = Array.from(
+      new Set([
+        ...(Array.isArray(coupon.targetProductIds) ? coupon.targetProductIds.map(String) : []),
+        ...(coupon.targetProductId ? [String(coupon.targetProductId)] : []),
+      ])
+    ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (ids.length === 0) return [];
+    const docs = await Product.find({
+      _id: { $in: ids },
+      isDeleted: { $ne: true },
+      isActive: { $ne: false },
+    }).lean();
+    return docs.filter(
+      (p) =>
+        isProductPubliclyVisible(p, now) &&
+        p.inStock !== false &&
+        (p.stock === undefined || Number(p.stock) > 0)
+    );
+  }
+
+  // Lightweight projection for category/storewide availability verification
+  const candidates = await Product.find({
+    isDeleted: { $ne: true },
+    isActive: { $ne: false },
+    inStock: { $ne: false },
+  })
+    .select('_id title handle category subCategory fit swipeCategory price stock inStock isObject publishStatus publishAt scheduledAt thumbnail images')
+    .limit(120)
+    .lean();
+
+  const available = candidates.filter(
+    (p) => isProductPubliclyVisible(p, now) && (p.stock === undefined || Number(p.stock) > 0)
+  );
+
+  if (couponType === 'category' || hasCategoryList) {
+    const liveSub = await findLiveSubcategoryForCoupon(coupon);
+    if (liveSub === null || liveSub?.active === false) return [];
+    return available.filter((p) => doesProductMatchCategoryTarget(p, coupon, liveSub));
+  }
+
+  return available;
+}
+
+/**
+ * GET /api/coupons/floating-offer
+ * Public route: returns the single coupon with showAsFloatingOffer=true ONLY when eligible
+ * and with honest dynamically verified marketing ranges.
+ */
 export const getFloatingOfferCoupon = async (req, res) => {
   try {
     const now = new Date();
@@ -830,8 +1501,27 @@ export const getFloatingOfferCoupon = async (req, res) => {
       );
     }
 
+    if (
+      coupon.usageLimit &&
+      Number(coupon.usageLimit) > 0 &&
+      (Number(coupon.usageCount) || 0) + (Number(coupon.reservedUsageCount) || 0) >=
+        Number(coupon.usageLimit)
+    ) {
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'usage_limit_reached', data: null },
+        nowMs
+      );
+    }
+
+    const couponType = VALID_COUPON_TYPES.includes(coupon.couponType)
+      ? coupon.couponType
+      : 'cart_value';
+    const isQuantityPromo = couponType === 'bogo' || couponType === 'tiered';
     const discVal = Number(coupon.discountValue) || 0;
-    if (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100)) {
+
+    if (!isQuantityPromo && (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100))) {
       return sendFloatingOfferResponse(
         req,
         res,
@@ -840,25 +1530,12 @@ export const getFloatingOfferCoupon = async (req, res) => {
       );
     }
 
-    const couponType = ['category', 'product', 'cart_value', 'custom'].includes(coupon.couponType)
-      ? coupon.couponType
-      : 'cart_value';
-
     let product = null;
     let category = null;
 
     if (couponType === 'product') {
-      await publishDueScheduledProducts(now);
-      const targetProd = coupon.targetProductId
-        ? await Product.findById(coupon.targetProductId).lean()
-        : null;
-      const isUnavailable =
-        !targetProd ||
-        !isProductPubliclyVisible(targetProd, now) ||
-        targetProd.inStock === false ||
-        (targetProd.stock !== undefined && Number(targetProd.stock) <= 0);
-
-      if (isUnavailable) {
+      const eligibleProds = await resolveEligibleProductsForMarketing(coupon, now);
+      if (eligibleProds.length === 0) {
         return sendFloatingOfferResponse(
           req,
           res,
@@ -866,7 +1543,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
           nowMs
         );
       }
-
+      const targetProd = eligibleProds[0];
       let effectivePrice = Number(targetProd.price) || 0;
       try {
         const activeSale = await LaunchSale.findOne({
@@ -917,6 +1594,24 @@ export const getFloatingOfferCoupon = async (req, res) => {
       };
     }
 
+    const eligibleProductsForSummary = await resolveEligibleProductsForMarketing(coupon, now);
+    const marketingSummary = computeHonestOfferSummary(coupon, {
+      eligibleProducts: eligibleProductsForSummary,
+    });
+
+    if (isQuantityPromo && !marketingSummary) {
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'target_unavailable', data: null },
+        nowMs
+      );
+    }
+
+    const hasDesign =
+      couponType === 'custom' ||
+      Boolean(coupon.customOfferDesign?.templateId || coupon.customOfferTemplate);
+
     const responsePayload = {
       success: true,
       active: true,
@@ -925,10 +1620,12 @@ export const getFloatingOfferCoupon = async (req, res) => {
           _id: String(coupon._id),
           code: coupon.code,
           couponType,
-          customOfferTitle: couponType === 'custom' ? String(coupon.customOfferTitle || '').trim() : '',
-          customOfferDescription: couponType === 'custom' ? String(coupon.customOfferDescription || '').trim() : '',
-          customOfferTemplate: couponType === 'custom' ? String(coupon.customOfferTemplate || '').trim() : '',
-          customOfferDesign: couponType === 'custom'
+          promotionCategory: inferPromotionCategory(coupon),
+          applicationMode: coupon.applicationMode || 'code',
+          customOfferTitle: String(coupon.customOfferTitle || '').trim(),
+          customOfferDescription: String(coupon.customOfferDescription || '').trim(),
+          customOfferTemplate: String(coupon.customOfferTemplate || '').trim(),
+          customOfferDesign: hasDesign
             ? {
                 templateId: String(coupon.customOfferDesign?.templateId || coupon.customOfferTemplate || '').trim(),
                 bgColor: String(coupon.customOfferDesign?.bgColor || '').trim(),
@@ -943,11 +1640,17 @@ export const getFloatingOfferCoupon = async (req, res) => {
           discountValue: discVal,
           minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),
           maxDiscountAmount: coupon.maxDiscountAmount ? Math.round(Number(coupon.maxDiscountAmount)) : null,
+          maxDiscountType: coupon.maxDiscountType || '',
+          firstOrderOnly: Boolean(coupon.firstOrderOnly || couponType === 'first_order'),
+          bogoConfig: couponType === 'bogo' ? coupon.bogoConfig : null,
+          tieredConfig: couponType === 'tiered' ? coupon.tieredConfig : null,
+          marketingHeadline: String(coupon.marketingHeadline || '').trim(),
           startDate: coupon.startDate || null,
           expiryDate: coupon.expiryDate || null,
         },
         product,
         category,
+        marketingSummary,
       },
     };
     return sendFloatingOfferResponse(req, res, responsePayload, nowMs);
@@ -964,25 +1667,38 @@ export const getFloatingOfferCoupon = async (req, res) => {
 
 /**
  * GET /api/coupons
- * Protected admin route: lists all coupons with live target labels & schedule status
+ * Protected admin route: lists all coupons/promotions with usage & live status
  */
 export const getAllCoupons = async (req, res) => {
   try {
     await connectDB();
     const coupons = await Coupon.find()
       .populate('targetProductId', 'title handle category subCategory price thumbnail images isDeleted isActive inStock')
+      .populate('targetProductIds', 'title handle category subCategory price thumbnail isDeleted isActive inStock')
       .sort({ createdAt: -1 })
       .lean();
     const now = new Date();
 
     const formatted = coupons.map((c) => {
       const popProd = c.targetProductId && typeof c.targetProductId === 'object' ? c.targetProductId : null;
+      const popProds = Array.isArray(c.targetProductIds)
+        ? c.targetProductIds.filter((p) => p && typeof p === 'object')
+        : [];
       return {
         ...c,
+        promotionCategory: inferPromotionCategory(c),
+        applicationMode: c.applicationMode || 'code',
         targetProductId: popProd ? String(popProd._id) : c.targetProductId,
         targetProduct: popProd,
+        targetProducts: popProds,
+        targetProductIds: popProds.length > 0
+          ? popProds.map((p) => String(p._id))
+          : Array.isArray(c.targetProductIds)
+          ? c.targetProductIds.map(String)
+          : [],
         targetProductTitle: popProd?.title || c.targetProductTitle || '',
         liveStatus: computeLiveStatus(c, now),
+        marketingSummary: computeHonestOfferSummary(c, { eligibleProducts: popProds }),
       };
     });
 
@@ -1003,7 +1719,6 @@ export const getAllCoupons = async (req, res) => {
 
 /**
  * POST /api/coupons
- * Protected admin route: creates a new coupon
  */
 export const createCoupon = async (req, res) => {
   try {
@@ -1024,8 +1739,8 @@ export const createCoupon = async (req, res) => {
       return res.status(201).json({
         success: true,
         message: coupon.showAsFloatingOffer
-          ? `Coupon "${coupon.code}" created and set as the active Floating Offer.`
-          : `Coupon "${coupon.code}" created successfully.`,
+          ? `Promotion "${coupon.code}" created and set as the active Floating Offer.`
+          : `Promotion "${coupon.code}" created successfully.`,
         data: {
           ...(coupon.toObject ? coupon.toObject() : coupon),
           liveStatus: computeLiveStatus(coupon),
@@ -1037,12 +1752,12 @@ export const createCoupon = async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({
         success: false,
-        message: 'Coupon code already exists.',
+        message: 'Promotion code already exists.',
       });
     }
     return res.status(500).json({
       success: false,
-      message: 'Failed to create coupon.',
+      message: 'Failed to create promotion.',
       error: error.message,
     });
   }
@@ -1050,7 +1765,6 @@ export const createCoupon = async (req, res) => {
 
 /**
  * PUT /api/coupons/:id
- * Protected admin route: updates an existing coupon record in place
  */
 export const updateCoupon = async (req, res) => {
   try {
@@ -1090,8 +1804,8 @@ export const updateCoupon = async (req, res) => {
       return res.status(200).json({
         success: true,
         message: updatedCoupon.showAsFloatingOffer
-          ? `Coupon "${updatedCoupon.code}" updated and set as the active Floating Offer.`
-          : `Coupon "${updatedCoupon.code}" updated successfully.`,
+          ? `Promotion "${updatedCoupon.code}" updated and set as the active Floating Offer.`
+          : `Promotion "${updatedCoupon.code}" updated successfully.`,
         data: {
           ...(updatedCoupon.toObject ? updatedCoupon.toObject() : updatedCoupon),
           liveStatus: computeLiveStatus(updatedCoupon),
@@ -1103,12 +1817,12 @@ export const updateCoupon = async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({
         success: false,
-        message: 'Coupon code already exists.',
+        message: 'Promotion code already exists.',
       });
     }
     return res.status(500).json({
       success: false,
-      message: 'Failed to update coupon.',
+      message: 'Failed to update promotion.',
       error: error.message,
     });
   }
@@ -1116,7 +1830,6 @@ export const updateCoupon = async (req, res) => {
 
 /**
  * PATCH /api/coupons/:id/status
- * Protected admin route: toggle active / paused status
  */
 export const toggleCouponStatus = async (req, res) => {
   try {
@@ -1144,7 +1857,7 @@ export const toggleCouponStatus = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Coupon "${coupon.code}" ${coupon.status === 'active' ? 'activated' : 'paused'}.`,
+      message: `Promotion "${coupon.code}" ${coupon.status === 'active' ? 'activated' : 'paused'}.`,
       data: {
         ...coupon.toObject(),
         liveStatus: computeLiveStatus(coupon),
@@ -1162,7 +1875,6 @@ export const toggleCouponStatus = async (req, res) => {
 
 /**
  * DELETE /api/coupons/:id
- * Protected admin route: deletes only the Coupon record
  */
 export const deleteCoupon = async (req, res) => {
   try {
@@ -1187,7 +1899,7 @@ export const deleteCoupon = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Coupon "${deleted.code}" deleted successfully.`,
+      message: `Promotion "${deleted.code}" deleted successfully.`,
       deletedId: id,
     });
   } catch (error) {

@@ -884,10 +884,30 @@ export default function AdminWhatsAppOrders({ metrics, getAuthHeaders }) {
                               <div className="admin-order-fin-row admin-order-fin-row--discount">
                                 <span>
                                   Discount{ord.discountCode ? ` (${ord.discountCode})` : ''}
+                                  {ord.promotionBreakdown?.rulesSummary
+                                    ? ` · ${ord.promotionBreakdown.rulesSummary}`
+                                    : ''}
                                 </span>
                                 <span>-Rs. {Number(ord.discountAmount).toLocaleString('en-IN')}</span>
                               </div>
                             )}
+                            {Array.isArray(ord.promotionBreakdown?.rewardItems) &&
+                              ord.promotionBreakdown.rewardItems.length > 0 && (
+                                <div className="admin-order-fin-row" style={{ color: '#15803d', fontSize: '11.5px' }}>
+                                  <span>
+                                    Reward:{' '}
+                                    {ord.promotionBreakdown.rewardItems
+                                      .map((rw) => `${rw.title} × ${rw.quantity}`)
+                                      .join(', ')}
+                                  </span>
+                                  <span>
+                                    -Rs.{' '}
+                                    {ord.promotionBreakdown.rewardItems
+                                      .reduce((s, r) => s + (Number(r.totalSavings) || 0), 0)
+                                      .toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                              )}
 
                             <div className="admin-order-fin-row admin-order-fin-row--total">
                               <span>Order Total</span>

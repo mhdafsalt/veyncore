@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import connectDB from '../../../config/db.js';
 import Order from '../../../models/order.model.js';
 import { atomicCommitReservedStock } from '../../../controllers/order.controller.js';
+import { consumeOrderCouponUsage } from '../../../services/couponUsage.service.js';
 import { RazorpayPayment, RazorpayWebhookEvent } from '../models/razorpayPayment.model.js';
 import { verifyRazorpayWebhookSignature } from '../services/razorpay-payment.service.js';
 import {
@@ -221,6 +222,9 @@ export const handleRazorpayWebhook = async (req, res) => {
           await claimedForCommit.save();
         }
       }
+
+      // Transition any pending coupon usage reservation to consumed upon verified payment capture
+      await consumeOrderCouponUsage(order._id, now);
 
       if (paymentRecord) {
         paymentRecord.status = 'captured';

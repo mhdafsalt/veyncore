@@ -61,54 +61,156 @@ function formatCouponValidationItems(items = []) {
   });
 }
 
+const CATEGORY_ALIAS_GROUPS = [
+  ['wide', 'wideleg', 'widefits'],
+  ['baggy', 'baggies'],
+  ['bootcut', 'boot'],
+  ['straight', 'stright'],
+  ['cargo', 'cargos'],
+  ['cap', 'caps', 'capsheadwear', 'headwear'],
+  ['chain', 'chains', 'chainshardware', 'hardware'],
+  ['bag', 'bags', 'bagsutility'],
+  ['shade', 'shades', 'shadeseyewear', 'eyewear'],
+  ['watch', 'watches', 'timepiece', 'timepieces'],
+  ['bracelet', 'bracelets'],
+  ['top', 'tops', 'tee', 'tees'],
+];
+
+const toSingularSlug = (s = '') => {
+  if (!s) return '';
+  if (s.endsWith('ies')) return `${s.slice(0, -3)}y`;
+  if (
+    s.endsWith('es') &&
+    (s.endsWith('shes') ||
+      s.endsWith('ches') ||
+      s.endsWith('xes') ||
+      s.endsWith('zes') ||
+      s.endsWith('sses') ||
+      s.endsWith('tches'))
+  ) {
+    return s.slice(0, -2);
+  }
+  if (s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1);
+  return s;
+};
+
+const doesClientItemMatchCategory = (item, targetMain, targetSlug) => {
+  if (!item || !targetSlug) return false;
+  const itemIsObj =
+    Boolean(item.isObject) ||
+    String(item.category || '').toUpperCase().includes('OBJECT');
+  const itemMain = itemIsObj ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+  if (targetMain && ['VEYN-OBJECTS', 'VEYN-SELECTS'].includes(targetMain) && itemMain !== targetMain) {
+    return false;
+  }
+
+  const normalizedTarget = toCategorySlug(targetSlug);
+  const targetSingular = toSingularSlug(normalizedTarget);
+  const matchSet = new Set([normalizedTarget, targetSingular].filter(Boolean));
+  for (const grp of CATEGORY_ALIAS_GROUPS) {
+    if (grp.includes(normalizedTarget) || grp.includes(targetSingular)) {
+      grp.forEach((a) => matchSet.add(a));
+    }
+  }
+
+  const itemFields = [item.subCategory, item.fit, item.swipeCategory]
+    .map((v) => toCategorySlug(v))
+    .filter(Boolean);
+
+  return itemFields.some(
+    (pf) => matchSet.has(pf) || matchSet.has(toSingularSlug(pf))
+  );
+};
+
 /**
- * Shared client-side preview discount calculator mirroring backend 3-type Coupon rules.
+ * Shared client-side preview discount calculator mirroring backend promotion rules.
  * Final authoritative discount is always validated and calculated on the backend.
  */
 export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
   const numericSubtotal = Math.max(0, Math.round(Number(subtotal) || 0));
   if (!coupon || numericSubtotal <= 0) {
-    return { valid: false, discountAmount: 0, eligibleSubtotal: 0, message: '' };
+    return { valid: false, discountAmount: 0, eligibleSubtotal: 0, freeQuantity: 0, rewardItems: [], message: '' };
   }
 
   const couponType = coupon.couponType || 'cart_value';
+  const itemsSig = Array.isArray(items) ? buildCouponItemsSignature(items) : null;
+  const signatureMatches =
+    !Array.isArray(items) ||
+    !coupon._evaluatedSignature ||
+    coupon._evaluatedSignature === itemsSig;
+
+  // BOGO / Tiered evaluations use backend-computed signature breakdown directly
+  if (couponType === 'bogo' || couponType === 'tiered') {
+    if (signatureMatches && typeof coupon.discountAmount === 'number') {
+      const amt = Math.min(numericSubtotal, Math.max(0, Math.round(coupon.discountAmount)));
+      return {
+        valid: amt > 0,
+        discountAmount: amt,
+        eligibleSubtotal: Math.min(numericSubtotal, Math.max(0, Math.round(coupon.eligibleSubtotal || numericSubtotal))),
+        freeQuantity: Number(coupon.freeQuantity) || 0,
+        rewardItems: Array.isArray(coupon.rewardItems) ? coupon.rewardItems : [],
+        message: '',
+      };
+    }
+    return {
+      valid: false,
+      discountAmount: 0,
+      eligibleSubtotal: 0,
+      freeQuantity: 0,
+      rewardItems: [],
+      message: 'Recalculating promotional savings...',
+    };
+  }
+
   let baseEligibleSubtotal = numericSubtotal;
 
-  if (couponType === 'category' || couponType === 'product') {
-    const itemsSig = Array.isArray(items) ? buildCouponItemsSignature(items) : null;
-    const signatureMatches =
-      !Array.isArray(items) ||
-      !coupon._evaluatedSignature ||
-      coupon._evaluatedSignature === itemsSig;
-
+  if (couponType === 'category' || couponType === 'product' || (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) || (Array.isArray(coupon.targetProductIds) && coupon.targetProductIds.length > 0)) {
     if (signatureMatches && typeof coupon.eligibleSubtotal === 'number') {
       baseEligibleSubtotal = Math.min(
         numericSubtotal,
         Math.max(0, Math.round(coupon.eligibleSubtotal))
       );
     } else if (couponType === 'product' && Array.isArray(items)) {
+      const productIdList = new Set(
+        [
+          ...(Array.isArray(coupon.targetProductIds) ? coupon.targetProductIds : []),
+          coupon.targetProductId,
+        ]
+          .filter(Boolean)
+          .map(String)
+      );
       const targetHandle = String(coupon.targetProductHandle || '').trim().toLowerCase();
-      const targetId = String(coupon.targetProductId || '').trim();
       baseEligibleSubtotal = items.reduce((sum, item) => {
         const itemHandle = String(item.handle || item.productId || '').trim().toLowerCase();
         const itemId = String(item.productId || item.id || '').trim();
         const matches =
-          (targetId && itemId && targetId === itemId) ||
+          (itemId && productIdList.has(itemId)) ||
           (targetHandle && (itemHandle === targetHandle || itemId.toLowerCase() === targetHandle));
         if (!matches) return sum;
         return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
       }, 0);
-    } else if (couponType === 'category' && Array.isArray(items)) {
-      const targetMain = String(coupon.targetMainCategory || 'VEYN-SELECTS').trim().toUpperCase();
-      const targetSlug = toCategorySlug(coupon.targetCategorySlug || coupon.targetCategoryName || '');
+    } else if (Array.isArray(items)) {
+      const targetCats =
+        Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
+          ? coupon.targetCategories
+          : [
+              {
+                mainCategory: coupon.targetMainCategory || 'VEYN-SELECTS',
+                categorySlug: coupon.targetCategorySlug || coupon.targetCategoryName || '',
+              },
+            ];
       const hasAnyCategoryMeta = items.some((item) => item.subCategory || item.fit || item.swipeCategory);
 
-      if (hasAnyCategoryMeta && targetSlug) {
+      if (hasAnyCategoryMeta && targetCats.some((c) => c.categorySlug)) {
         baseEligibleSubtotal = items.reduce((sum, item) => {
-          const itemIsObj = Boolean(item.isObject) || String(item.category || '').toUpperCase() === 'VEYN-OBJECTS';
-          const itemMain = itemIsObj ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
-          const itemSub = toCategorySlug(item.subCategory || item.fit || item.swipeCategory || '');
-          if (itemMain !== targetMain || itemSub !== targetSlug) return sum;
+          const matched = targetCats.some((tc) =>
+            doesClientItemMatchCategory(
+              item,
+              String(tc.mainCategory || '').trim().toUpperCase(),
+              tc.categorySlug || tc.categoryName || ''
+            )
+          );
+          if (!matched) return sum;
           return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
         }, 0);
       } else if (typeof coupon.eligibleSubtotal === 'number' && Math.round(Number(coupon.cartSubtotal) || 0) === numericSubtotal) {
@@ -121,9 +223,11 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
         valid: false,
         discountAmount: 0,
         eligibleSubtotal: 0,
+        freeQuantity: 0,
+        rewardItems: [],
         message:
           couponType === 'product'
-            ? `Coupon "${coupon.code}" applies only to ${coupon.targetProductTitle || 'the selected product'}.`
+            ? `Coupon "${coupon.code}" applies only to ${coupon.targetProductTitle || 'the selected product(s)'}.`
             : `Coupon "${coupon.code}" applies only to ${coupon.targetCategoryName || 'the selected category'} products.`,
       };
     }
@@ -136,6 +240,8 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
       valid: false,
       discountAmount: 0,
       eligibleSubtotal: baseEligibleSubtotal,
+      freeQuantity: 0,
+      rewardItems: [],
       message: `${thresholdLabel} of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${coupon.code}".`,
     };
   }
@@ -144,21 +250,22 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
   if (coupon.discountType === 'percentage') {
     const pct = Number(coupon.discountValue) || 0;
     if (pct <= 0 || pct > 100) {
-      return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon percentage.' };
+      return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, freeQuantity: 0, rewardItems: [], message: 'Invalid coupon percentage.' };
     }
     rawDiscount = Math.round((baseEligibleSubtotal * pct) / 100);
   } else if (coupon.discountType === 'fixed') {
     rawDiscount = Math.round(Number(coupon.discountValue) || 0);
   } else {
-    return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, message: 'Invalid coupon format.' };
+    return { valid: false, discountAmount: 0, eligibleSubtotal: baseEligibleSubtotal, freeQuantity: 0, rewardItems: [], message: 'Invalid coupon format.' };
   }
 
   const maxCapValue = Number(coupon.maxDiscountAmount) || 0;
   if (maxCapValue > 0) {
-    const maxCapAmount =
-      maxCapValue <= 100
-        ? Math.round((baseEligibleSubtotal * maxCapValue) / 100)
-        : Math.round(maxCapValue);
+    const capType = String(coupon.maxDiscountType || '').trim();
+    const usePctCap = capType === 'percentage' ? true : capType === 'fixed' ? false : maxCapValue <= 100;
+    const maxCapAmount = usePctCap
+      ? Math.round((baseEligibleSubtotal * Math.min(100, maxCapValue)) / 100)
+      : Math.round(maxCapValue);
     rawDiscount = Math.min(rawDiscount, maxCapAmount);
   }
 
@@ -167,6 +274,8 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
     valid: discountAmount > 0,
     discountAmount,
     eligibleSubtotal: baseEligibleSubtotal,
+    freeQuantity: 0,
+    rewardItems: [],
     message: '',
   };
 }
@@ -178,8 +287,9 @@ export function CartProvider({ children }) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [whatsappNumber, setWhatsappNumber] = useState(WHATSAPP_NUMBER);
 
-  // Single Shared Applied Coupon State (synchronized across Cart Drawer & Delivery Details)
+  // Single Shared Applied Coupon State + Active Automatic Promotion State
   const [appliedDiscount, setAppliedDiscount] = useState(null);
+  const [automaticPromotion, setAutomaticPromotion] = useState(null);
   const [isCouponValidating, setIsCouponValidating] = useState(false);
   const [couponNotice, setCouponNotice] = useState(null);
   const [stockNotice, setStockNotice] = useState(null);
@@ -212,8 +322,9 @@ export function CartProvider({ children }) {
         if (
           parsedDiscount &&
           parsedDiscount.code &&
-          ['percentage', 'fixed'].includes(parsedDiscount.discountType) &&
-          Number(parsedDiscount.discountValue) > 0
+          (['percentage', 'fixed'].includes(parsedDiscount.discountType) ||
+            ['bogo', 'tiered'].includes(parsedDiscount.couponType)) &&
+          Number(parsedDiscount.discountValue) >= 0
         ) {
           setAppliedDiscount(parsedDiscount);
         } else {
@@ -746,11 +857,20 @@ export function CartProvider({ children }) {
         }
 
         if (res.ok && data.success && data.valid && data.data) {
+          const itemsSig = buildCouponItemsSignature(eligibleItems);
           const enrichedDiscount = {
             ...data.data,
-            _evaluatedSignature: buildCouponItemsSignature(eligibleItems),
+            _evaluatedSignature: itemsSig,
           };
           setAppliedDiscount(enrichedDiscount);
+          if (data.data.automaticPromotion) {
+            setAutomaticPromotion({
+              ...data.data.automaticPromotion,
+              _evaluatedSignature: itemsSig,
+            });
+          } else {
+            setAutomaticPromotion(null);
+          }
           setCouponNotice({ type: 'success', text: data.message });
           return {
             success: true,
@@ -761,6 +881,7 @@ export function CartProvider({ children }) {
 
         return {
           success: false,
+          reason: data.reason || '',
           message: data.message || `Coupon "${cleanCode}" is not valid.`,
         };
       } catch (err) {
@@ -781,21 +902,19 @@ export function CartProvider({ children }) {
   );
 
   /**
-   * Revalidate currently applied coupon against backend for given items & subtotal
+   * Revalidate both automatic promotions and any applied manual coupon against backend
    */
   const revalidateCoupon = useCallback(
     async (eligibleSubtotal = subtotal, eligibleItems = cartItems) => {
-      if (!appliedDiscount?.code) {
-        return { valid: false, discountAmount: 0, message: '' };
-      }
-
       const targetSubtotal = Math.max(0, Math.round(Number(eligibleSubtotal) || 0));
       if (targetSubtotal <= 0) {
         setAppliedDiscount(null);
+        setAutomaticPromotion(null);
         return { valid: false, discountAmount: 0, message: '' };
       }
 
       const formattedItems = formatCouponValidationItems(eligibleItems);
+      const itemsSig = buildCouponItemsSignature(eligibleItems);
       if (couponAbortRef.current) {
         couponAbortRef.current.abort();
       }
@@ -804,47 +923,71 @@ export function CartProvider({ children }) {
       const reqId = ++couponReqSeqRef.current;
 
       try {
-        const res = await fetch(`${API_BASE_URL}/api/coupons/validate`, {
+        const res = await fetch(`${API_BASE_URL}/api/coupons/evaluate-cart`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: ctrl.signal,
           body: JSON.stringify({
-            code: appliedDiscount.code,
+            code: appliedDiscount?.code || '',
             items: formattedItems,
             subtotal: targetSubtotal,
           }),
         });
         const data = await res.json();
         if (reqId !== couponReqSeqRef.current) {
-          return { valid: true, aborted: true, discountAmount: appliedDiscount.discountAmount || 0, message: '' };
+          return { valid: false, aborted: true, discountAmount: appliedDiscount?.discountAmount || 0, message: '' };
         }
 
-        if (res.ok && data.success && data.valid && data.data) {
-          const enrichedDiscount = {
-            ...data.data,
-            _evaluatedSignature: buildCouponItemsSignature(eligibleItems),
-          };
-          setAppliedDiscount(enrichedDiscount);
+        if (res.ok && data.success) {
+          const nextAuto = data.automaticPromotion
+            ? { ...data.automaticPromotion, _evaluatedSignature: itemsSig }
+            : null;
+          setAutomaticPromotion(nextAuto);
+
+          if (appliedDiscount?.code) {
+            if (data.manualCoupon) {
+              const enrichedDiscount = {
+                ...data.manualCoupon,
+                _evaluatedSignature: itemsSig,
+              };
+              setAppliedDiscount(enrichedDiscount);
+              return {
+                valid: true,
+                discount: enrichedDiscount,
+                automaticPromotion: nextAuto,
+                discountAmount: data.totalDiscountAmount || enrichedDiscount.discountAmount,
+                message: '',
+              };
+            }
+
+            setAppliedDiscount(null);
+            const reasonMsg =
+              data.manualCouponError?.message ||
+              `Coupon "${appliedDiscount.code}" is no longer valid.`;
+            setCouponNotice({ type: 'error', text: reasonMsg });
+            return {
+              valid: false,
+              automaticPromotion: nextAuto,
+              discountAmount: nextAuto ? nextAuto.discountAmount : 0,
+              message: reasonMsg,
+            };
+          }
+
           return {
-            valid: true,
-            discount: enrichedDiscount,
-            discountAmount: enrichedDiscount.discountAmount,
+            valid: Boolean(nextAuto),
+            automaticPromotion: nextAuto,
+            discountAmount: nextAuto ? nextAuto.discountAmount : 0,
             message: '',
           };
         }
 
-        // Backend rejected (paused, expired, deleted, unavailable product, or eligibility/minOrder not met)
-        setAppliedDiscount(null);
-        const reasonMsg = data.message || `Coupon "${appliedDiscount.code}" is no longer valid.`;
-        setCouponNotice({ type: 'error', text: reasonMsg });
-        return { valid: false, discountAmount: 0, message: reasonMsg };
+        return { valid: false, discountAmount: 0, message: data.message || '' };
       } catch (err) {
         if (err?.name === 'AbortError' || reqId !== couponReqSeqRef.current) {
-          return { valid: true, aborted: true, discountAmount: appliedDiscount.discountAmount || 0, message: '' };
+          return { valid: false, aborted: true, discountAmount: appliedDiscount?.discountAmount || 0, message: '' };
         }
-        // Fallback to local rule calculation only if offline
         const localEval = calculateDiscountForSubtotal(appliedDiscount, targetSubtotal, eligibleItems);
-        if (!localEval.valid) {
+        if (!localEval.valid && appliedDiscount?.code) {
           setAppliedDiscount(null);
           if (localEval.message) setCouponNotice({ type: 'error', text: localEval.message });
         }
@@ -856,7 +999,7 @@ export function CartProvider({ children }) {
 
   const cartItemsSignature = useMemo(() => buildCouponItemsSignature(cartItems), [cartItems]);
 
-  // Automatically revalidate coupon when cart hydrates or cart items/quantities change
+  // Automatically evaluate/revalidate promotions when cart hydrates or cart items/quantities change
   useEffect(() => {
     if (!isCartLoaded) return;
 
@@ -864,19 +1007,17 @@ export function CartProvider({ children }) {
     const prevSig = prevCartSignatureRef.current;
     prevCartSignatureRef.current = currentSig;
 
-    if (!appliedDiscount?.code) {
-      hasHydratedRevalidatedRef.current = true;
-      return;
-    }
-
-    // Do not wipe a coupon being used for a direct product-detail checkout if cart is empty
-    if (cartItems.length === 0 && isCheckoutOpen && checkoutSource === 'product_detail') {
+    // Preserve coupon/promo state during direct ProductDetail / QuickBuy checkout with empty cart
+    const isDirectCheckout =
+      isCheckoutOpen && ['product_detail', 'quick_buy'].includes(checkoutSource);
+    if (cartItems.length === 0 && isDirectCheckout) {
       hasHydratedRevalidatedRef.current = true;
       return;
     }
 
     if (cartItems.length === 0) {
       setAppliedDiscount(null);
+      setAutomaticPromotion(null);
       hasHydratedRevalidatedRef.current = true;
       return;
     }
@@ -897,7 +1038,6 @@ export function CartProvider({ children }) {
     cartItems,
     cartItemsSignature,
     subtotal,
-    appliedDiscount?.code,
     isCheckoutOpen,
     checkoutSource,
     revalidateCoupon,
@@ -908,9 +1048,33 @@ export function CartProvider({ children }) {
     setCouponNotice(null);
   }, []);
 
-  const discountAmount = useMemo(() => {
-    return calculateDiscountForSubtotal(appliedDiscount, subtotal, cartItems).discountAmount;
-  }, [appliedDiscount, subtotal, cartItems]);
+  const manualDiscountEval = useMemo(
+    () => calculateDiscountForSubtotal(appliedDiscount, subtotal, cartItems),
+    [appliedDiscount, subtotal, cartItems]
+  );
+
+  const autoDiscountEval = useMemo(
+    () => calculateDiscountForSubtotal(automaticPromotion, subtotal, cartItems),
+    [automaticPromotion, subtotal, cartItems]
+  );
+
+  const manualDiscountAmount = manualDiscountEval.valid ? manualDiscountEval.discountAmount : 0;
+  const automaticDiscountAmount = autoDiscountEval.valid ? autoDiscountEval.discountAmount : 0;
+
+  const discountAmount = useMemo(
+    () => Math.min(subtotal, automaticDiscountAmount + manualDiscountAmount),
+    [subtotal, automaticDiscountAmount, manualDiscountAmount]
+  );
+
+  const freeQuantity = useMemo(
+    () => (autoDiscountEval.freeQuantity || 0) + (manualDiscountEval.freeQuantity || 0),
+    [autoDiscountEval.freeQuantity, manualDiscountEval.freeQuantity]
+  );
+
+  const rewardItems = useMemo(
+    () => [...(autoDiscountEval.rewardItems || []), ...(manualDiscountEval.rewardItems || [])],
+    [autoDiscountEval.rewardItems, manualDiscountEval.rewardItems]
+  );
 
   const finalTotal = useMemo(() => {
     return Math.max(0, subtotal - discountAmount);
@@ -932,7 +1096,14 @@ export function CartProvider({ children }) {
 
   const closeCheckout = useCallback(() => {
     setIsCheckoutOpen(false);
-  }, []);
+    if (cartItems.length > 0) {
+      setTimeout(() => {
+        revalidateCoupon(subtotal, cartItems);
+      }, 60);
+    } else {
+      setAutomaticPromotion(null);
+    }
+  }, [cartItems, subtotal, revalidateCoupon]);
 
   const contextValue = useMemo(
     () => ({
@@ -948,7 +1119,12 @@ export function CartProvider({ children }) {
       totalCount,
       subtotal,
       appliedDiscount,
+      automaticPromotion,
+      manualDiscountAmount,
+      automaticDiscountAmount,
       discountAmount,
+      freeQuantity,
+      rewardItems,
       finalTotal,
       isCouponValidating,
       couponNotice,
@@ -980,7 +1156,12 @@ export function CartProvider({ children }) {
       totalCount,
       subtotal,
       appliedDiscount,
+      automaticPromotion,
+      manualDiscountAmount,
+      automaticDiscountAmount,
       discountAmount,
+      freeQuantity,
+      rewardItems,
       finalTotal,
       isCouponValidating,
       couponNotice,

@@ -367,7 +367,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
   return (
     <header className={`navbar ${isMenuOpen || isSearchOpen ? 'navbar--drawer-open' : ''}`}>
       <div className="navbar__container">
-        {/* Left: Hamburger menu toggle & Search button */}
+        {/* Left: Hamburger menu toggle & Account button */}
         <div className="navbar__left-actions">
           <button
             type="button"
@@ -393,27 +393,34 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             </svg>
           </button>
 
+          {/* Account Button */}
           <button
             type="button"
-            className="navbar__action-button navbar__action-button--search"
-            onClick={() => setIsSearchOpen(true)}
-            aria-label="Search store"
+            onClick={() => openAuthModal(isAuthenticated ? 'account' : 'login')}
+            className="navbar__action-button navbar__action-button--account"
+            aria-label={isAuthenticated && user ? `My Account (${user.name})` : "Sign In / Sign Up"}
           >
-            <svg
-              className="navbar__icon navbar__icon--search"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7.2" />
-              <line x1="21" y1="21" x2="16.3" y2="16.3" />
-            </svg>
+            {isAuthenticated && user ? (
+              <span className="navbar__user-initial">
+                {user.name?.trim()?.[0]?.toUpperCase() || user.firstName?.trim()?.[0]?.toUpperCase() || user.email?.trim()?.[0]?.toUpperCase() || 'V'}
+              </span>
+            ) : (
+              <svg
+                className="navbar__icon navbar__icon--account"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="7" r="4.2" />
+                <path d="M5 21a7 7 0 0 1 14 0" />
+              </svg>
+            )}
           </button>
         </div>
 
@@ -447,36 +454,30 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
           </Link>
         </div>
 
-        {/* Right: Actions (Account & Cart) */}
+        {/* Right: Actions (Search & Cart) */}
         <div className="navbar__actions">
-          {/* Account Button */}
+          {/* Search Button */}
           <button
             type="button"
-            onClick={() => openAuthModal(isAuthenticated ? 'account' : 'login')}
-            className="navbar__action-button navbar__action-button--account"
-            aria-label={isAuthenticated && user ? `My Account (${user.name})` : "Sign In / Sign Up"}
+            className="navbar__action-button navbar__action-button--search"
+            onClick={() => setIsSearchOpen(true)}
+            aria-label="Search store"
           >
-            {isAuthenticated && user ? (
-              <span className="navbar__user-initial">
-                {user.name?.trim()?.[0]?.toUpperCase() || user.firstName?.trim()?.[0]?.toUpperCase() || user.email?.trim()?.[0]?.toUpperCase() || 'V'}
-              </span>
-            ) : (
-              <svg
-                className="navbar__icon navbar__icon--account"
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="7" r="4.2" />
-                <path d="M5 21a7 7 0 0 1 14 0" />
-              </svg>
-            )}
+            <svg
+              className="navbar__icon navbar__icon--search"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7.2" />
+              <line x1="21" y1="21" x2="16.3" y2="16.3" />
+            </svg>
           </button>
 
           {/* Cart Button with Count Badge */}

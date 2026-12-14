@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   validateCoupon,
+  evaluateCartPromotions,
   getFloatingOfferCoupon,
   getAllCoupons,
   createCoupon,
@@ -15,6 +16,7 @@ const router = Router();
 // Public storefront routes
 router.get('/floating-offer', getFloatingOfferCoupon);
 router.post('/validate', validateCoupon);
+router.post('/evaluate-cart', evaluateCartPromotions);
 
 // Protected Admin Coupon Management routes
 router.get('/', authenticate, requireAdmin, getAllCoupons);

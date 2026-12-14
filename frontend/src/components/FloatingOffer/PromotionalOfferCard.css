@@ -495,8 +495,46 @@
 
 .vc-promo-card__hero-wrap {
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
   margin-bottom: 12px;
+}
+
+.vc-promo-card__hero-upto {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--vc-card-accent, #ffffff);
+  margin-bottom: 4px;
+}
+
+.vc-promo-card--layout-ticket-ribbon .vc-promo-card__inner {
+  border-top: 3px solid var(--vc-card-accent, #f6d693);
+}
+
+.vc-promo-card--layout-ticket-ribbon .vc-promo-card__divider--bottom {
+  background: none;
+  height: 0;
+  border-top: 1.5px dashed var(--vc-code-border, rgba(255, 255, 255, 0.35));
+}
+
+.vc-promo-card__auto-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--vc-code-bg, rgba(255, 255, 255, 0.08));
+  border: 1px dashed var(--vc-code-border, rgba(255, 255, 255, 0.35));
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--vc-card-text, #ffffff);
+  text-align: center;
 }
 
 .vc-promo-card--layout-hero-badge .vc-promo-card__hero {

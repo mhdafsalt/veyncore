@@ -433,9 +433,9 @@ export default function FloatingOfferWidget() {
     return null;
   }
 
-  const { coupon, product, category } = offerState.data;
+  const { coupon, product, category, marketingSummary = null } = offerState.data;
   const offerDesign = resolveEffectiveOfferDesign(coupon);
-  const displayProps = buildOfferDisplayProps(coupon, category);
+  const displayProps = buildOfferDisplayProps(coupon, category, marketingSummary);
   const optimizedProduct = product
     ? {
         ...product,
@@ -445,10 +445,17 @@ export default function FloatingOfferWidget() {
       }
     : null;
   const discountLabel =
-    coupon.discountType === 'percentage'
+    marketingSummary?.headline ||
+    (coupon.couponType === 'bogo'
+      ? `BUY ${coupon.bogoConfig?.buyQuantity || 1} GET ${coupon.bogoConfig?.getQuantity || 1}`
+      : coupon.couponType === 'tiered'
+      ? `${displayProps.isUpTo ? 'UP TO ' : ''}${displayProps.heroMainText}${displayProps.heroUnitText}`
+      : coupon.discountType === 'percentage'
       ? `${coupon.discountValue}% OFF`
-      : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`;
-  const tabLabel = `GET ${discountLabel}`;
+      : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`);
+  const tabLabel = discountLabel.startsWith('UP TO') || discountLabel.startsWith('BUY')
+    ? discountLabel
+    : `GET ${discountLabel}`;
 
   const tabThemeStyle = !offerDesign.isLegacyMonochrome
     ? {
@@ -626,6 +633,7 @@ export default function FloatingOfferWidget() {
               descriptionText={displayProps.descriptionText}
               conditionPills={displayProps.conditionPills}
               expiryLabel={displayProps.expiryLabel}
+              isUpTo={displayProps.isUpTo}
             />
           </div>
         </div>

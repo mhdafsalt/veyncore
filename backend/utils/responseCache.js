@@ -44,10 +44,12 @@ export function invalidateProductRelatedCaches() {
   invalidateCacheByPrefix('products:');
   invalidateCacheByPrefix('related:');
   invalidateCacheByPrefix('launchSales:');
+  invalidateCacheByPrefix('coupons:');
 }
 
 export function invalidateContentCaches() {
   invalidateCacheByPrefix('content:');
+  invalidateCacheByPrefix('coupons:');
 }
 
 export function invalidateCouponCaches() {

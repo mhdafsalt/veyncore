@@ -15,6 +15,7 @@ const CouponAccordion = React.memo(function CouponAccordion({
 }) {
   const {
     appliedDiscount,
+    automaticPromotion,
     isCouponValidating,
     couponNotice,
     clearCouponNotice,
@@ -50,6 +51,12 @@ const CouponAccordion = React.memo(function CouponAccordion({
 
   const evalResult = calculateDiscountForSubtotal(appliedDiscount, eligibleSubtotal, eligibleItems);
   const effectiveDiscountAmount = evalResult.valid ? evalResult.discountAmount : 0;
+  const autoEval = calculateDiscountForSubtotal(automaticPromotion, eligibleSubtotal, eligibleItems);
+  const effectiveAutoAmount = autoEval.valid ? autoEval.discountAmount : 0;
+  const totalRewardItems = [
+    ...(autoEval.rewardItems || []),
+    ...(evalResult.rewardItems || []),
+  ];
 
   const handleToggle = () => {
     setIsOpen((prev) => !prev);
@@ -95,6 +102,31 @@ const CouponAccordion = React.memo(function CouponAccordion({
 
   return (
     <div className={`vc-coupon vc-coupon--${variant}`}>
+      {automaticPromotion && effectiveAutoAmount > 0 && (
+        <div className="vc-coupon__auto-banner" role="status">
+          <div className="vc-coupon__auto-banner-main">
+            <span className="vc-coupon__auto-check" aria-hidden="true">✓</span>
+            <div className="vc-coupon__auto-text">
+              <span className="vc-coupon__auto-title">
+                {automaticPromotion.customOfferTitle || automaticPromotion.rulesSummary || automaticPromotion.code}
+              </span>
+              <span className="vc-coupon__auto-meta">
+                Auto-applied &bull; Saving ₹{effectiveAutoAmount.toLocaleString('en-IN')}
+                {autoEval.freeQuantity > 0 ? ` (${autoEval.freeQuantity} free item${autoEval.freeQuantity > 1 ? 's' : ''})` : ''}
+              </span>
+            </div>
+          </div>
+          {totalRewardItems.length > 0 && (
+            <div className="vc-coupon__reward-list">
+              {totalRewardItems.map((rw, idx) => (
+                <span key={idx} className="vc-coupon__reward-pill">
+                  Reward: {rw.title} × {rw.quantity} (-₹{Number(rw.totalSavings || 0).toLocaleString('en-IN')})
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <button
         type="button"
         className="vc-coupon__toggle"
@@ -145,7 +177,7 @@ const CouponAccordion = React.memo(function CouponAccordion({
                   <span className="vc-coupon__applied-code">{appliedDiscount.code}</span>
                   <span className="vc-coupon__applied-meta">
                     {effectiveDiscountAmount > 0
-                      ? `-₹${effectiveDiscountAmount.toLocaleString('en-IN')} (${appliedDiscount.label || 'Applied'})`
+                      ? `${evalResult.freeQuantity > 0 ? `${evalResult.freeQuantity} free · ` : ''}-₹${effectiveDiscountAmount.toLocaleString('en-IN')} (${appliedDiscount.rulesSummary || appliedDiscount.label || 'Applied'})`
                       : evalResult.message || 'Pending minimum order'}
                   </span>
                 </div>
