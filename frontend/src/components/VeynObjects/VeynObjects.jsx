@@ -5,6 +5,7 @@ import ObjectsHero from '@/components/ObjectsHero/ObjectsHero';
 import ObjectsNewArrivals from '@/components/ObjectsNewArrivals/ObjectsNewArrivals';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
 import ObjectsCategoryDrops from '@/components/ObjectsCategoryDrops/ObjectsCategoryDrops';
+import StorefrontEditorialInfo from '@/components/StorefrontEditorialInfo/StorefrontEditorialInfo';
 import './VeynObjects.css';
 
 export default function VeynObjects({
@@ -56,6 +57,7 @@ export default function VeynObjects({
         onSizeCardChange={onSizeCardChange}
         canFetch={false}
       />
+      <StorefrontEditorialInfo section="VEYN-OBJECTS" />
     </div>
   );
 }

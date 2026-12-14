@@ -6,12 +6,16 @@ import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSke
 
 export const metadata = {
   title: {
-    absolute: 'ALL COLLECTIONS | VEYNCORE - Contemporary Raw Denim & Streetwear',
+    absolute: 'ALL DROPS | VEYN-SELECTS – Contemporary Denim & Fashion – VEYNCORE',
   },
   description:
-    'Explore all exclusive denim drops by VEYNCORE. Structured silhouettes, baggy jeans, semi bootcut cuts, and premium streetwear denim craftsmanship.',
+    'Explore curated VEYN-SELECTS contemporary denim, baggy, straight, wide, bootcut, and cargo styles by VEYNCORE. IDENTITY RUNS DEEP.',
   alternates: {
     canonical: 'https://www.veyncore.in/collections/all-drops',
+  },
+  robots: {
+    index: false,
+    follow: true,
   },
 };
 

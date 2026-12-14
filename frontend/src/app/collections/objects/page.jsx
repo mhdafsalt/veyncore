@@ -5,12 +5,16 @@ import ObjectsAllDrops from '@/components/ObjectsAllDrops/ObjectsAllDrops';
 
 export const metadata = {
   title: {
-    absolute: 'ALL OBJECTS | VEYN-OBJECTS - Tactical Artifacts & Hardware',
+    absolute: 'ALL OBJECTS | VEYN-OBJECTS – Watches, Shades & Accessories – VEYNCORE',
   },
   description:
-    'Complete catalog of utilitarian hardware, tactical bags, 316L solid steel chains, and distressed caps by VEYN-OBJECTS.',
+    'Explore curated VEYN-OBJECTS watches, shades, and lifestyle accessories by VEYNCORE. IDENTITY RUNS DEEP.',
   alternates: {
     canonical: 'https://www.veyncore.in/collections/objects-drops',
+  },
+  robots: {
+    index: false,
+    follow: true,
   },
 };
 

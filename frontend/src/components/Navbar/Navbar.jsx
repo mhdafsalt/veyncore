@@ -437,7 +437,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
           >
             <img
               src="/images/veyncoreLogo_black.svg"
-              alt="veyncore"
+              alt="VEYNCORE – IDENTITY RUNS DEEP."
               className="navbar__logo-img"
               width="121"
               height="16"

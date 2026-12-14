@@ -40,13 +40,13 @@ export default async function sitemap() {
       priority: 0.8,
     },
     {
-      url: `${BASE_URL}/about`,
+      url: `${BASE_URL}/pages/about`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.6,
     },
     {
-      url: `${BASE_URL}/contact`,
+      url: `${BASE_URL}/pages/contact`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.6,

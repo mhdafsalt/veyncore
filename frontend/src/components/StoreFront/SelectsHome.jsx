@@ -5,6 +5,7 @@ import HeroSection from '@/components/HeroSection/HeroSection';
 import NewArrivals from '@/components/NewArrivals/NewArrivals';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
 import CategoryFits from '@/components/CategoryFits/CategoryFits';
+import StorefrontEditorialInfo from '@/components/StorefrontEditorialInfo/StorefrontEditorialInfo';
 
 export default function SelectsHome({
   initialHeroSlides = null,
@@ -63,6 +64,7 @@ export default function SelectsHome({
         initialProducts={initialSelectsProducts}
         canFetch={false}
       />
+      <StorefrontEditorialInfo section="VEYN-SELECTS" />
     </>
   );
 }

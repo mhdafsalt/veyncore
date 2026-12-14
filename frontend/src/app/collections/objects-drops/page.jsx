@@ -4,15 +4,34 @@ import Footer from '@/components/Footer/Footer';
 import ObjectsAllDrops from '@/components/ObjectsAllDrops/ObjectsAllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/ObjectsAllDrops/ObjectsAllDrops.css';
+import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
+
+const OBJECTS_DROPS_TITLE = 'VEYN-OBJECTS All Drops | Watches, Shades & Accessories – VEYNCORE';
+const OBJECTS_DROPS_DESC =
+  'Browse all curated pieces in VEYN-OBJECTS by VEYNCORE — distinctive watches, shades (sunglasses), and lifestyle accessories built around individual expression.';
 
 export const metadata = {
   title: {
-    absolute: 'OBJECT DROPS | VEYN-OBJECTS - Utilitarian Hardware & Streetwear Artifacts',
+    absolute: OBJECTS_DROPS_TITLE,
   },
-  description:
-    'Explore all utilitarian hardware, tactical bags, heavyweight 316L chains, and distressed caps by VEYN-OBJECTS. Small-batch edition policy & engineered street resilience.',
+  description: OBJECTS_DROPS_DESC,
   alternates: {
-    canonical: 'https://www.veyncore.in/collections/objects-drops',
+    canonical: `${SITE_URL}/collections/objects-drops`,
+  },
+  openGraph: {
+    title: OBJECTS_DROPS_TITLE,
+    description: OBJECTS_DROPS_DESC,
+    url: `${SITE_URL}/collections/objects-drops`,
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+    images: [{ url: OG_IMAGE_URL, width: 1200, height: 630, alt: 'VEYN-OBJECTS – VEYNCORE' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: OBJECTS_DROPS_TITLE,
+    description: OBJECTS_DROPS_DESC,
+    images: [OG_IMAGE_URL],
   },
 };
 
@@ -32,8 +51,23 @@ function ObjectsDropsFallback() {
 }
 
 export default function ObjectsDropsPage() {
+  const schema = buildCollectionPageSchema({
+    name: 'VEYN-OBJECTS All Drops',
+    url: `${SITE_URL}/collections/objects-drops`,
+    description: OBJECTS_DROPS_DESC,
+    breadcrumbItems: [
+      { name: 'Home', url: `${SITE_URL}/` },
+      { name: 'VEYN-OBJECTS', url: `${SITE_URL}/veyn-objects` },
+      { name: 'Object Drops', url: `${SITE_URL}/collections/objects-drops` },
+    ],
+  });
+
   return (
     <main className="objects-drops-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+      />
       {/* 1. Header with VEYN-OBJECTS pre-selected */}
       <StoreHeader initialCategory="VEYN-OBJECTS" />
 

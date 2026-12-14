@@ -5,72 +5,83 @@ import GlobalOverlays from '@/components/Layout/GlobalOverlays';
 import YmalScrollManager from '@/components/YmalScrollManager';
 import AnnouncementBar from '@/components/AnnouncementBar/AnnouncementBar';
 
+import {
+  SITE_URL,
+  BRAND_NAME,
+  BRAND_ALTERNATE_NAME,
+  BRAND_DESCRIPTION,
+  OG_IMAGE_URL,
+  ORGANIZATION_ID,
+  WEBSITE_ID,
+} from '@/lib/seoSchema';
+
 export const metadata = {
-  metadataBase: new URL('https://www.veyncore.in'),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: 'VEYNCORE | Contemporary Luxury Denim & Utilitarian Streetwear',
+    default: 'VEYNCORE – Curated Fashion & Contemporary Styles',
     template: '%s | VEYNCORE',
   },
   description:
-    'Official VEYNCORE Store. Contemporary tailored raw denim, structured silhouettes, baggy jeans, semi bootcut cuts, and premium utilitarian streetwear craftsmanship.',
+    'Discover VEYNCORE – a curated collection of distinctive fashion, denim and accessories. Explore VEYN-SELECTS and VEYN-OBJECTS. IDENTITY RUNS DEEP.',
   keywords: [
     'VEYNCORE',
-    'raw denim',
-    'selvedge denim',
+    'VEYN-SELECTS',
+    'VEYN-OBJECTS',
+    'IDENTITY RUNS DEEP',
+    'curated fashion India',
     'baggy jeans',
-    'bootcut denim',
-    'streetwear india',
-    'luxury streetwear',
-    'utilitarian fashion',
-    'kerala streetwear',
+    'denim fashion',
+    'shades sunglasses',
+    'watches accessories',
+    'contemporary streetwear',
   ],
-  authors: [{ name: 'VEYNCORE' }],
-  creator: 'VEYNCORE',
-  publisher: 'VEYNCORE',
+  authors: [{ name: BRAND_NAME }],
+  creator: BRAND_NAME,
+  publisher: BRAND_NAME,
   formatDetection: {
     email: false,
     address: false,
     telephone: false,
   },
   alternates: {
-    canonical: 'https://www.veyncore.in',
+    canonical: SITE_URL,
   },
   openGraph: {
-    title: 'VEYNCORE | Contemporary Luxury Denim & Utilitarian Streetwear',
+    title: 'VEYNCORE – Curated Fashion & Contemporary Styles',
     description:
-      'Official VEYNCORE Store. Handcrafted raw selvedge denim, structured silhouettes, and luxury utility artifacts.',
-    url: 'https://www.veyncore.in',
-    siteName: 'VEYNCORE',
+      'Discover VEYNCORE – a curated collection of distinctive fashion, denim and accessories. Explore VEYN-SELECTS and VEYN-OBJECTS. IDENTITY RUNS DEEP.',
+    url: SITE_URL,
+    siteName: BRAND_NAME,
     locale: 'en_IN',
     type: 'website',
     images: [
       {
-        url: 'https://res.cloudinary.com/sod0mks1/image/upload/f_auto,q_auto,w_1200,c_limit/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg',
+        url: OG_IMAGE_URL,
         width: 1200,
         height: 630,
-        alt: 'VEYNCORE Luxury Streetwear & Raw Denim',
+        alt: 'VEYNCORE – IDENTITY RUNS DEEP.',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'VEYNCORE | Contemporary Luxury Denim & Streetwear',
+    title: 'VEYNCORE – Curated Fashion & Contemporary Styles',
     description:
-      'Official VEYNCORE Store. Handcrafted raw selvedge denim and luxury utility artifacts.',
-    images: [
-      'https://res.cloudinary.com/sod0mks1/image/upload/f_auto,q_auto,w_1200,c_limit/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg',
-    ],
+      'Discover VEYNCORE – a curated collection of distinctive fashion, denim and accessories. IDENTITY RUNS DEEP.',
+    images: [OG_IMAGE_URL],
   },
   verification: {
     google: 'BhaLA6agNWrriT4Re4FIkZY6jezpgh7nvSBFeedo7-8',
   },
   icons: {
     icon: [
-      { url: '/icons/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/favicon-48x48.png', sizes: '48x48', type: 'image/png' },
+      { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
       { url: '/favicon.svg', type: 'image/svg+xml' },
     ],
-    shortcut: '/icons/favicon.svg',
-    apple: '/icons/favicon.svg',
+    shortcut: '/favicon.ico',
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
@@ -106,12 +117,14 @@ export default function RootLayout({ children }) {
               '@graph': [
                 {
                   '@type': 'Organization',
-                  '@id': 'https://www.veyncore.in/#organization',
-                  name: 'VEYNCORE',
-                  url: 'https://www.veyncore.in',
+                  '@id': ORGANIZATION_ID,
+                  name: BRAND_NAME,
+                  alternateName: BRAND_ALTERNATE_NAME,
+                  url: `${SITE_URL}/`,
+                  description: BRAND_DESCRIPTION,
                   logo: {
                     '@type': 'ImageObject',
-                    url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
+                    url: `${SITE_URL}/images/veyncoreLogo_black.svg`,
                   },
                   sameAs: [
                     'https://www.instagram.com/veyncore.in',
@@ -120,7 +133,8 @@ export default function RootLayout({ children }) {
                   ],
                   contactPoint: {
                     '@type': 'ContactPoint',
-                    telephone: '+91-8848419616',
+                    telephone: '+91-9446391166',
+                    email: 'veyncore.in@gmail.com',
                     contactType: 'customer service',
                     areaServed: 'IN',
                     availableLanguage: ['en', 'ml'],
@@ -128,15 +142,17 @@ export default function RootLayout({ children }) {
                 },
                 {
                   '@type': 'WebSite',
-                  '@id': 'https://www.veyncore.in/#website',
-                  url: 'https://www.veyncore.in',
-                  name: 'VEYNCORE',
+                  '@id': WEBSITE_ID,
+                  url: `${SITE_URL}/`,
+                  name: BRAND_NAME,
+                  alternateName: BRAND_ALTERNATE_NAME,
+                  description: BRAND_DESCRIPTION,
                   publisher: {
-                    '@id': 'https://www.veyncore.in/#organization',
+                    '@id': ORGANIZATION_ID,
                   },
                   potentialAction: {
                     '@type': 'SearchAction',
-                    target: 'https://www.veyncore.in/collections/all-drops?search={search_term_string}',
+                    target: `${SITE_URL}/collections/all-drops?search={search_term_string}`,
                     'query-input': 'required name=search_term_string',
                   },
                 },

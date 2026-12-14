@@ -2,6 +2,12 @@ import React from 'react';
 import SelectsPageClient from '@/components/StoreFront/SelectsPageClient';
 import { API_BASE_URL } from '@/lib/constants';
 import {
+  SITE_URL,
+  OG_IMAGE_URL,
+  buildCollectionPageSchema,
+} from '@/lib/seoSchema';
+
+import {
   fetchInitialStorefrontContent,
   buildHeroImageSources,
 } from '@/lib/siteContentCache';
@@ -31,11 +37,10 @@ async function fetchJsonWithFallback(path) {
   return null;
 }
 
-const HOMEPAGE_TITLE = 'VEYNCORE | IDENTITY RUNS DEEP';
+const HOMEPAGE_TITLE = 'VEYNCORE – Curated Fashion & Contemporary Styles';
 const HOMEPAGE_DESCRIPTION =
-  'Explore VEYNCORE — a carefully curated collection of contemporary fashion, distinctive styles and individual expression.';
-const HOMEPAGE_OG_IMAGE =
-  'https://res.cloudinary.com/sod0mks1/image/upload/f_auto,q_auto,w_1200,c_limit/v1795542507/veyncore_uploads/heroimg01-1795542507039-6510.jpg';
+  'Discover VEYNCORE – a curated collection of distinctive fashion, denim and accessories. Explore VEYN-SELECTS and VEYN-OBJECTS. IDENTITY RUNS DEEP.';
+const HOMEPAGE_OG_IMAGE = OG_IMAGE_URL;
 
 export const metadata = {
   title: {
@@ -43,12 +48,12 @@ export const metadata = {
   },
   description: HOMEPAGE_DESCRIPTION,
   alternates: {
-    canonical: 'https://www.veyncore.in',
+    canonical: SITE_URL,
   },
   openGraph: {
     title: HOMEPAGE_TITLE,
     description: HOMEPAGE_DESCRIPTION,
-    url: 'https://www.veyncore.in',
+    url: SITE_URL,
     siteName: 'VEYNCORE',
     locale: 'en_IN',
     type: 'website',
@@ -57,7 +62,7 @@ export const metadata = {
         url: HOMEPAGE_OG_IMAGE,
         width: 1200,
         height: 630,
-        alt: 'VEYNCORE Luxury Streetwear & Raw Denim',
+        alt: 'VEYNCORE – IDENTITY RUNS DEEP.',
       },
     ],
   },
@@ -88,8 +93,19 @@ export default async function HomePage() {
     ? buildHeroImageSources(selectsHeroSlides[0].image)
     : null;
 
+  const homeCollectionJsonLd = buildCollectionPageSchema({
+    name: 'VEYNCORE – VEYN-SELECTS',
+    url: `${SITE_URL}/`,
+    description: HOMEPAGE_DESCRIPTION,
+    breadcrumbItems: [{ name: 'Home', url: `${SITE_URL}/` }],
+  });
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homeCollectionJsonLd) }}
+      />
       {primaryHeroSources?.src && (
         <link
           rel="preload"

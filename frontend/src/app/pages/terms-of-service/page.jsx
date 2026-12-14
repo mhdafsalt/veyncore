@@ -552,7 +552,7 @@ const termsSections = [
           <strong>VEYNCORE Legal Dept.</strong><br />
           Email: <a href="mailto:veyncore.in@gmail.com" style={{ color: '#0f172a', fontWeight: 600 }}>veyncore.in@gmail.com</a><br />
           WhatsApp Concierge: +91 94463 91166<br />
-          Official Website: <a href="https://veyncore.in" target="_blank" rel="noopener noreferrer" style={{ color: '#0f172a', fontWeight: 600 }}>veyncore.in</a>
+          Official Website: <a href="https://www.veyncore.in/" target="_blank" rel="noopener noreferrer" style={{ color: '#0f172a', fontWeight: 600 }}>www.veyncore.in</a>
         </p>
       </>
     ),
@@ -573,9 +573,7 @@ export default function TermsOfServicePage() {
             description:
               'Official Terms of Service for VEYNCORE. Read the operating terms, WhatsApp ordering guidelines, delivery conditions, and legal framework governing your use of veyncore.in.',
             isPartOf: {
-              '@type': 'WebSite',
-              name: 'VEYNCORE',
-              url: 'https://www.veyncore.in',
+              '@id': 'https://www.veyncore.in/#website',
             },
           }),
         }}

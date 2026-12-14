@@ -5,6 +5,7 @@ import Link from 'next/link';
 import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
 import { WHATSAPP_NUMBER } from '@/lib/constants';
+import { SITE_URL, ORGANIZATION_ID, WEBSITE_ID, buildBreadcrumbSchema } from '@/lib/seoSchema';
 import {
   FaWhatsapp,
   FaChevronDown,
@@ -27,49 +28,61 @@ const FAQS = [
     id: 'faq-1',
     question: 'What is VEYNCORE?',
     answer:
-      'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces. Built around individuality, self-expression and modern aesthetics, we aim to make distinctive fashion accessible to those who define their own style.',
+      'VEYNCORE (IDENTITY RUNS DEEP.) is a curated fashion and lifestyle brand in India offering distinctive contemporary styles, carefully selected fashion pieces, denim silhouettes, and lifestyle accessories.',
   },
   {
     id: 'faq-2',
-    question: 'What type of clothing does VEYNCORE offer?',
+    question: 'What collections does VEYNCORE offer?',
     answer:
-      'VEYNCORE offers a curated selection of contemporary streetwear and everyday fashion, featuring oversized T-shirts, relaxed-fit baggy pants, straight-fit denim, bootcut trousers and other distinctive clothing pieces. Through VEYN-SELECTS, we bring together thoughtfully sourced fashion finds, while VEYN-OBJECTS features lifestyle accessories and everyday essentials designed to complement your personal style.',
+      'VEYNCORE features two flagship collections: VEYN-SELECTS (curated contemporary fashion including baggy, straight, wide, bootcut, and cargo denim alongside tops) and VEYN-OBJECTS (curated watches, shades, and lifestyle accessories designed to complement individual style).',
   },
   {
     id: 'faq-3',
-    question: 'Where can I shop VEYNCORE collections?',
+    question: 'What is VEYN-SELECTS?',
     answer:
-      'You can explore the latest VEYNCORE collections directly through our official online store at veyncore.in. Browse our curated selection of streetwear, oversized T-shirts, baggy pants, denim and lifestyle accessories, check product details and size guides, and place your order conveniently through our official WhatsApp ordering channel. Shop the latest collections and discover fashion that reflects your individuality.',
+      'VEYN-SELECTS is VEYNCORE’s curated fashion collection of distinctive denim silhouettes and contemporary clothing pieces, selected based on design, individuality, and quality.',
   },
   {
     id: 'faq-4',
-    question: 'What is VEYN-SELECTS?',
+    question: 'What is VEYN-OBJECTS?',
     answer:
-      'VVEYN-SELECTS is VEYNCORE’s dedicated curated fashion collection, featuring carefully handpicked denim, distinctive streetwear and statement clothing pieces. Each selection reflects our creative direction, with a focus on contemporary style, relaxed silhouettes, individuality and quality. Every piece is thoughtfully sourced and quality-checked before dispatch to maintain our standards.',
+      'VEYN-OBJECTS is VEYNCORE’s curated collection of lifestyle objects and accessories, featuring distinctive watches, shades, and accessory additions. Shades products also support optional Zipper (+₹50) and Brand Kit (+₹200) add-on accessories.',
   },
   {
     id: 'faq-5',
-    question: 'How can I place an order with VEYNCORE?',
+    question: 'Where can I shop VEYNCORE collections?',
     answer:
-      'Shopping with VEYNCORE is simple and convenient. Explore our latest collections at veyncore.in, select your preferred products and check the available sizes and product details. To place an order, connect with us directly through our official WhatsApp channel at +91 94463 91166. Our team will assist you with product inquiries, sizing guidance, availability confirmation and order processing to ensure a smooth shopping experience.',
+      'You can explore all VEYNCORE collections directly on our official store at www.veyncore.in, browse product details and size guides, and complete your order through our WhatsApp ordering flow.',
   },
   {
     id: 'faq-6',
-    question: 'Does VEYNCORE offer online shopping?',
+    question: 'How do I place an order and what payment methods are available?',
     answer:
-      'Yes, VEYNCORE is an online fashion store offering a convenient way to explore and shop contemporary streetwear and curated fashion collections from anywhere in India. Customers can browse our latest collections, explore product details and size guides, and place orders directly through our official WhatsApp ordering channel. We offer delivery across India, making VEYNCORE collections accessible to customers nationwide.',
+      'Select your items on www.veyncore.in, open WhatsApp Checkout, enter your delivery address, and choose between UPI / Prepaid or Cash on Delivery (COD, with a ₹50 COD fee). Orders are confirmed with our team on WhatsApp (+91 94463 91166).',
   },
   {
     id: 'faq-7',
-    question: 'How can I contact VEYNCORE?',
+    question: 'What are VEYNCORE shipping charges and delivery timelines?',
     answer:
-      'You can reach VEYNCORE through our official customer support channels for assistance with product inquiries, sizing, orders and general questions. Connect with our team directly via WhatsApp at +91 94463 91166, email us at veyncore.in@gmail.com, or submit your message through the contact form on our official website. We’re here to help make your shopping experience smooth and convenient.  Customer Support Hours: Monday – Saturday, 10:00 AM – 8:00 PM IST',
+      'Standard shipping is free for Kerala PIN codes starting with 67, 68, or 69, and ₹50 across the rest of India. Orders typically arrive within 3–7 working days from dispatch, and tracking is available through DTDC.',
   },
   {
     id: 'faq-8',
-    question: 'Where can I find shipping and return information?',
+    question: 'Does VEYNCORE ship across India?',
     answer:
-      'You can find VEYNCORE’s official shipping, return and exchange policies in the footer section of our website. Orders are generally delivered within 3–7 working days from dispatch, depending on the delivery location. If you receive a damaged, defective or incorrect product, you can report the issue within 7 days of delivery, subject to our return policy conditions. To support your claim, a continuous, unedited unboxing video showing the entire process from start to finish, without any cuts, pauses or interruptions, is mandatory. We recommend reviewing our policies before placing an order for complete information about delivery, returns and exchanges.',
+      'Yes, VEYNCORE ships orders pan-India from Kerala, making both VEYN-SELECTS fashion pieces and VEYN-OBJECTS watches and shades accessible nationwide.',
+  },
+  {
+    id: 'faq-9',
+    question: 'What is VEYNCORE’s return and replacement policy?',
+    answer:
+      'If you receive a damaged, defective, or incorrect item, you can report it within 7 days of delivery. A continuous, unedited unboxing video from start to finish without cuts or pauses is mandatory to verify the claim.',
+  },
+  {
+    id: 'faq-10',
+    question: 'How can I contact VEYNCORE customer support?',
+    answer:
+      'Reach VEYNCORE on WhatsApp at +91 94463 91166, by email at veyncore.in@gmail.com, or via the Contact Us page on www.veyncore.in. Support hours are Monday – Saturday, 10:00 AM – 8:00 PM IST.',
   },
 ];
 
@@ -80,69 +93,28 @@ export default function AboutPage() {
     setOpenFaq((prev) => (prev === id ? null : id));
   };
 
-  // Structured Data Schema Graph (AboutPage + Organization + BreadcrumbList + FAQPage)
+  // Structured Data Schema Graph (AboutPage + BreadcrumbList + FAQPage linked to canonical global Organization & WebSite)
   const schemaData = {
     '@context': 'https://schema.org',
     '@graph': [
       {
         '@type': 'AboutPage',
-        '@id': 'https://www.veyncore.in/pages/about#webpage',
-        url: 'https://www.veyncore.in/pages/about',
-        name: 'About VEYNCORE | IDENTITY RUNS DEEP',
+        '@id': `${SITE_URL}/pages/about#webpage`,
+        url: `${SITE_URL}/pages/about`,
+        name: 'About VEYNCORE | IDENTITY RUNS DEEP.',
         description:
-          'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces. Built around individuality, self-expression and modern aesthetics.',
+          'Learn about VEYNCORE — IDENTITY RUNS DEEP. Explore our curated VEYN-SELECTS fashion & denim collection and VEYN-OBJECTS watches, shades & accessories.',
         inLanguage: 'en-IN',
-        isPartOf: {
-          '@type': 'WebSite',
-          '@id': 'https://www.veyncore.in/#website',
-          url: 'https://www.veyncore.in',
-          name: 'VEYNCORE',
-          description: 'Contemporary Streetwear & Curated Fashion Store',
-        },
+        isPartOf: { '@id': WEBSITE_ID },
+        about: { '@id': ORGANIZATION_ID },
       },
-      {
-        '@type': 'Organization',
-        '@id': 'https://www.veyncore.in/#organization',
-        name: 'VEYNCORE',
-        url: 'https://www.veyncore.in',
-        logo: {
-          '@type': 'ImageObject',
-          url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
-          caption: 'VEYNCORE Streetwear',
-        },
-        email: 'veyncore.in@gmail.com',
-        telephone: '+919446391166',
-        contactPoint: [
-          {
-            '@type': 'ContactPoint',
-            telephone: '+919446391166',
-            contactType: 'customer service',
-            areaServed: 'IN',
-            availableLanguage: ['en', 'hi'],
-          },
-        ],
-      },
-      {
-        '@type': 'BreadcrumbList',
-        '@id': 'https://www.veyncore.in/pages/about#breadcrumb',
-        itemListElement: [
-          {
-            '@type': 'ListItem',
-            position: 1,
-            name: 'Home',
-            item: 'https://www.veyncore.in',
-          },
-          {
-            '@type': 'ListItem',
-            position: 2,
-            name: 'About VEYNCORE',
-            item: 'https://www.veyncore.in/pages/about',
-          },
-        ],
-      },
+      buildBreadcrumbSchema([
+        { name: 'Home', url: `${SITE_URL}/` },
+        { name: 'About VEYNCORE', url: `${SITE_URL}/pages/about` },
+      ]),
       {
         '@type': 'FAQPage',
-        '@id': 'https://www.veyncore.in/pages/about#faq',
+        '@id': `${SITE_URL}/pages/about#faq`,
         mainEntity: FAQS.map((faq) => ({
           '@type': 'Question',
           name: faq.question,
@@ -263,7 +235,7 @@ export default function AboutPage() {
                   Engineered to hold their sculptural shape throughout all-day
                   movement.
                 </p>
-                <Link href="/collections/all-drops" className="about-card__link">
+                <Link href="/collections/all-drops" prefetch={false} className="about-card__link">
                   <span>Explore Drops</span>
                   <FaArrowRight aria-hidden="true" />
                 </Link>
@@ -281,7 +253,7 @@ export default function AboutPage() {
                   relaxed trousers that blend skate-culture volume with contemporary
                   streetwear aesthetics.
                 </p>
-                <Link href="/collections/all" className="about-card__link">
+                <Link href="/collections/all" prefetch={false} className="about-card__link">
                   <span>View Denim Fits</span>
                   <FaArrowRight aria-hidden="true" />
                 </Link>
@@ -299,7 +271,7 @@ export default function AboutPage() {
                   trousers that easily bridge casual daywear and elevated evening
                   ensembles.
                 </p>
-                <Link href="/collections/all" className="about-card__link">
+                <Link href="/collections/all" prefetch={false} className="about-card__link">
                   <span>Browse Pants</span>
                   <FaArrowRight aria-hidden="true" />
                 </Link>
@@ -317,7 +289,7 @@ export default function AboutPage() {
                   <strong>VEYN-OBJECTS</strong>. Thoughtfully curated to provide
                   the subtle details that complete your style identity.
                 </p>
-                <Link href="/veyn-objects" className="about-card__link">
+                <Link href="/veyn-objects" prefetch={false} className="about-card__link">
                   <span>Discover Objects</span>
                   <FaArrowRight aria-hidden="true" />
                 </Link>

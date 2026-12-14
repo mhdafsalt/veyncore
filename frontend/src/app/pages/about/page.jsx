@@ -1,55 +1,50 @@
 import React from 'react';
 import AboutPage from '@/components/AboutPage/AboutPage';
+import { OG_IMAGE_URL } from '@/lib/seoSchema';
 
 export const metadata = {
   title: {
-    absolute: 'About VEYNCORE | IDENTITY RUNS DEEP',
+    absolute: 'About VEYNCORE | IDENTITY RUNS DEEP.',
   },
   description:
-    'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces. Built around individuality, self-expression and modern aesthetics.',
+    'VEYNCORE is a curated fashion and lifestyle brand offering distinctive contemporary styles, denim, watches, shades, and accessories. IDENTITY RUNS DEEP.',
   keywords: [
     'VEYNCORE',
     'IDENTITY RUNS DEEP',
-    'VEYNCORE streetwear',
-    'VEYNCORE clothing',
-    'online streetwear store',
-    'contemporary streetwear India',
-    'oversized T-shirts',
-    'baggy jeans',
-    'relaxed-fit clothing',
-    'denim streetwear',
-    'lifestyle accessories',
-    'curated fashion collections',
     'VEYN-SELECTS',
     'VEYN-OBJECTS',
-    'streetwear India',
+    'curated fashion brand India',
+    'contemporary streetwear India',
+    'baggy jeans',
+    'watches and shades',
+    'lifestyle accessories',
   ],
   alternates: {
     canonical: 'https://www.veyncore.in/pages/about',
   },
   openGraph: {
-    title: 'About VEYNCORE | IDENTITY RUNS DEEP',
+    title: 'About VEYNCORE | IDENTITY RUNS DEEP.',
     description:
-      'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces.',
+      'VEYNCORE is a curated fashion and lifestyle brand offering distinctive contemporary styles, denim, watches, shades, and accessories.',
     url: 'https://www.veyncore.in/pages/about',
     siteName: 'VEYNCORE',
     locale: 'en_IN',
     type: 'website',
     images: [
       {
-        url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
+        url: OG_IMAGE_URL,
         width: 1200,
         height: 630,
-        alt: 'About VEYNCORE - IDENTITY RUNS DEEP',
+        alt: 'VEYNCORE – IDENTITY RUNS DEEP.',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'About VEYNCORE | IDENTITY RUNS DEEP',
+    title: 'About VEYNCORE | IDENTITY RUNS DEEP.',
     description:
-      'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces.',
-    images: ['https://www.veyncore.in/images/veyncoreLogo_black.svg'],
+      'VEYNCORE is a curated fashion and lifestyle brand offering distinctive contemporary styles, denim, watches, shades, and accessories.',
+    images: [OG_IMAGE_URL],
   },
   robots: {
     index: true,

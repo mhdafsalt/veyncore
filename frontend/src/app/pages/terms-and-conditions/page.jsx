@@ -10,7 +10,7 @@ export const metadata = {
     canonical: 'https://www.veyncore.in/pages/terms-of-service',
   },
   robots: {
-    index: true,
+    index: false,
     follow: true,
   },
 };

@@ -9,6 +9,8 @@ export default function robots() {
         userAgent: '*',
         allow: '/',
         disallow: [
+          '/Admin',
+          '/Admin/*',
           '/admin',
           '/admin/*',
           '/account/*',

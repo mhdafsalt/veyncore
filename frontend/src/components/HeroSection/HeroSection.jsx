@@ -372,7 +372,7 @@ export default function HeroSection({
                       src={src}
                       srcSet={srcSet}
                       sizes={sizes}
-                      alt={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
+                      alt={[slide.title || 'VEYN-SELECTS', slide.subtitle].filter(Boolean).join(' – ')}
                       className="hero-carousel__card-image"
                       width={341}
                       height={405}

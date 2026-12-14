@@ -4,15 +4,34 @@ import Footer from '@/components/Footer/Footer';
 import AllDrops from '@/components/AllDrops/AllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/AllDrops/AllDrops.css';
+import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
+
+const ALL_DROPS_TITLE = 'VEYN-SELECTS All Drops | Curated Denim & Clothing – VEYNCORE';
+const ALL_DROPS_DESC =
+  'Browse VEYN-SELECTS by VEYNCORE — carefully curated baggy jeans, straight-fit denim, wide-leg silhouettes, bootcut pants, and contemporary streetwear tops.';
 
 export const metadata = {
   title: {
-    absolute: 'ALL DROPS | VEYNCORE - Contemporary Raw Denim & Streetwear',
+    absolute: ALL_DROPS_TITLE,
   },
-  description:
-    'Explore all exclusive denim drops by VEYNCORE. Structured silhouettes, baggy jeans, semi bootcut cuts, and premium streetwear denim craftsmanship.',
+  description: ALL_DROPS_DESC,
   alternates: {
-    canonical: 'https://www.veyncore.in/collections/all-drops',
+    canonical: `${SITE_URL}/collections/all-drops`,
+  },
+  openGraph: {
+    title: ALL_DROPS_TITLE,
+    description: ALL_DROPS_DESC,
+    url: `${SITE_URL}/collections/all-drops`,
+    siteName: 'VEYNCORE',
+    locale: 'en_IN',
+    type: 'website',
+    images: [{ url: OG_IMAGE_URL, width: 1200, height: 630, alt: 'VEYN-SELECTS – VEYNCORE' }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: ALL_DROPS_TITLE,
+    description: ALL_DROPS_DESC,
+    images: [OG_IMAGE_URL],
   },
 };
 
@@ -32,8 +51,23 @@ function AllDropsFallback() {
 }
 
 export default function AllDropsPage() {
+  const schema = buildCollectionPageSchema({
+    name: 'VEYN-SELECTS All Drops',
+    url: `${SITE_URL}/collections/all-drops`,
+    description: ALL_DROPS_DESC,
+    breadcrumbItems: [
+      { name: 'Home', url: `${SITE_URL}/` },
+      { name: 'VEYN-SELECTS', url: `${SITE_URL}/` },
+      { name: 'All Drops', url: `${SITE_URL}/collections/all-drops` },
+    ],
+  });
+
   return (
     <main className="all-drops-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+      />
       {/* 1. Header with AnnouncementBar, Navbar, MainCategories & SubCategories */}
       <StoreHeader initialCategory="VEYN-SELECTS" />
 

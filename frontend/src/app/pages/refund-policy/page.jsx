@@ -233,7 +233,7 @@ const refundSections = [
           <strong>VEYNCORE Legal Dept.</strong><br />
           Email: <a href="mailto:veyncore.in@gmail.com" style={{ color: '#0f172a', fontWeight: 600 }}>veyncore.in@gmail.com</a><br />
           WhatsApp Concierge: +91 94463 91166<br />
-          Official Website: <a href="https://veyncore.in" target="_blank" rel="noopener noreferrer" style={{ color: '#0f172a', fontWeight: 600 }}>veyncore.in</a>
+          Official Website: <a href="https://www.veyncore.in/" target="_blank" rel="noopener noreferrer" style={{ color: '#0f172a', fontWeight: 600 }}>www.veyncore.in</a>
         </p>
       </>
     ),

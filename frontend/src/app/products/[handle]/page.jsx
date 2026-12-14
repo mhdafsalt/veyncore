@@ -6,6 +6,14 @@ import Footer from '@/components/Footer/Footer';
 import ProductDetail from '@/components/ProductDetail/ProductDetail';
 import { API_BASE_URL } from '@/lib/constants';
 import { computeInventorySummary } from '@/lib/inventoryUtils';
+import {
+  SITE_URL,
+  ORGANIZATION_ID,
+  OG_IMAGE_URL,
+  toAbsoluteSiteUrl,
+  isRasterOrVectorImageUrl,
+  buildBreadcrumbSchema,
+} from '@/lib/seoSchema';
 
 export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
@@ -104,32 +112,57 @@ export async function generateMetadata({ params }) {
   if (!product) {
     return {
       title: 'Product Details | VEYNCORE',
-      description: 'Exclusive streetwear denim and utilitarian artifacts.',
+      description:
+        'Explore curated fashion pieces, denim styles, watches, shades, and accessories at VEYNCORE. IDENTITY RUNS DEEP.',
+      robots: {
+        index: false,
+        follow: true,
+      },
     };
   }
 
   const isObject = product?.isObject || product?.category === 'VEYN-OBJECTS';
+  const canonicalUrl = `${SITE_URL}/products/${encodeURIComponent(product.handle || handle)}`;
+  const rawImages = [product.thumbnail, ...(Array.isArray(product.images) ? product.images : [])].filter(
+    (img) => Boolean(img) && isRasterOrVectorImageUrl(img)
+  );
+  const primaryImageUrl = rawImages.length > 0 ? toAbsoluteSiteUrl(rawImages[0]) : OG_IMAGE_URL;
+  const activePrice =
+    Number(product.activeLaunchSale?.discountedPrice ?? product.salePrice ?? product.price) || 0;
+  const subLabel = product.subCategory || (isObject ? 'Lifestyle Accessory' : product.fit || 'Contemporary Fit');
+  const description = isObject
+    ? `${product.title} — ${subLabel} from the VEYN-OBJECTS collection by VEYNCORE. Curated watches, shades, and lifestyle accessories. Order via WhatsApp with UPI or Cash on Delivery.`
+    : `${product.title} — ${subLabel} from the VEYN-SELECTS collection by VEYNCORE. Curated contemporary fashion and denim. Order via WhatsApp with UPI or Cash on Delivery.`;
 
   return {
-    title: `${product.title} | VEYNCORE`,
+    title: product.title,
+    description,
     alternates: {
-      canonical: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
+      canonical: canonicalUrl,
     },
-    description: isObject
-      ? `${product.title} — ${product.subCategory || 'HARDWARE & UTILITY'}. Engineered tactical brutalist artifacts by VEYNCORE Objects Lab. Free nationwide delivery.`
-      : `${product.title} — ${product.fit || 'Baggy Fit'}. Exclusive streetwear denim handpicked for VEYNCORE. Free nationwide delivery & no-cost EMI available.`,
+    robots: {
+      index: true,
+      follow: true,
+    },
     openGraph: {
       title: `${product.title} | VEYNCORE`,
-      url: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
-      description: `${product.title} — ${product.salePrice || `Rs. ${product.price}.00`}. Official VEYNCORE store.`,
+      url: canonicalUrl,
+      siteName: 'VEYNCORE',
+      description: `${product.title} — Rs. ${activePrice}.00 at VEYNCORE (${isObject ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'}).`,
       images: [
         {
-          url: product.images?.[0] || product.thumbnail || '/images/products/artic-blue-wide.jpg',
-          width: 800,
-          height: 1067,
+          url: primaryImageUrl,
+          width: 1200,
+          height: 1200,
           alt: product.title,
         },
       ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${product.title} | VEYNCORE`,
+      description,
+      images: [primaryImageUrl],
     },
   };
 }
@@ -260,35 +293,59 @@ export default async function ProductDetailPage({ params }) {
       ? 'VEYN-OBJECTS'
       : 'VEYN-SELECTS';
 
-  const priceValue = activeLaunchSale?.salePrice || product.price || 0;
+  const canonicalUrl = `${SITE_URL}/products/${encodeURIComponent(product.handle || handle)}`;
+  const rawProductImages = [
+    ...(Array.isArray(product.images) ? product.images : []),
+    product.thumbnail,
+  ].filter((img) => Boolean(img) && isRasterOrVectorImageUrl(img));
+  const uniqueProductImages = Array.from(
+    new Set(rawProductImages.map((img) => toAbsoluteSiteUrl(img)))
+  );
+  const schemaImages = uniqueProductImages.length > 0 ? uniqueProductImages : [OG_IMAGE_URL];
+
+  const priceValue =
+    Number(activeLaunchSale?.discountedPrice ?? activeLaunchSale?.salePrice ?? product.price) || 0;
   const inStock = computeInventorySummary(product).inStock;
+  const categoryPath = product.subCategory ? `${initialCat} > ${product.subCategory}` : initialCat;
+  const collectionUrl = initialCat === 'VEYN-OBJECTS' ? `${SITE_URL}/veyn-objects` : `${SITE_URL}/`;
+
   const productJsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.title,
-    image: product.images?.length
-      ? product.images
-      : [product.thumbnail || '/images/products/artic-blue-wide.jpg'],
-    description: product.description || `${product.title} by VEYNCORE`,
-    sku: product.sku || String(product._id || ''),
-    brand: {
-      '@type': 'Brand',
-      name: 'VEYNCORE',
-    },
-    offers: {
-      '@type': 'Offer',
-      url: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
-      priceCurrency: 'INR',
-      price: priceValue,
-      itemCondition: 'https://schema.org/NewCondition',
-      availability: inStock
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
-      seller: {
-        '@type': 'Organization',
-        name: 'VEYNCORE',
+    '@graph': [
+      {
+        '@type': 'Product',
+        '@id': `${canonicalUrl}#product`,
+        name: product.title,
+        url: canonicalUrl,
+        image: schemaImages,
+        description:
+          product.description || `${product.title} — curated ${initialCat} piece by VEYNCORE.`,
+        sku: product.sku || String(product._id || ''),
+        category: categoryPath,
+        brand: {
+          '@type': 'Brand',
+          name: 'VEYNCORE',
+        },
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          priceCurrency: 'INR',
+          price: priceValue,
+          itemCondition: 'https://schema.org/NewCondition',
+          availability: inStock
+            ? 'https://schema.org/InStock'
+            : 'https://schema.org/OutOfStock',
+          seller: {
+            '@id': ORGANIZATION_ID,
+          },
+        },
       },
-    },
+      buildBreadcrumbSchema([
+        { name: 'Home', url: `${SITE_URL}/` },
+        { name: initialCat, url: collectionUrl },
+        { name: product.title, url: canonicalUrl },
+      ]),
+    ],
   };
 
   return (
