@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
-import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
+import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
@@ -19,7 +19,7 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
-const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=100';
+const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=100&view=cards';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;

@@ -668,13 +668,21 @@ export const getProducts = async (req, res) => {
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const requestedLimit = parseInt(limit, 10);
 
+    const isCardView = view === 'cards';
+    const CARD_VIEW_FIELDS =
+      '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock sortOrder optionalAccessories';
+
     if (isNewArrivalsQuery) {
       const newArrivalsLimit = Math.min(
         500,
         Math.max(1, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 100)
       );
       const skip = (pageNum - 1) * newArrivalsLimit;
-      const products = await Product.find(filter)
+      let newQuery = Product.find(filter);
+      if (isCardView) {
+        newQuery = newQuery.select(CARD_VIEW_FIELDS);
+      }
+      const products = await newQuery
         .sort({ publishedAt: -1, createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(newArrivalsLimit)
@@ -684,12 +692,16 @@ export const getProducts = async (req, res) => {
         .filter((p) => isProductPubliclyVisible(p, now) && isWithinNewTagWindow(p, now))
         .map((p) =>
           applyEffectiveProductTagline(
-            sanitizePublicProductInventory({
-              ...p,
-              details: sanitizeProductDetails(p.details),
-              shipping: sanitizeProductShipping(p.shipping),
-              selectStory: sanitizeProductSelectStory(p.selectStory, p),
-            }),
+            sanitizePublicProductInventory(
+              isCardView
+                ? p
+                : {
+                    ...p,
+                    details: sanitizeProductDetails(p.details),
+                    shipping: sanitizeProductShipping(p.shipping),
+                    selectStory: sanitizeProductSelectStory(p.selectStory, p),
+                  }
+            ),
             now
           )
         );
@@ -704,13 +716,10 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    const isCardView = view === 'cards';
     let query = Product.find(filter);
 
     if (isCardView) {
-      query = query.select(
-        '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock sortOrder optionalAccessories'
-      );
+      query = query.select(CARD_VIEW_FIELDS);
     }
 
     // 5. Indexed Sorting

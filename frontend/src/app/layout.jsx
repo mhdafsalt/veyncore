@@ -1,10 +1,7 @@
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
 import { AuthProvider } from '@/context/AuthContext';
-import CartDrawer from '@/components/CartDrawer/CartDrawer';
-import AuthModal from '@/components/Account/AuthModal';
-import WhatsAppCheckoutModal from '@/components/Checkout/WhatsAppCheckoutModal';
-import FloatingOfferWidget from '@/components/FloatingOffer/FloatingOfferWidget';
+import GlobalOverlays from '@/components/Layout/GlobalOverlays';
 import YmalScrollManager from '@/components/YmalScrollManager';
 import AnnouncementBar from '@/components/AnnouncementBar/AnnouncementBar';
 
@@ -169,10 +166,7 @@ export default function RootLayout({ children }) {
             <YmalScrollManager />
             <AnnouncementBar />
             {children}
-            <CartDrawer />
-            <WhatsAppCheckoutModal />
-            <AuthModal />
-            <FloatingOfferWidget />
+            <GlobalOverlays />
           </CartProvider>
         </AuthProvider>
       </body>

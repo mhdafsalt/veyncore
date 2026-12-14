@@ -41,14 +41,14 @@ export default function VeynObjects({
       {/* Editorial Campaign Image Banner positioned right below Objects Drops grid */}
       <ImageBanner
         targetSection="VEYN-OBJECTS"
-        canFetch={objectsHeroImageReady}
+        canFetch={true}
       />
 
       {/* 3. Category-Based Swipeable Drops (BAGS, CHAINS, CAPS) */}
       <ObjectsCategoryDrops
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
-        canFetch={objectsHeroImageReady}
+        canFetch={true}
       />
     </div>
   );

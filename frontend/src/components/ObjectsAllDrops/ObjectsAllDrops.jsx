@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
-import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
+import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
@@ -307,7 +307,7 @@ function ObjectsAllDropsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100`;
+  const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`;
 
   const [productsList, setProductsList] = useState(() => {
     const cached = getCachedProducts(objectsApiUrl);
@@ -420,7 +420,7 @@ function ObjectsAllDropsContent() {
           forceRefresh: reloadKey > 0,
           retryOnEmpty: true,
           signal: abortController.signal,
-          fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-OBJECTS&limit=100`,
+          fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-OBJECTS&limit=100&view=cards`,
         });
 
         if (isMounted) {

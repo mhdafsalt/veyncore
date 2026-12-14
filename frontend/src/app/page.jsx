@@ -1,11 +1,11 @@
 import React from 'react';
-import StoreFront from '@/components/StoreFront/StoreFront';
+import SelectsPageClient from '@/components/StoreFront/SelectsPageClient';
 import {
   fetchInitialStorefrontContent,
   buildHeroImageSources,
 } from '@/lib/siteContentCache';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 30;
 
 const HOMEPAGE_TITLE = 'VEYNCORE | IDENTITY RUNS DEEP';
 const HOMEPAGE_DESCRIPTION =
@@ -69,7 +69,7 @@ export default async function HomePage() {
           fetchPriority="high"
         />
       )}
-      <StoreFront
+      <SelectsPageClient
         initialCategory="VEYN-SELECTS"
         initialHeroSlides={selectsHeroSlides}
         initialAllHeroSlides={allHeroSlides}

@@ -1,12 +1,12 @@
 import React from 'react';
-import StoreFront from '@/components/StoreFront/StoreFront';
+import ObjectsPageClient from '@/components/StoreFront/ObjectsPageClient';
 import { API_BASE_URL } from '@/lib/constants';
 import {
   fetchInitialStorefrontContent,
   buildHeroImageSources,
 } from '@/lib/siteContentCache';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 30;
 
 async function fetchJsonWithFallback(path) {
   const candidates = [API_BASE_URL];
@@ -17,8 +17,8 @@ async function fetchJsonWithFallback(path) {
   for (const base of candidates) {
     try {
       const res = await fetch(`${base}${path}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(2800),
+        next: { revalidate: 30 },
+        signal: AbortSignal.timeout(1500),
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) continue;
@@ -65,7 +65,7 @@ export default async function VeynObjectsPage() {
           fetchPriority="high"
         />
       )}
-      <StoreFront
+      <ObjectsPageClient
         initialCategory="VEYN-OBJECTS"
         initialHeroSlides={content.objectsHeroSlides}
         initialAllHeroSlides={content.allHeroSlides}

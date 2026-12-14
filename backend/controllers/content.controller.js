@@ -74,7 +74,11 @@ const sortSubcategoriesList = (list = []) =>
  */
 export const getContent = async (req, res) => {
   try {
-    let content = await SiteContent.findOne({ key: 'main_site_content' }).lean();
+    const [initialContent, atlasSubs] = await Promise.all([
+      SiteContent.findOne({ key: 'main_site_content' }).lean(),
+      Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean().catch(() => null),
+    ]);
+    let content = initialContent;
 
     if (!content) {
       const created = await SiteContent.create(DEFAULT_CONTENT);
@@ -84,17 +88,10 @@ export const getContent = async (req, res) => {
     const contentObj = { ...content };
 
     // Reflect subcategories from MongoDB Atlas subcategories collection (returns all for admin)
-    try {
-      const atlasSubs = await Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean();
-      if (atlasSubs && atlasSubs.length > 0) {
-        contentObj.subcategories = sortSubcategoriesList(atlasSubs);
-      } else if (Array.isArray(contentObj.subcategories)) {
-        contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
-      }
-    } catch (e) {
-      if (Array.isArray(contentObj.subcategories)) {
-        contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
-      }
+    if (atlasSubs && atlasSubs.length > 0) {
+      contentObj.subcategories = sortSubcategoriesList(atlasSubs);
+    } else if (Array.isArray(contentObj.subcategories)) {
+      contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
     }
 
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');

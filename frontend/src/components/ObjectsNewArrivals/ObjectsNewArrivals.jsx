@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
-import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
+import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
@@ -402,18 +402,13 @@ export default function ObjectsNewArrivals({
   });
 
   useEffect(() => {
-    // When fresh SSR products are provided on initial page load, avoid duplicate immediate refetch
-    if (ssrProducts && ssrProducts.length > 0) {
-      return undefined;
-    }
-
     let isMounted = true;
     const controller = new AbortController();
 
-    const fetchObjects = async () => {
+    const fetchObjects = async (forceRefresh = false) => {
       try {
         const dbItems = await fetchProductsWithRetry(OBJECTS_PRODUCTS_API_URL, {
-          forceRefresh: false,
+          forceRefresh,
           retryOnEmpty: false,
           signal: controller.signal,
           fallbackUrl: OBJECTS_PRODUCTS_FALLBACK_URL,
@@ -432,7 +427,27 @@ export default function ObjectsNewArrivals({
       }
     };
 
-    fetchObjects();
+    // When SSR products are provided from ISR cache, render Frame 0 immediately and refresh stock silently on idle
+    if (ssrProducts && ssrProducts.length > 0) {
+      let idleId = null;
+      let timerId = null;
+      const runRefresh = () => fetchObjects(true);
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(runRefresh, { timeout: 1500 });
+      } else {
+        timerId = setTimeout(runRefresh, 350);
+      }
+      return () => {
+        isMounted = false;
+        controller.abort();
+        if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId);
+        }
+        if (timerId !== null) clearTimeout(timerId);
+      };
+    }
+
+    fetchObjects(false);
 
     return () => {
       isMounted = false;

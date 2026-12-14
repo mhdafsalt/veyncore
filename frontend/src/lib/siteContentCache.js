@@ -33,10 +33,10 @@ export function buildHeroImageSources(rawUrl = '') {
   }
   const w480 = optimizeImageUrl(cleanUrl, 480);
   const w650 = optimizeImageUrl(cleanUrl, 650);
-  const w900 = optimizeImageUrl(cleanUrl, 900);
+  const w780 = optimizeImageUrl(cleanUrl, 780);
   return {
     src: w650,
-    srcSet: `${w480} 480w, ${w650} 650w, ${w900} 900w`,
+    srcSet: `${w480} 480w, ${w650} 650w, ${w780} 780w`,
     sizes: HERO_SIZES_ATTR,
   };
 }
@@ -97,8 +97,8 @@ export async function fetchInitialStorefrontContent() {
   for (const base of candidates) {
     try {
       const res = await fetch(`${base}/api/content`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(2800),
+        next: { revalidate: 30 },
+        signal: AbortSignal.timeout(1500),
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) continue;

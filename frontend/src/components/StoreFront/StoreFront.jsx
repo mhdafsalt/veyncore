@@ -5,13 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
 import SubCategories from '@/components/SubCategories/SubCategories';
-import HeroSection from '@/components/HeroSection/HeroSection';
-import NewArrivals from '@/components/NewArrivals/NewArrivals';
-import ImageBanner from '@/components/ImageBanner/ImageBanner';
-import CategoryFits from '@/components/CategoryFits/CategoryFits';
-import VeynObjects from '@/components/VeynObjects/VeynObjects';
 import Footer from '@/components/Footer/Footer';
-import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
 import { seedAllHeroSlidesCache } from '@/lib/siteContentCache';
 import {
@@ -20,13 +14,9 @@ import {
   useCategoryHeroTransition,
 } from '@/lib/categoryHeroTransition';
 
-// In-memory flag: prevents re-triggering loader during in-page tab switches,
-// but runs cleanly on initial page entry and page refresh
-let hasIntroPlayed = false;
-
 /**
  * Unified StoreFront Component
- * Drives both VEYN-SELECTS and VEYN-OBJECTS with instant in-place tab switching (zero refresh)
+ * Drives both VEYN-SELECTS and VEYN-OBJECTS with instant Frame-0 render and in-place tab switching
  */
 export default function StoreFront({
   initialCategory = 'VEYN-SELECTS',
@@ -35,6 +25,8 @@ export default function StoreFront({
   initialSubcategories = null,
   initialAnnouncements = null,
   initialObjectsProducts = null,
+  renderSelects = null,
+  renderObjects = null,
 }) {
   if (Array.isArray(initialAllHeroSlides) && initialAllHeroSlides.length > 0) {
     seedAllHeroSlidesCache(initialAllHeroSlides);
@@ -49,10 +41,7 @@ export default function StoreFront({
   const router = useRouter();
   const pathname = usePathname();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
-  const [isLoading, setIsLoading] = useState(() => !hasIntroPlayed);
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
-  const [heroPrimaryImageReady, setHeroPrimaryImageReady] = useState(false);
-  const [newArrivalsReady, setNewArrivalsReady] = useState(false);
   const activeHeroTransition = useCategoryHeroTransition();
   const latchedSteadyCategoryRef = useRef(null);
   const userSwitchedCategoryRef = useRef(false);
@@ -62,27 +51,17 @@ export default function StoreFront({
     latchedSteadyCategoryRef.current = null;
   }
   const suppressWrapperFade =
-    isLoading ||
-    !hasIntroPlayed ||
     !userSwitchedCategoryRef.current ||
     Boolean(activeHeroTransition) ||
     latchedSteadyCategoryRef.current === activeCategory;
 
-  const handleLoaderComplete = useCallback(() => {
-    hasIntroPlayed = true;
-    setIsLoading(false);
-  }, []);
-
   const handleHeroPrimaryImageReady = useCallback(() => {
-    setHeroPrimaryImageReady(true);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('veyncore:hero-primary-ready'));
     }
   }, []);
 
-  const handleNewArrivalsReady = useCallback(() => {
-    setNewArrivalsReady(true);
-  }, []);
+  const handleNewArrivalsReady = useCallback(() => {}, []);
 
   // Prefetch both storefront routes so client-side category switching is instantaneous
   useEffect(() => {
@@ -156,85 +135,52 @@ export default function StoreFront({
   );
 
   return (
-    <>
-      {/* Veyncore Full-Screen Intro Loader - Reveals as soon as brand beat & visible Hero images decode */}
-      {isLoading && (
-        <VeyncoreLoader
-          duration={280}
-          maxDuration={2500}
-          isReady={heroPrimaryImageReady}
-          onComplete={handleLoaderComplete}
-        />
-      )}
+    <main>
+      {/* 1. Navbar (Permanently Sticky at top: 0) */}
+      <Navbar
+        activeMainCategory={activeCategory}
+        onSelectCategory={handleSelectCategory}
+      />
 
-      <main>
-        {/* 1. Navbar (Permanently Sticky at top: 0) */}
-        <Navbar
-          activeMainCategory={activeCategory}
-          onSelectCategory={handleSelectCategory}
-        />
+      {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
+      <MainCategories
+        activeCategory={activeCategory}
+        onSelectCategory={handleSelectCategory}
+      />
 
-        {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
-        <MainCategories
-          activeCategory={activeCategory}
-          onSelectCategory={handleSelectCategory}
-        />
+      {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation) */}
+      <SubCategories
+        activeMainCategory={activeCategory}
+        canFetchSecondary={true}
+        initialSubcategories={initialSubcategories}
+      />
 
-        {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation; revalidates silently after Hero ready) */}
-        <SubCategories
-          activeMainCategory={activeCategory}
-          canFetchSecondary={heroPrimaryImageReady}
-          initialSubcategories={initialSubcategories}
-        />
+      {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS */}
+      <div
+        key={activeCategory}
+        className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
+      >
+        {activeCategory === 'VEYN-OBJECTS'
+          ? renderObjects &&
+            renderObjects({
+              activeSizeCardKey: activeDesktopSizeCardKey,
+              onSizeCardChange: setActiveDesktopSizeCardKey,
+              initialHeroSlides: initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
+              initialObjectsProducts,
+              onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+            })
+          : renderSelects &&
+            renderSelects({
+              initialHeroSlides: initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
+              activeSizeCardKey: activeDesktopSizeCardKey,
+              onSizeCardChange: setActiveDesktopSizeCardKey,
+              onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+              onNewArrivalsReady: handleNewArrivalsReady,
+            })}
+      </div>
 
-        {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS (Smooth Crossfade Hero Transition) */}
-        <div
-          key={activeCategory}
-          className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
-        >
-          {activeCategory === 'VEYN-OBJECTS' ? (
-            <VeynObjects
-              activeSizeCardKey={activeDesktopSizeCardKey}
-              onSizeCardChange={setActiveDesktopSizeCardKey}
-              initialHeroSlides={initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null}
-              initialObjectsProducts={initialObjectsProducts}
-              onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
-            />
-          ) : (
-            <>
-              {/* Hero Section (3-box seamless auto/manual carousel) */}
-              <HeroSection
-                initialHeroSlides={initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null}
-                onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
-              />
-
-              {/* Shop New Arrivals (Responsive 4-col/2-col grid with veyncult styling) */}
-              <NewArrivals
-                activeSizeCardKey={activeDesktopSizeCardKey}
-                onSizeCardChange={setActiveDesktopSizeCardKey}
-                canFetch={heroPrimaryImageReady}
-                onDataReady={handleNewArrivalsReady}
-              />
-
-              {/* Editorial Campaign Image Banner positioned right below SHOP NEW ARRIVALS View all button */}
-              <ImageBanner
-                targetSection="VEYN-SELECTS"
-                canFetch={heroPrimaryImageReady && newArrivalsReady}
-              />
-
-              {/* Fit Categories Showcase (BAGGY, BOOTCUT, WIDE, STRAIGHT swipeable rows with 6 cards & View all) */}
-              <CategoryFits
-                activeSizeCardKey={activeDesktopSizeCardKey}
-                onSizeCardChange={setActiveDesktopSizeCardKey}
-                canFetch={heroPrimaryImageReady && newArrivalsReady}
-              />
-            </>
-          )}
-        </div>
-
-        {/* 6. Modern VEYNCORE Footer */}
-        <Footer showBanner={false} activeMainCategory={activeCategory} />
-      </main>
-    </>
+      {/* 6. Modern VEYNCORE Footer */}
+      <Footer showBanner={false} activeMainCategory={activeCategory} />
+    </main>
   );
 }

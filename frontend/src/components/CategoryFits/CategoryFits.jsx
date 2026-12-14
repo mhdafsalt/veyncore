@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
-import MobileQuickBuyDrawer from '@/components/QuickBuy/MobileQuickBuyDrawer';
+import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
@@ -755,11 +755,11 @@ export default function CategoryFits({
         const productsPromise = latestProducts && !forceRefresh
           ? Promise.resolve(latestProducts)
           : fetchProductsWithRetry(
-              `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100`,
+              `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100&view=cards`,
               {
                 forceRefresh,
                 signal: controller.signal,
-                fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=100`,
+                fallbackUrl: `https://api.veyncore.in/api/products?category=VEYN-SELECTS&limit=100&view=cards`,
               }
             ).catch(() => []);
 

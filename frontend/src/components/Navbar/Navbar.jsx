@@ -49,7 +49,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
     const fetchSearchData = async () => {
       try {
-        const prodData = await fetchProducts(`${API_BASE_URL}/api/products?limit=16`, {
+        const prodData = await fetchProducts(`${API_BASE_URL}/api/products?limit=16&view=cards`, {
           timeoutMs: 10000,
           maxAttempts: 3,
           retryOnEmpty: false,
@@ -108,7 +108,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
     setIsSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?search=${encodeURIComponent(query)}&limit=12`);
+        const res = await fetch(`${API_BASE_URL}/api/products?search=${encodeURIComponent(query)}&limit=12&view=cards`);
         const json = await res.json();
         if (res.ok && json.success && Array.isArray(json.data)) {
           const formatted = json.data.map((p) => {
@@ -397,6 +397,8 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
               className="navbar__logo-img"
               width="121"
               height="16"
+              fetchPriority="high"
+              decoding="sync"
             />
           </Link>
         </div>

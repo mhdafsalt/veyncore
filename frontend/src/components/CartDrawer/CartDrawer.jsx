@@ -67,7 +67,7 @@ export default function CartDrawer() {
 
     const fetchDynamicCatalog = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?limit=24`, {
+        const res = await fetch(`${API_BASE_URL}/api/products?limit=24&view=cards`, {
           signal: controller.signal,
         });
         const json = await res.json();
