@@ -15,6 +15,25 @@ import {
   buildBreadcrumbSchema,
 } from '@/lib/seoSchema';
 
+function isLaunchSaleCurrentlyActive(sale) {
+  if (!sale || typeof sale !== 'object') return false;
+  if (sale.status && sale.status !== 'active') return false;
+  const nowMs = Date.now();
+  if (sale.startDateTime && new Date(sale.startDateTime).getTime() > nowMs) return false;
+  if (sale.endDateTime && new Date(sale.endDateTime).getTime() <= nowMs) return false;
+  return true;
+}
+
+function toNumericRupeePrice(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
 
@@ -127,8 +146,11 @@ export async function generateMetadata({ params }) {
     (img) => Boolean(img) && isRasterOrVectorImageUrl(img)
   );
   const primaryImageUrl = rawImages.length > 0 ? toAbsoluteSiteUrl(rawImages[0]) : OG_IMAGE_URL;
+  const validMetaSale = isLaunchSaleCurrentlyActive(product.activeLaunchSale)
+    ? product.activeLaunchSale
+    : null;
   const activePrice =
-    Number(product.activeLaunchSale?.discountedPrice ?? product.salePrice ?? product.price) || 0;
+    toNumericRupeePrice(validMetaSale?.discountedPrice ?? product.price ?? product.salePrice) || 0;
   const subLabel = product.subCategory || (isObject ? 'Lifestyle Accessory' : product.fit || 'Contemporary Fit');
   const description = isObject
     ? `${product.title} — ${subLabel} from the VEYN-OBJECTS collection by VEYNCORE. Curated watches, shades, and lifestyle accessories. Order via WhatsApp with UPI or Cash on Delivery.`
@@ -285,8 +307,13 @@ export default async function ProductDetailPage({ params }) {
     );
   }
 
-  // Use backend embedded sale if present, otherwise use parallel resolved sale
-  const activeLaunchSale = product?.activeLaunchSale || initialSaleResult;
+  // Use backend embedded sale if present and still active, otherwise parallel resolved active sale
+  const rawLaunchSale = product?.activeLaunchSale || initialSaleResult;
+  const activeLaunchSale = isLaunchSaleCurrentlyActive(rawLaunchSale) ? rawLaunchSale : null;
+  const sanitizedProduct =
+    product?.activeLaunchSale && !isLaunchSaleCurrentlyActive(product.activeLaunchSale)
+      ? { ...product, activeLaunchSale: null }
+      : product;
 
   const initialCat =
     product?.isObject || product?.category === 'VEYN-OBJECTS'
@@ -304,7 +331,7 @@ export default async function ProductDetailPage({ params }) {
   const schemaImages = uniqueProductImages.length > 0 ? uniqueProductImages : [OG_IMAGE_URL];
 
   const priceValue =
-    Number(activeLaunchSale?.discountedPrice ?? activeLaunchSale?.salePrice ?? product.price) || 0;
+    toNumericRupeePrice(activeLaunchSale?.discountedPrice ?? product.price ?? product.salePrice) || 0;
   const inStock = computeInventorySummary(product).inStock;
   const categoryPath = product.subCategory ? `${initialCat} > ${product.subCategory}` : initialCat;
   const collectionUrl = initialCat === 'VEYN-OBJECTS' ? `${SITE_URL}/veyn-objects` : `${SITE_URL}/`;
@@ -360,7 +387,7 @@ export default async function ProductDetailPage({ params }) {
       <StoreHeader initialCategory={initialCat} />
 
       {/* 2. Product Details Component */}
-      <ProductDetail product={product} activeLaunchSale={activeLaunchSale} />
+      <ProductDetail product={sanitizedProduct} activeLaunchSale={activeLaunchSale} />
 
       {/* 3. Modern VEYNCORE Footer */}
       <Footer />

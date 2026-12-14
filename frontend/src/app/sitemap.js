@@ -89,7 +89,7 @@ export default async function sitemap() {
         productRoutes = data.data
           .filter((p) => p.handle)
           .map((p) => ({
-            url: `${BASE_URL}/products/${p.handle}`,
+            url: `${BASE_URL}/products/${encodeURIComponent(p.handle)}`,
             lastModified: p.updatedAt ? new Date(p.updatedAt) : new Date(),
             changeFrequency: 'weekly',
             priority: 0.8,
