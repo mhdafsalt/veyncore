@@ -3,6 +3,7 @@ import {
   getProducts,
   getAdminProducts,
   getProductByHandleOrId,
+  getRelatedProducts,
   createProduct,
   updateProduct,
   publishProductNow,
@@ -22,6 +23,7 @@ router.all('/cron/publish-scheduled', publishScheduledProductsCron);
 
 // Public routes (used by storefront & catalog — enforces publishStatus eligibility)
 router.get('/', getProducts);
+router.get('/:handleOrId/related', getRelatedProducts);
 router.get('/:handleOrId', getProductByHandleOrId);
 
 // Admin-protected mutation routes

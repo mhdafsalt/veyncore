@@ -39,6 +39,14 @@ import {
   resolveEffectiveProductBadge,
   applyEffectiveProductTagline,
 } from '../utils/newTagUtils.js';
+import {
+  extractProductTaxonomy,
+  buildCategoryStemPattern,
+  selectRelatedProducts,
+} from '../utils/relatedProductsUtils.js';
+
+const CARD_VIEW_FIELDS =
+  '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock featured sortOrder optionalAccessories';
 
 const collectColorMediaAssets = (colorVariants = []) => {
   const assets = [];
@@ -669,8 +677,6 @@ export const getProducts = async (req, res) => {
     const requestedLimit = parseInt(limit, 10);
 
     const isCardView = view === 'cards';
-    const CARD_VIEW_FIELDS =
-      '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock sortOrder optionalAccessories';
 
     if (isNewArrivalsQuery) {
       const newArrivalsLimit = Math.min(
@@ -769,6 +775,133 @@ export const getProducts = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve products.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * GET /api/products/:handleOrId/related
+ * Returns same-category & subcategory-prioritized recommendations excluding the viewed item
+ */
+export const getRelatedProducts = async (req, res) => {
+  try {
+    await connectDB();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is not ready. Please try again shortly.',
+        error: 'DATABASE_DISCONNECTED',
+      });
+    }
+
+    const { handleOrId } = req.params;
+    const requestedLimit = parseInt(req.query.limit, 10);
+    const limit = Math.max(1, Math.min(12, Number.isFinite(requestedLimit) ? requestedLimit : 4));
+
+    if (!handleOrId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Product handle or ID is required.',
+      });
+    }
+
+    const rawParam = String(handleOrId).trim();
+    let decodedParam = rawParam;
+    try {
+      decodedParam = decodeURIComponent(rawParam).trim();
+    } catch {
+      // keep rawParam
+    }
+
+    const sourceProjection = '_id handle category isObject subCategory fit swipeCategory';
+    let sourceProduct = await Product.findOne({
+      handle: rawParam.toLowerCase(),
+      isDeleted: { $ne: true },
+    })
+      .select(sourceProjection)
+      .lean();
+
+    if (!sourceProduct && decodedParam.toLowerCase() !== rawParam.toLowerCase()) {
+      sourceProduct = await Product.findOne({
+        handle: decodedParam.toLowerCase(),
+        isDeleted: { $ne: true },
+      })
+        .select(sourceProjection)
+        .lean();
+    }
+
+    if (!sourceProduct && mongoose.Types.ObjectId.isValid(rawParam)) {
+      sourceProduct = await Product.findOne({ _id: rawParam, isDeleted: { $ne: true } })
+        .select(sourceProjection)
+        .lean();
+    }
+
+    if (!sourceProduct) {
+      return res.status(404).json({
+        success: false,
+        message: 'Product not found.',
+      });
+    }
+
+    const now = new Date();
+    const taxonomy = extractProductTaxonomy(sourceProduct);
+    const andConditions = [
+      { _id: { $ne: sourceProduct._id } },
+      buildPublicProductVisibilityFilter(now),
+      taxonomy.isObject
+        ? { $or: [{ category: 'VEYN-OBJECTS' }, { isObject: true }] }
+        : { category: 'VEYN-SELECTS', isObject: { $ne: true } },
+    ];
+
+    if (taxonomy.primaryRaw) {
+      const stem = buildCategoryStemPattern(taxonomy.primaryRaw);
+      if (stem) {
+        const stemRegex = new RegExp(stem, 'i');
+        andConditions.push({
+          $or: [
+            { subCategory: stemRegex },
+            { fit: stemRegex },
+            { swipeCategory: stemRegex },
+          ],
+        });
+      }
+    }
+
+    const candidateLimit = Math.min(48, Math.max(24, limit * 6));
+    const rawCandidates = await Product.find({ $and: andConditions })
+      .select(CARD_VIEW_FIELDS)
+      .sort({ inStock: -1, featured: -1, sortOrder: 1, publishedAt: -1, createdAt: -1, _id: -1 })
+      .limit(candidateLimit)
+      .lean();
+
+    const cleanedCandidates = rawCandidates
+      .filter((p) => isProductPubliclyVisible(p, now))
+      .map((p) => applyEffectiveProductTagline(sanitizePublicProductInventory(p), now));
+
+    const recommended = selectRelatedProducts(
+      sourceProduct,
+      cleanedCandidates,
+      limit,
+      (p) => {
+        const inv = computeInventorySummary(p);
+        return Boolean(inv.inStock && inv.totalAvailableStock > 0);
+      }
+    );
+
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    return res.status(200).json({
+      success: true,
+      count: recommended.length,
+      data: recommended,
+    });
+  } catch (error) {
+    console.error('[Product Controller] Error fetching related products:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve related products.',
       error: error.message,
     });
   }

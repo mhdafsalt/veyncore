@@ -313,3 +313,132 @@ export function matchProductCategory(product, targetCategory) {
 
   return false;
 }
+
+const toSingularToken = (value = '') => {
+  const slug = toCategorySlug(value);
+  if (!slug) return '';
+  if (slug.length > 4 && slug.endsWith('ies')) {
+    return `${slug.slice(0, -3)}y`;
+  }
+  if (
+    slug.length > 4 &&
+    slug.endsWith('es') &&
+    (slug.endsWith('ches') ||
+      slug.endsWith('shes') ||
+      slug.endsWith('xes') ||
+      slug.endsWith('zes') ||
+      slug.endsWith('sses') ||
+      slug.endsWith('tches'))
+  ) {
+    return slug.slice(0, -2);
+  }
+  if (slug.length > 3 && slug.endsWith('s') && !slug.endsWith('ss')) {
+    return slug.slice(0, -1);
+  }
+  return slug;
+};
+
+const getProductTaxonomyTokens = (product = {}) => {
+  const isObject = Boolean(
+    product?.isObject || String(product?.category || '').toUpperCase().trim() === 'VEYN-OBJECTS'
+  );
+  const subToken = toSingularToken(product?.subCategory);
+  const fitToken = toSingularToken(product?.fit);
+  const swipeToken = toSingularToken(product?.swipeCategory);
+  const primaryToken = subToken || fitToken || swipeToken || '';
+  const secondaryToken =
+    (fitToken && fitToken !== primaryToken && fitToken) ||
+    (swipeToken && swipeToken !== primaryToken && swipeToken) ||
+    '';
+
+  return {
+    isObject,
+    primaryToken,
+    secondaryToken,
+    allTokens: new Set([subToken, fitToken, swipeToken].filter(Boolean)),
+  };
+};
+
+/**
+ * Filters, ranks, and limits same-category related products for a source product.
+ * Guarantees strict division + category isolation, excludes the current product,
+ * deduplicates, prioritizes secondary subcategory & in-stock & featured items deterministically.
+ */
+export function filterAndRankRelatedProducts(
+  sourceProduct,
+  candidates = [],
+  limit = 4,
+  isAvailableFn = null
+) {
+  if (!sourceProduct || !Array.isArray(candidates) || candidates.length === 0) {
+    return [];
+  }
+
+  const maxItems = Math.max(1, Math.min(12, Number(limit) || 4));
+  const sourceId = sourceProduct?._id || sourceProduct?.id ? String(sourceProduct._id || sourceProduct.id) : '';
+  const sourceHandle = String(sourceProduct?.handle || '').trim().toLowerCase();
+  const sourceTax = getProductTaxonomyTokens(sourceProduct);
+
+  const seen = new Set();
+  const scored = [];
+
+  for (const cand of candidates) {
+    if (!cand) continue;
+    const candId = cand._id || cand.id ? String(cand._id || cand.id) : '';
+    const candHandle = String(cand.handle || '').trim().toLowerCase();
+
+    if ((sourceId && candId && candId === sourceId) || (sourceHandle && candHandle && candHandle === sourceHandle)) {
+      continue;
+    }
+
+    const dedupeKey = candId || candHandle;
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+
+    const candTax = getProductTaxonomyTokens(cand);
+    if (candTax.isObject !== sourceTax.isObject) continue;
+
+    let matchTier = 0;
+    if (sourceTax.primaryToken) {
+      if (!candTax.allTokens.has(sourceTax.primaryToken)) {
+        continue;
+      }
+      matchTier =
+        sourceTax.secondaryToken && candTax.allTokens.has(sourceTax.secondaryToken) ? 2 : 1;
+    } else {
+      matchTier = 1;
+    }
+
+    seen.add(dedupeKey);
+
+    const available =
+      typeof isAvailableFn === 'function' ? Boolean(isAvailableFn(cand)) : cand.inStock !== false;
+    const featured = Boolean(cand.featured);
+    const sortOrder =
+      cand.sortOrder !== undefined && cand.sortOrder !== null && Number.isFinite(Number(cand.sortOrder))
+        ? Number(cand.sortOrder)
+        : Number.MAX_SAFE_INTEGER;
+    const tsRaw = cand.publishedAt || cand.createdAt;
+    const ts = tsRaw ? new Date(tsRaw).getTime() : 0;
+
+    scored.push({
+      cand,
+      matchTier,
+      available,
+      featured,
+      sortOrder,
+      ts: Number.isFinite(ts) ? ts : 0,
+      dedupeKey,
+    });
+  }
+
+  scored.sort((a, b) => {
+    if (b.matchTier !== a.matchTier) return b.matchTier - a.matchTier;
+    if (b.available !== a.available) return b.available ? 1 : -1;
+    if (b.featured !== a.featured) return b.featured ? 1 : -1;
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    if (b.ts !== a.ts) return b.ts - a.ts;
+    return b.dedupeKey.localeCompare(a.dedupeKey);
+  });
+
+  return scored.slice(0, maxItems).map((item) => item.cand);
+}

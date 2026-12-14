@@ -6,6 +6,7 @@ import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
 import SubCategories from '@/components/SubCategories/SubCategories';
 import Footer from '@/components/Footer/Footer';
+import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
 import { seedAllHeroSlidesCache } from '@/lib/siteContentCache';
 import {
@@ -13,6 +14,9 @@ import {
   cancelCategoryHeroTransition,
   useCategoryHeroTransition,
 } from '@/lib/categoryHeroTransition';
+
+// Plays non-blocking intro reveal once per browser session load without blocking route switches
+let hasIntroPlayed = false;
 
 /**
  * Unified StoreFront Component
@@ -41,7 +45,13 @@ export default function StoreFront({
   const router = useRouter();
   const pathname = usePathname();
   const [activeCategory, setActiveCategory] = useState(initialCategory);
+  const [showIntroOverlay, setShowIntroOverlay] = useState(() => !hasIntroPlayed);
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
+
+  const handleIntroComplete = useCallback(() => {
+    hasIntroPlayed = true;
+    setShowIntroOverlay(false);
+  }, []);
   const activeHeroTransition = useCategoryHeroTransition();
   const latchedSteadyCategoryRef = useRef(null);
   const userSwitchedCategoryRef = useRef(false);
@@ -135,52 +145,55 @@ export default function StoreFront({
   );
 
   return (
-    <main>
-      {/* 1. Navbar (Permanently Sticky at top: 0) */}
-      <Navbar
-        activeMainCategory={activeCategory}
-        onSelectCategory={handleSelectCategory}
-      />
+    <>
+      {showIntroOverlay && <VeyncoreLoader onComplete={handleIntroComplete} />}
+      <main>
+        {/* 1. Navbar (Permanently Sticky at top: 0) */}
+        <Navbar
+          activeMainCategory={activeCategory}
+          onSelectCategory={handleSelectCategory}
+        />
 
-      {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
-      <MainCategories
-        activeCategory={activeCategory}
-        onSelectCategory={handleSelectCategory}
-      />
+        {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
+        <MainCategories
+          activeCategory={activeCategory}
+          onSelectCategory={handleSelectCategory}
+        />
 
-      {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation) */}
-      <SubCategories
-        activeMainCategory={activeCategory}
-        canFetchSecondary={true}
-        initialSubcategories={initialSubcategories}
-      />
+        {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation) */}
+        <SubCategories
+          activeMainCategory={activeCategory}
+          canFetchSecondary={true}
+          initialSubcategories={initialSubcategories}
+        />
 
-      {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS */}
-      <div
-        key={activeCategory}
-        className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
-      >
-        {activeCategory === 'VEYN-OBJECTS'
-          ? renderObjects &&
-            renderObjects({
-              activeSizeCardKey: activeDesktopSizeCardKey,
-              onSizeCardChange: setActiveDesktopSizeCardKey,
-              initialHeroSlides: initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
-              initialObjectsProducts,
-              onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-            })
-          : renderSelects &&
-            renderSelects({
-              initialHeroSlides: initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
-              activeSizeCardKey: activeDesktopSizeCardKey,
-              onSizeCardChange: setActiveDesktopSizeCardKey,
-              onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-              onNewArrivalsReady: handleNewArrivalsReady,
-            })}
-      </div>
+        {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS */}
+        <div
+          key={activeCategory}
+          className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
+        >
+          {activeCategory === 'VEYN-OBJECTS'
+            ? renderObjects &&
+              renderObjects({
+                activeSizeCardKey: activeDesktopSizeCardKey,
+                onSizeCardChange: setActiveDesktopSizeCardKey,
+                initialHeroSlides: initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
+                initialObjectsProducts,
+                onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+              })
+            : renderSelects &&
+              renderSelects({
+                initialHeroSlides: initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
+                activeSizeCardKey: activeDesktopSizeCardKey,
+                onSizeCardChange: setActiveDesktopSizeCardKey,
+                onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+                onNewArrivalsReady: handleNewArrivalsReady,
+              })}
+        </div>
 
-      {/* 6. Modern VEYNCORE Footer */}
-      <Footer showBanner={false} activeMainCategory={activeCategory} />
-    </main>
+        {/* 6. Modern VEYNCORE Footer */}
+        <Footer showBanner={false} activeMainCategory={activeCategory} />
+      </main>
+    </>
   );
 }

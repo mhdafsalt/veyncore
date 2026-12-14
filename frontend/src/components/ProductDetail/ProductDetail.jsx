@@ -14,6 +14,7 @@ import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/o
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
+import { filterAndRankRelatedProducts } from '@/lib/categoryFilterUtils';
 import {
   prepareYmalForwardNavigation,
   notifyProductDetailCommitted,
@@ -184,17 +185,51 @@ const StructuredDescription = ({ text }) => {
 
 const EMPTY_ARRAY = [];
 
-const pickRelatedFromList = (list, currentHandle) => {
-  if (!Array.isArray(list) || list.length === 0) return [];
-  return list.filter((p) => p && p.handle && p.handle !== currentHandle).slice(0, 4);
+const RELATED_PRODUCTS_LIMIT = 4;
+
+const isRelatedCandidateAvailable = (cand) => {
+  const inv = computeInventorySummary(cand);
+  return Boolean(inv.inStock && inv.totalAvailableStock > 0);
 };
 
-const getCachedRelatedProducts = (category, currentHandle) => {
-  const cat = category || 'VEYN-SELECTS';
-  const primaryUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=8`;
-  const catalogUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=100`;
-  const cached = getCachedProducts(primaryUrl) || getCachedProducts(catalogUrl);
-  return pickRelatedFromList(cached, currentHandle);
+const getRelatedEndpointUrl = (product) => {
+  const lookup = product?.handle || product?._id || product?.id;
+  if (!lookup) return '';
+  return `${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}/related?limit=${RELATED_PRODUCTS_LIMIT}`;
+};
+
+const getCachedRelatedState = (product) => {
+  if (!product) return { exactHit: false, items: [] };
+  const exactUrl = getRelatedEndpointUrl(product);
+  const exactCached = exactUrl ? getCachedProducts(exactUrl) : null;
+  if (Array.isArray(exactCached)) {
+    return {
+      exactHit: true,
+      items: filterAndRankRelatedProducts(
+        product,
+        exactCached,
+        RELATED_PRODUCTS_LIMIT,
+        isRelatedCandidateAvailable
+      ),
+    };
+  }
+
+  const cat = product.category || (product.isObject ? 'VEYN-OBJECTS' : 'VEYN-SELECTS');
+  const catalogCardUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=100&view=cards`;
+  const catalogFullUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=100`;
+  const catalogCached = getCachedProducts(catalogCardUrl) || getCachedProducts(catalogFullUrl);
+  if (Array.isArray(catalogCached) && catalogCached.length > 0) {
+    return {
+      exactHit: false,
+      items: filterAndRankRelatedProducts(
+        product,
+        catalogCached,
+        RELATED_PRODUCTS_LIMIT,
+        isRelatedCandidateAvailable
+      ),
+    };
+  }
+  return { exactHit: false, items: [] };
 };
 
 const lockPageScroll = () => {
@@ -1496,27 +1531,28 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     setMobileOpenSection((prev) => (prev === key ? null : key));
   };
 
-  // Get Related Products dynamically from MongoDB using shared memory-cached productsApi
-  // to avoid delayed rendering, redundant API requests, or layout pop-in on Back navigation
-  const [relatedProducts, setRelatedProducts] = useState(() =>
-    getCachedRelatedProducts(initialProduct?.category, initialProduct?.handle)
+  // Get Related Products dynamically from category-matched backend endpoint using shared memory cache
+  const [relatedProducts, setRelatedProducts] = useState(
+    () => getCachedRelatedState(initialProduct).items
   );
 
   useEffect(() => {
     if (!product) return undefined;
     let isMounted = true;
-    const cat = product.category || 'VEYN-SELECTS';
-    const currentHandle = product.handle;
 
-    const cachedMatch = getCachedRelatedProducts(cat, currentHandle);
-    if (cachedMatch.length > 0) {
-      setRelatedProducts(cachedMatch);
+    const cachedState = getCachedRelatedState(product);
+    setRelatedProducts(cachedState.items);
+
+    if (cachedState.exactHit) {
       return undefined;
     }
 
+    const relatedUrl = getRelatedEndpointUrl(product);
+    if (!relatedUrl) return undefined;
+
+    const lookup = product.handle || product._id || product.id;
+    const fallbackUrl = `https://api.veyncore.in/api/products/${encodeURIComponent(lookup)}/related?limit=${RELATED_PRODUCTS_LIMIT}`;
     const controller = new AbortController();
-    const relatedUrl = `${API_BASE_URL}/api/products?category=${encodeURIComponent(cat)}&limit=8`;
-    const fallbackUrl = `https://api.veyncore.in/api/products?category=${encodeURIComponent(cat)}&limit=8`;
 
     fetchProducts(relatedUrl, {
       maxAttempts: 3,
@@ -1525,9 +1561,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       fallbackUrl,
     })
       .then((list) => {
-        if (!isMounted) return;
-        const filtered = pickRelatedFromList(list, currentHandle);
-        setRelatedProducts(filtered);
+        if (!isMounted || !Array.isArray(list)) return;
+        const matched = filterAndRankRelatedProducts(
+          product,
+          list,
+          RELATED_PRODUCTS_LIMIT,
+          isRelatedCandidateAvailable
+        );
+        setRelatedProducts(matched);
       })
       .catch(() => {
         // Silently ignore abort/network errors
@@ -1537,7 +1578,16 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       isMounted = false;
       controller.abort();
     };
-  }, [product?.handle, product?.category]);
+  }, [
+    product?._id,
+    product?.id,
+    product?.handle,
+    product?.category,
+    product?.isObject,
+    product?.subCategory,
+    product?.fit,
+    product?.swipeCategory,
+  ]);
 
   // Keyboard escape for Size Modal
   useEffect(() => {
@@ -2571,6 +2621,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       height={400}
                       className="product-related-card__image"
                       loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src =
+                          rel.isObject || rel.category === 'VEYN-OBJECTS'
+                            ? '/images/hero/hero-card-3.jpg'
+                            : '/images/products/artic-blue-wide.jpg';
+                      }}
                     />
                     {relBadge && (
                       <span
