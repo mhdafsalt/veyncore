@@ -42,7 +42,8 @@ export default function ObjectsHero({
   const [primaryImageReady, setPrimaryImageReady] = useState(false);
 
   const pathname = usePathname();
-  const primaryImgRef = useRef(null);
+  const visibleImgRefs = useRef({});
+  const settledVisibleSlotsRef = useRef(new Set());
   const trackRef = useRef(null);
   const slidesNotifiedRef = useRef(false);
   const imageNotifiedRef = useRef(false);
@@ -63,6 +64,34 @@ export default function ObjectsHero({
     }
   }, [onHeroPrimaryImageReady]);
 
+  const markVisibleSlotSettled = useCallback(
+    (slotIdx, imgEl = null) => {
+      if (imageNotifiedRef.current) return;
+      const totalSlides = Array.isArray(images) ? images.length : 0;
+      const neededCount = totalSlides > 0 ? Math.min(totalSlides, getVisibleHeroSlideCount()) : 0;
+      if (neededCount === 0) {
+        notifyPrimaryImageReady();
+        return;
+      }
+
+      const completeSlot = () => {
+        if (imageNotifiedRef.current) return;
+        settledVisibleSlotsRef.current.add(slotIdx);
+        for (let i = 0; i < neededCount; i += 1) {
+          if (!settledVisibleSlotsRef.current.has(i)) return;
+        }
+        notifyPrimaryImageReady();
+      };
+
+      if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && typeof imgEl.decode === 'function') {
+        imgEl.decode().catch(() => {}).finally(completeSlot);
+      } else {
+        completeSlot();
+      }
+    },
+    [images, notifyPrimaryImageReady]
+  );
+
   useEffect(() => {
     if (images && images.length > 0) {
       notifySlidesReady();
@@ -70,11 +99,15 @@ export default function ObjectsHero({
   }, [images, notifySlidesReady]);
 
   useEffect(() => {
-    const imgEl = primaryImgRef.current;
-    if (imgEl && imgEl.complete) {
-      notifyPrimaryImageReady();
+    const totalSlides = Array.isArray(images) ? images.length : 0;
+    const neededCount = totalSlides > 0 ? Math.min(totalSlides, getVisibleHeroSlideCount()) : 0;
+    for (let i = 0; i < neededCount; i += 1) {
+      const imgEl = visibleImgRefs.current[i];
+      if (imgEl && imgEl.complete) {
+        markVisibleSlotSettled(i, imgEl);
+      }
     }
-  }, [images, notifyPrimaryImageReady]);
+  }, [images, markVisibleSlotSettled]);
 
   // Fetch dynamic hero slides via decoupled shared cache
   useEffect(() => {
@@ -306,6 +339,7 @@ export default function ObjectsHero({
           >
             {extendedSlides.map((item, idx) => {
               const isLCP = idx === 0;
+              const isInitialVisibleSlot = idx >= 0 && idx < Math.min(3, baseCount);
               const isNearVisible =
                 idx >= currentIndex && idx <= currentIndex + itemsPerView;
               const isVisibleTransitionTarget =
@@ -313,7 +347,10 @@ export default function ObjectsHero({
                 idx >= currentIndex &&
                 idx < currentIndex + transitionVisibleCount;
               const shouldEagerLoad =
-                isLCP || isVisibleTransitionTarget || (primaryImageReady && isNearVisible);
+                isLCP ||
+                isInitialVisibleSlot ||
+                isVisibleTransitionTarget ||
+                (primaryImageReady && isNearVisible);
               const { src, srcSet, sizes } = buildHeroImageSources(item.image);
 
               return (
@@ -327,7 +364,13 @@ export default function ObjectsHero({
                     aria-label={item.alt || item.title || 'VEYN-OBJECTS'}
                   >
                     <img
-                      ref={isLCP ? primaryImgRef : undefined}
+                      ref={
+                        isInitialVisibleSlot
+                          ? (el) => {
+                              visibleImgRefs.current[idx] = el;
+                            }
+                          : undefined
+                      }
                       src={src}
                       srcSet={srcSet}
                       sizes={sizes}
@@ -336,10 +379,22 @@ export default function ObjectsHero({
                       width={341}
                       height={405}
                       loading={shouldEagerLoad ? 'eager' : 'lazy'}
-                      fetchPriority={isLCP || isVisibleTransitionTarget ? 'high' : 'low'}
-                      decoding={isLCP ? 'sync' : isVisibleTransitionTarget ? 'auto' : 'async'}
-                      onLoad={isLCP ? notifyPrimaryImageReady : undefined}
-                      onError={isLCP ? notifyPrimaryImageReady : undefined}
+                      fetchPriority={
+                        isLCP || isVisibleTransitionTarget
+                          ? 'high'
+                          : isInitialVisibleSlot
+                          ? 'auto'
+                          : 'low'
+                      }
+                      decoding={isLCP ? 'sync' : 'async'}
+                      onLoad={
+                        isInitialVisibleSlot
+                          ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
+                          : undefined
+                      }
+                      onError={
+                        isInitialVisibleSlot ? () => markVisibleSlotSettled(idx, null) : undefined
+                      }
                     />
                   </Link>
                 </div>

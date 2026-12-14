@@ -55,6 +55,7 @@ export default function StoreFront({
   const [newArrivalsReady, setNewArrivalsReady] = useState(false);
   const activeHeroTransition = useCategoryHeroTransition();
   const latchedSteadyCategoryRef = useRef(null);
+  const userSwitchedCategoryRef = useRef(false);
   if (activeHeroTransition?.toSection === activeCategory) {
     latchedSteadyCategoryRef.current = activeCategory;
   } else if (latchedSteadyCategoryRef.current && latchedSteadyCategoryRef.current !== activeCategory) {
@@ -63,6 +64,7 @@ export default function StoreFront({
   const suppressWrapperFade =
     isLoading ||
     !hasIntroPlayed ||
+    !userSwitchedCategoryRef.current ||
     Boolean(activeHeroTransition) ||
     latchedSteadyCategoryRef.current === activeCategory;
 
@@ -136,6 +138,7 @@ export default function StoreFront({
   // Route-aware category switch preserving valid Next.js App Router history state
   const handleSelectCategory = useCallback(
     (catId) => {
+      userSwitchedCategoryRef.current = true;
       if (
         (activeCategory === 'VEYN-SELECTS' && catId === 'VEYN-OBJECTS') ||
         (activeCategory === 'VEYN-OBJECTS' && catId === 'VEYN-SELECTS')
@@ -154,11 +157,11 @@ export default function StoreFront({
 
   return (
     <>
-      {/* Veyncore Full-Screen Intro Loader - Reveals as soon as brand beat & Hero image settle */}
+      {/* Veyncore Full-Screen Intro Loader - Reveals as soon as brand beat & visible Hero images decode */}
       {isLoading && (
         <VeyncoreLoader
-          duration={320}
-          maxDuration={1000}
+          duration={280}
+          maxDuration={2500}
           isReady={heroPrimaryImageReady}
           onComplete={handleLoaderComplete}
         />

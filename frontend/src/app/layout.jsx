@@ -98,14 +98,6 @@ export default function RootLayout({ children }) {
           href="/images/veyncoreLogo_black.svg"
           fetchPriority="high"
         />
-        {/* Preload critical Inter Latin font file to eliminate font-swap layout shift */}
-        <link
-          rel="preload"
-          href="https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
         {/* Asynchronous Non-Render-Blocking Google Fonts */}
         <link
           rel="preload"

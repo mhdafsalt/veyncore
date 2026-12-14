@@ -184,4 +184,28 @@ export function optimizeImageUrl(url, width = 800) {
   return url;
 }
 
+const MISSING_LEGACY_BANNER_PATHS = new Set([
+  '/images/imagebanner.png',
+  '/images/imagebanner-mob.png',
+]);
+
+export function getBannerFallbackImage(isObjects = false) {
+  return isObjects ? '/images/hero/ObjectHero03.jpg' : '/images/hero/heroimg01.jpg';
+}
+
+/**
+ * Strips legacy placeholder paths that are absent from /public/images so components never trigger 404 requests.
+ */
+export function sanitizeBannerImageUrl(url, fallbackUrl = '') {
+  if (!url || typeof url !== 'string') return fallbackUrl;
+  const trimmed = url.trim();
+  if (!trimmed) return fallbackUrl;
+  const basePath = trimmed.split(/[?#]/)[0].trim().toLowerCase();
+  const normalizedPath = basePath.startsWith('/') ? basePath : `/${basePath}`;
+  if (MISSING_LEGACY_BANNER_PATHS.has(normalizedPath)) {
+    return fallbackUrl;
+  }
+  return trimmed;
+}
+
 export default optimizeImageUrl;

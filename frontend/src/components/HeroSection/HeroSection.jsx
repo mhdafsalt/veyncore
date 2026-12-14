@@ -42,7 +42,8 @@ export default function HeroSection({
   const [primaryImageReady, setPrimaryImageReady] = useState(false);
 
   const pathname = usePathname();
-  const primaryImgRef = useRef(null);
+  const visibleImgRefs = useRef({});
+  const settledVisibleSlotsRef = useRef(new Set());
   const trackRef = useRef(null);
   const slidesNotifiedRef = useRef(false);
   const imageNotifiedRef = useRef(false);
@@ -63,6 +64,34 @@ export default function HeroSection({
     }
   }, [onHeroPrimaryImageReady]);
 
+  const markVisibleSlotSettled = useCallback(
+    (slotIdx, imgEl = null) => {
+      if (imageNotifiedRef.current) return;
+      const totalSlides = Array.isArray(slides) ? slides.length : 0;
+      const neededCount = totalSlides > 0 ? Math.min(totalSlides, getVisibleHeroSlideCount()) : 0;
+      if (neededCount === 0) {
+        notifyPrimaryImageReady();
+        return;
+      }
+
+      const completeSlot = () => {
+        if (imageNotifiedRef.current) return;
+        settledVisibleSlotsRef.current.add(slotIdx);
+        for (let i = 0; i < neededCount; i += 1) {
+          if (!settledVisibleSlotsRef.current.has(i)) return;
+        }
+        notifyPrimaryImageReady();
+      };
+
+      if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && typeof imgEl.decode === 'function') {
+        imgEl.decode().catch(() => {}).finally(completeSlot);
+      } else {
+        completeSlot();
+      }
+    },
+    [slides, notifyPrimaryImageReady]
+  );
+
   // Ensure initial slides callback fires promptly when SSR or cached slides are already available
   useEffect(() => {
     if (slides && slides.length > 0) {
@@ -70,13 +99,17 @@ export default function HeroSection({
     }
   }, [slides, notifySlidesReady]);
 
-  // Check if SSR-rendered primary Hero image already finished loading/settling before hydration
+  // Check if SSR-rendered visible Hero images already finished loading before hydration
   useEffect(() => {
-    const imgEl = primaryImgRef.current;
-    if (imgEl && imgEl.complete) {
-      notifyPrimaryImageReady();
+    const totalSlides = Array.isArray(slides) ? slides.length : 0;
+    const neededCount = totalSlides > 0 ? Math.min(totalSlides, getVisibleHeroSlideCount()) : 0;
+    for (let i = 0; i < neededCount; i += 1) {
+      const imgEl = visibleImgRefs.current[i];
+      if (imgEl && imgEl.complete) {
+        markVisibleSlotSettled(i, imgEl);
+      }
     }
-  }, [slides, notifyPrimaryImageReady]);
+  }, [slides, markVisibleSlotSettled]);
 
   // Fetch / validate Hero slides via decoupled shared cache (AbortController never aborts shared request)
   useEffect(() => {
@@ -304,6 +337,7 @@ export default function HeroSection({
           >
             {extendedSlides.map((slide, idx) => {
               const isLCP = idx === 0;
+              const isInitialVisibleSlot = idx >= 0 && idx < Math.min(3, baseCount);
               const isNearVisible =
                 idx >= currentIndex && idx <= currentIndex + itemsPerView;
               const isVisibleTransitionTarget =
@@ -311,7 +345,10 @@ export default function HeroSection({
                 idx >= currentIndex &&
                 idx < currentIndex + transitionVisibleCount;
               const shouldEagerLoad =
-                isLCP || isVisibleTransitionTarget || (primaryImageReady && isNearVisible);
+                isLCP ||
+                isInitialVisibleSlot ||
+                isVisibleTransitionTarget ||
+                (primaryImageReady && isNearVisible);
               const { src, srcSet, sizes } = buildHeroImageSources(slide.image);
 
               return (
@@ -325,7 +362,13 @@ export default function HeroSection({
                     aria-label={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                   >
                     <img
-                      ref={isLCP ? primaryImgRef : undefined}
+                      ref={
+                        isInitialVisibleSlot
+                          ? (el) => {
+                              visibleImgRefs.current[idx] = el;
+                            }
+                          : undefined
+                      }
                       src={src}
                       srcSet={srcSet}
                       sizes={sizes}
@@ -334,10 +377,22 @@ export default function HeroSection({
                       width={341}
                       height={405}
                       loading={shouldEagerLoad ? 'eager' : 'lazy'}
-                      fetchPriority={isLCP || isVisibleTransitionTarget ? 'high' : 'low'}
-                      decoding={isLCP ? 'sync' : isVisibleTransitionTarget ? 'auto' : 'async'}
-                      onLoad={isLCP ? notifyPrimaryImageReady : undefined}
-                      onError={isLCP ? notifyPrimaryImageReady : undefined}
+                      fetchPriority={
+                        isLCP || isVisibleTransitionTarget
+                          ? 'high'
+                          : isInitialVisibleSlot
+                          ? 'auto'
+                          : 'low'
+                      }
+                      decoding={isLCP ? 'sync' : 'async'}
+                      onLoad={
+                        isInitialVisibleSlot
+                          ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
+                          : undefined
+                      }
+                      onError={
+                        isInitialVisibleSlot ? () => markVisibleSlotSettled(idx, null) : undefined
+                      }
                     />
                   </Link>
                 </div>

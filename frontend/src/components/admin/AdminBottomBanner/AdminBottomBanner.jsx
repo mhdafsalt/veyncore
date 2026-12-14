@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import AdminImageUploader from '../AdminImageUploader/AdminImageUploader';
+import { getBannerFallbackImage, sanitizeBannerImageUrl } from '@/lib/imageUtils';
 import './AdminBottomBanner.css';
 
 export default function AdminBottomBanner({
@@ -20,16 +21,16 @@ export default function AdminBottomBanner({
   }, [initialSection]);
 
   const [selectsForm, setSelectsForm] = useState({
-    imageDesktop: '/images/ImageBanner.png',
-    imageMobile: '/images/ImageBanner-Mob.png',
+    imageDesktop: getBannerFallbackImage(false),
+    imageMobile: getBannerFallbackImage(false),
     altText: 'VEYNCORE Denim Campaign',
     buttonLink: '/collections/all-drops',
     active: true,
   });
 
   const [objectsForm, setObjectsForm] = useState({
-    imageDesktop: '/images/hero/ObjectHero03.jpg',
-    imageMobile: '/images/hero/ObjectHero03.jpg',
+    imageDesktop: getBannerFallbackImage(true),
+    imageMobile: getBannerFallbackImage(true),
     altText: 'VEYN-OBJECTS Artifacts Campaign',
     buttonLink: '/collections/objects-drops',
     active: true,
@@ -39,8 +40,8 @@ export default function AdminBottomBanner({
   useEffect(() => {
     if (bannerData) {
       setSelectsForm({
-        imageDesktop: bannerData.imageDesktop || '/images/ImageBanner.png',
-        imageMobile: bannerData.imageMobile || '/images/ImageBanner-Mob.png',
+        imageDesktop: sanitizeBannerImageUrl(bannerData.imageDesktop, getBannerFallbackImage(false)),
+        imageMobile: sanitizeBannerImageUrl(bannerData.imageMobile, getBannerFallbackImage(false)),
         altText: bannerData.altText || 'VEYNCORE Denim Campaign',
         buttonLink: bannerData.buttonLink || '/collections/all-drops',
         active: bannerData.active !== false,
@@ -148,7 +149,7 @@ export default function AdminBottomBanner({
                 setCurrentForm((prev) => ({ ...prev, imageDesktop: newUrl }))
               }
               aspectRatio="1898/550"
-              placeholder={isObjects ? '/images/hero/ObjectHero03.jpg' : '/images/ImageBanner.png'}
+              placeholder={getBannerFallbackImage(isObjects)}
               required
               helpText="High-res horizontal banner matching VEYN-SELECTS size (1898x550 or 16:9 ratio recommended)."
             />
@@ -160,7 +161,7 @@ export default function AdminBottomBanner({
                 setCurrentForm((prev) => ({ ...prev, imageMobile: newUrl }))
               }
               aspectRatio="447/372"
-              placeholder={isObjects ? '/images/hero/ObjectHero03.jpg' : '/images/ImageBanner-Mob.png'}
+              placeholder={getBannerFallbackImage(isObjects)}
               required
               helpText="Vertical optimized image for smartphones and tablets (447x372 ratio recommended)."
             />
@@ -206,14 +207,13 @@ export default function AdminBottomBanner({
             <div className="admin-banner-preview">
               <img
                 src={
-                  currentForm.imageDesktop ||
-                  (isObjects ? '/images/hero/ObjectHero03.jpg' : '/images/ImageBanner.png')
+                  sanitizeBannerImageUrl(currentForm.imageDesktop, getBannerFallbackImage(isObjects))
                 }
                 alt="Banner Preview"
                 className="admin-banner-preview__img"
                 onError={(e) => {
                   e.target.onerror = null;
-                  e.target.src = isObjects ? '/images/hero/ObjectHero03.jpg' : '/images/ImageBanner.png';
+                  e.target.src = getBannerFallbackImage(isObjects);
                 }}
               />
             </div>

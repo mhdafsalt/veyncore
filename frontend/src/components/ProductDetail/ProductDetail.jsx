@@ -248,6 +248,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   productKey,
   productTitle,
   productBadge,
+  isAllSoldOut = false,
   productGif,
   productMediaType,
   productMedia,
@@ -1873,6 +1874,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
             productKey={galleryProductKey}
             productTitle={product?.title}
             productBadge={effectiveProductBadge}
+            isAllSoldOut={isAllSoldOut}
             productGif={hasColorSpecificImages ? '' : product?.productGif}
             productMediaType={hasColorSpecificImages ? '' : product?.productMediaType}
             productMedia={galleryProductMedia}

@@ -18,26 +18,38 @@ export default function VeyncoreLoader({
   const [minElapsed, setMinElapsed] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const finishedRef = useRef(false);
+  const completedCallbackRef = useRef(false);
   const completeTimerRef = useRef(null);
+  const originalOverflowRef = useRef('');
 
-  // Lock body scroll while loader is visible
+  // Lock body scroll while loader is blocking the screen (release as soon as fade begins)
   useEffect(() => {
-    const originalOverflow = document.body.style.overflow;
+    originalOverflowRef.current = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = originalOverflow;
+      document.body.style.overflow = originalOverflowRef.current;
       if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
     };
   }, []);
 
+  const finalizeUnmount = useCallback(() => {
+    if (completedCallbackRef.current) return;
+    completedCallbackRef.current = true;
+    if (completeTimerRef.current) {
+      clearTimeout(completeTimerRef.current);
+      completeTimerRef.current = null;
+    }
+    if (onComplete) onComplete();
+  }, [onComplete]);
+
   const handleFinish = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
+    document.body.style.overflow = originalOverflowRef.current;
     setIsFadingOut(true);
-    completeTimerRef.current = setTimeout(() => {
-      if (onComplete) onComplete();
-    }, 180);
-  }, [onComplete]);
+    // Safety fallback if CSS opacity transition doesn't fire (e.g. reduced motion or background tab)
+    completeTimerRef.current = setTimeout(finalizeUnmount, 320);
+  }, [finalizeUnmount]);
 
   useEffect(() => {
     const minTimer = setTimeout(() => setMinElapsed(true), duration);
@@ -60,6 +72,11 @@ export default function VeyncoreLoader({
       role="status"
       aria-label="Loading Veyncore"
       onClick={handleFinish}
+      onTransitionEnd={(e) => {
+        if (isFadingOut && e.target === e.currentTarget && e.propertyName === "opacity") {
+          finalizeUnmount();
+        }
+      }}
     >
       <div className="veyn-loader__content">
         <div className="veyn-loader__logo-wrap">
@@ -70,10 +87,10 @@ export default function VeyncoreLoader({
             width={350}
             height={70}
             loading="eager"
+            decoding="sync"
             fetchPriority="high"
           />
         </div>
-       
       </div>
     </div>
   );

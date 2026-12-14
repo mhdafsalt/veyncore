@@ -3,7 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { API_BASE_URL } from '@/lib/constants';
-import { optimizeImageUrl } from '@/lib/imageUtils';
+import {
+  optimizeImageUrl,
+  getBannerFallbackImage,
+  sanitizeBannerImageUrl,
+} from '@/lib/imageUtils';
 import './ImageBanner.css';
 
 export default function ImageBanner({
@@ -15,14 +19,18 @@ export default function ImageBanner({
   canFetch = true,
 }) {
   const isObjects = targetSection === 'VEYN-OBJECTS';
+  const fallbackBannerImg = getBannerFallbackImage(isObjects);
   const sectionRef = useRef(null);
   const [inView, setInView] = useState(false);
+  const [hasImageError, setHasImageError] = useState(false);
 
   const [banner, setBanner] = useState(() => {
-    if (customImageDesktop || customImageMobile) {
+    const cleanDesk = sanitizeBannerImageUrl(customImageDesktop);
+    const cleanMob = sanitizeBannerImageUrl(customImageMobile);
+    if (cleanDesk || cleanMob) {
       return {
-        imageDesktop: customImageDesktop || '',
-        imageMobile: customImageMobile || customImageDesktop || '',
+        imageDesktop: cleanDesk || cleanMob,
+        imageMobile: cleanMob || cleanDesk,
         altText: customAltText || 'Campaign Banner',
         buttonLink: customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
         active: true,
@@ -72,8 +80,16 @@ export default function ImageBanner({
         const data = await res.json();
         if (res.ok && data.success && data.data) {
           const b = data.data;
-          const imgDesk = b.imageDesktop || customImageDesktop || '';
-          const imgMob = b.imageMobile || customImageMobile || imgDesk;
+          const rawDesk = sanitizeBannerImageUrl(b.imageDesktop) || sanitizeBannerImageUrl(customImageDesktop);
+          const rawMob = sanitizeBannerImageUrl(b.imageMobile) || sanitizeBannerImageUrl(customImageMobile);
+          const hadConfiguredImage = Boolean(
+            (typeof b.imageDesktop === 'string' && b.imageDesktop.trim()) ||
+              (typeof b.imageMobile === 'string' && b.imageMobile.trim()) ||
+              customImageDesktop ||
+              customImageMobile
+          );
+          const imgDesk = rawDesk || rawMob || (hadConfiguredImage ? fallbackBannerImg : '');
+          const imgMob = rawMob || imgDesk;
           const hasImage = Boolean(imgDesk || imgMob);
 
           const bannerObj = {
@@ -85,6 +101,7 @@ export default function ImageBanner({
           };
 
           if (isMounted) {
+            setHasImageError(false);
             setBanner(bannerObj);
           }
         }
@@ -98,7 +115,7 @@ export default function ImageBanner({
       isMounted = false;
       controller.abort();
     };
-  }, [shouldFetch, isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+  }, [shouldFetch, isObjects, fallbackBannerImg, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
 
   // If no dynamic banner image is configured or banner is disabled, render lightweight sentinel container for IntersectionObserver until resolved
   if (!banner || !banner.active || (!banner.imageDesktop && !banner.imageMobile)) {
@@ -113,17 +130,18 @@ export default function ImageBanner({
         aria-label={banner.altText || 'View campaign collection'}
       >
         <picture className="image-banner__picture">
-          {banner.imageMobile && (
+          {!hasImageError && banner.imageMobile && (
             <source media="(max-width: 768px)" srcSet={optimizeImageUrl(banner.imageMobile, 800)} />
           )}
           <img
-            src={optimizeImageUrl(banner.imageDesktop || banner.imageMobile, 1600)}
+            src={hasImageError ? fallbackBannerImg : optimizeImageUrl(banner.imageDesktop || banner.imageMobile, 1600)}
             alt={banner.altText || 'Campaign Banner'}
             width={1898}
             height={550}
             className="image-banner__img"
             loading="lazy"
             decoding="async"
+            onError={() => setHasImageError(true)}
           />
         </picture>
       </Link>

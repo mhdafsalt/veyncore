@@ -11,9 +11,11 @@
   overflow: hidden;
   background-color: var(--veyn-bg);
   color: var(--veyn-ink);
-  transition: opacity 0.18s cubic-bezier(0.4, 0, 0.2, 1),
-              visibility 0.18s ease,
-              transform 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              visibility 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -22,7 +24,6 @@
 .veyn-loader--fade-out {
   opacity: 0;
   visibility: hidden;
-  transform: scale(1.02);
   pointer-events: none;
 }
 
@@ -36,9 +37,8 @@
 
 .veyn-loader__logo-wrap {
   width: 100%;
-  overflow: hidden;
-  clip-path: inset(0 100% 0 0);
-  animation: veyn-logo-reveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.02s forwards;
+  opacity: 1;
+  animation: veyn-logo-settle 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .veyn-loader__logo {
@@ -67,14 +67,12 @@
   will-change: transform;
 }
 
-@keyframes veyn-logo-reveal {
+@keyframes veyn-logo-settle {
   0% {
-    clip-path: inset(0 100% 0 0);
-    transform: translateY(2px);
+    opacity: 0.88;
   }
   100% {
-    clip-path: inset(0 0 0 0);
-    transform: translateY(0);
+    opacity: 1;
   }
 }
 
@@ -111,9 +109,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .veyn-loader {
+    transition: opacity 0.12s linear, visibility 0.12s linear;
+  }
   .veyn-loader__logo-wrap {
     animation: none;
-    clip-path: none;
+    opacity: 1;
   }
   .veyn-loader__progress-fill {
     animation: none;
