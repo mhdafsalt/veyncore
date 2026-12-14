@@ -8,7 +8,7 @@ import SubCategories from '@/components/SubCategories/SubCategories';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
-import { seedAllHeroSlidesCache } from '@/lib/siteContentCache';
+import { seedAllHeroSlidesCache, seedBottomBannerCache } from '@/lib/siteContentCache';
 import {
   beginCategoryHeroTransition,
   cancelCategoryHeroTransition,
@@ -17,6 +17,7 @@ import {
 import {
   syncNavigationPathname,
   shouldShowStorefrontIntro,
+  hasSeenStorefrontIntroInSession,
   markStorefrontIntroCompleted,
 } from '@/lib/navigationIntroState';
 import { StorefrontProvider } from '@/context/StorefrontContext';
@@ -32,6 +33,8 @@ export default function StoreFront({
   initialAllHeroSlides = null,
   initialSubcategories = null,
   initialAnnouncements = null,
+  initialBottomBanner = null,
+  initialBottomBannerObjects = null,
   initialObjectsProducts = null,
   renderSelects = null,
   renderObjects = null,
@@ -50,7 +53,17 @@ export default function StoreFront({
     if (Array.isArray(initialAnnouncements) && initialAnnouncements.length > 0) {
       seedAnnouncementsCache(initialAnnouncements);
     }
-  }, [initialAnnouncements]);
+    if (initialBottomBanner) {
+      seedBottomBannerCache('VEYN-SELECTS', initialBottomBanner);
+    }
+    if (initialBottomBannerObjects) {
+      seedBottomBannerCache('VEYN-OBJECTS', initialBottomBannerObjects);
+    }
+    if (hasSeenStorefrontIntroInSession()) {
+      markStorefrontIntroCompleted();
+      setShowIntroOverlay(false);
+    }
+  }, [initialAnnouncements, initialBottomBanner, initialBottomBannerObjects]);
 
   const routeCategory =
     pathname === '/veyn-objects'

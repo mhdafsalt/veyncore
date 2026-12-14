@@ -14,11 +14,12 @@ const MAX_CACHE_ENTRIES = 100;
  * Store a product object in memory with timestamp
  */
 export function setCachedProduct(handleOrId, product) {
-  if (!handleOrId || !product) return;
+  if (typeof window === 'undefined' || !handleOrId || !product) return;
   
-  // Prune cache if it exceeds max size
-  if (memoryCache.size > MAX_CACHE_ENTRIES) {
+  // Prune cache cleanly before exceeding max entries
+  while (memoryCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === undefined) break;
     memoryCache.delete(oldestKey);
   }
 
@@ -41,7 +42,7 @@ export function setCachedProduct(handleOrId, product) {
  * Retrieve a cached product object if not expired
  */
 export function getCachedProduct(handleOrId) {
-  if (!handleOrId) return null;
+  if (typeof window === 'undefined' || !handleOrId) return null;
   const key = String(handleOrId).trim().toLowerCase();
   const entry = memoryCache.get(key);
   if (!entry) return null;
@@ -76,9 +77,11 @@ export function preloadProductImage(imageUrl) {
   if (typeof window === 'undefined' || !imageUrl) return;
   if (preloadedImages.has(imageUrl)) return;
 
-  // Cap image preload cache size to prevent memory leaks
-  if (preloadedImages.size > 80) {
-    preloadedImages.clear();
+  // Cap image preload cache size via FIFO eviction (preserve active warm entries)
+  while (preloadedImages.size >= 80) {
+    const oldestImg = preloadedImages.values().next().value;
+    if (oldestImg === undefined) break;
+    preloadedImages.delete(oldestImg);
   }
 
   preloadedImages.add(imageUrl);

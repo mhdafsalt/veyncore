@@ -6,6 +6,8 @@ import { FaWhatsapp } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { parseNumericPrice } from '@/lib/priceUtils';
+import { optimizeImageUrl } from '@/lib/imageUtils';
+import { getCachedProduct, setCachedProduct } from '@/lib/productCache';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -123,17 +125,31 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       return undefined;
     }
 
+    const cached = getCachedProduct(lookup);
+    if (cached && cached.sizeVariants) {
+      setLiveProduct({
+        ...product,
+        ...cached,
+        id: cached._id || cached.id || product?.id,
+        price: product.discountPercentage ? product.price : (cached.price ?? product.price),
+        comparePrice: product.discountPercentage
+          ? product.comparePrice
+          : (cached.comparePrice ?? product.comparePrice),
+      });
+    }
+
     let isMounted = true;
     const controller = new AbortController();
 
-    fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}?t=${Date.now()}`, {
-      cache: 'no-store',
+    fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}`, {
       signal: controller.signal,
+      headers: { Accept: 'application/json' },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!isMounted || !json?.success || !json?.data) return;
         const fresh = json.data;
+        setCachedProduct(lookup, fresh);
         setLiveProduct({
           ...product,
           ...fresh,
@@ -465,7 +481,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         <div className="mobile-quick-buy__header">
           <div className="mobile-quick-buy__thumbnail-wrapper">
             <img
-              src={thumbnail}
+              src={optimizeImageUrl(thumbnail, 240)}
               alt={activeProduct.title}
               className="mobile-quick-buy__thumbnail"
               loading="eager"

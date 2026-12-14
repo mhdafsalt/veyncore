@@ -169,10 +169,6 @@ const ObjectCard = React.memo(function ObjectCard({
             setCachedProduct(product.handle || product.id, product);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle || product.id, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
         >
           <div className="product-card__image-container">
             <img
@@ -322,10 +318,6 @@ const ObjectCard = React.memo(function ObjectCard({
             setCachedProduct(product.handle || product.id, product);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle || product.id, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
         >
           <h3 className="product-card__title">{product.title}</h3>
         </Link>
@@ -351,6 +343,7 @@ export default function ObjectsNewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
+  canFetch = true,
 } = {}) {
   const ssrProducts =
     Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
@@ -402,6 +395,11 @@ export default function ObjectsNewArrivals({
   });
 
   useEffect(() => {
+    if (ssrProducts && ssrProducts.length > 0) {
+      return undefined;
+    }
+    if (!canFetch) return undefined;
+
     let isMounted = true;
     const controller = new AbortController();
 
@@ -427,33 +425,13 @@ export default function ObjectsNewArrivals({
       }
     };
 
-    // When SSR products are provided from ISR cache, render Frame 0 immediately and refresh stock silently on idle
-    if (ssrProducts && ssrProducts.length > 0) {
-      let idleId = null;
-      let timerId = null;
-      const runRefresh = () => fetchObjects(true);
-      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(runRefresh, { timeout: 1500 });
-      } else {
-        timerId = setTimeout(runRefresh, 350);
-      }
-      return () => {
-        isMounted = false;
-        controller.abort();
-        if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
-          window.cancelIdleCallback(idleId);
-        }
-        if (timerId !== null) clearTimeout(timerId);
-      };
-    }
-
     fetchObjects(false);
 
     return () => {
       isMounted = false;
       controller.abort();
     };
-  }, [ssrProducts]);
+  }, [ssrProducts, canFetch]);
 
   if (!isLoading && products.length === 0) {
     return null;

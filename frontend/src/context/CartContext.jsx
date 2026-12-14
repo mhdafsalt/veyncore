@@ -191,6 +191,9 @@ export function CartProvider({ children }) {
 
   const hasHydratedRevalidatedRef = useRef(false);
   const prevCartSignatureRef = useRef(null);
+  const lastInventoryCheckRef = useRef({ key: '', ts: 0 });
+  const couponAbortRef = useRef(null);
+  const couponReqSeqRef = useRef(0);
 
   // Hydrate cart and valid coupon shape from localStorage on client mount
   useEffect(() => {
@@ -248,7 +251,7 @@ export function CartProvider({ children }) {
     }
   }, [appliedDiscount, isCartLoaded]);
 
-  const revalidateCartInventory = useCallback(async (itemsSnapshot) => {
+  const revalidateCartInventory = useCallback(async (itemsSnapshot, { force = false } = {}) => {
     const targetItems = Array.isArray(itemsSnapshot) ? itemsSnapshot : cartItems;
     if (!targetItems || targetItems.length === 0) return { ok: true, issues: [] };
 
@@ -261,12 +264,18 @@ export function CartProvider({ children }) {
     );
     if (uniqueHandles.length === 0) return { ok: true, issues: [] };
 
+    const checkKey = uniqueHandles.join('|');
+    if (!force && lastInventoryCheckRef.current.key === checkKey && Date.now() - lastInventoryCheckRef.current.ts < 8000) {
+      return { ok: true, issues: [] };
+    }
+    lastInventoryCheckRef.current = { key: checkKey, ts: Date.now() };
+
     const productMap = new Map();
     await Promise.all(
       uniqueHandles.map(async (key) => {
         try {
           const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(key)}`, {
-            cache: 'no-store',
+            headers: { Accept: 'application/json' },
           });
           if (res.ok) {
             const json = await res.json();
@@ -371,14 +380,14 @@ export function CartProvider({ children }) {
     return { ok: issues.length === 0, issues };
   }, [cartItems]);
 
-  const openCart = () => {
+  const openCart = useCallback(() => {
     setIsCartOpen(true);
     revalidateCartInventory();
-  };
-  const closeCart = () => setIsCartOpen(false);
-  const toggleCart = () => setIsCartOpen((prev) => !prev);
+  }, [revalidateCartInventory]);
+  const closeCart = useCallback(() => setIsCartOpen(false), []);
+  const toggleCart = useCallback(() => setIsCartOpen((prev) => !prev), []);
 
-  const clearCart = () => {
+  const clearCart = useCallback(() => {
     setCartItems([]);
     setAppliedDiscount(null);
     setCouponNotice(null);
@@ -389,13 +398,13 @@ export function CartProvider({ children }) {
         localStorage.removeItem('veyncore_discount');
       } catch (e) {}
     }
-  };
+  }, []);
 
   const clearStockNotice = useCallback(() => {
     setStockNotice(null);
   }, []);
 
-  const addItem = (item, quantity = 1) => {
+  const addItem = useCallback((item, quantity = 1) => {
     const normalizedSize = normalizeSizeName(item.size || 'ONE SIZE') || 'ONE SIZE';
     const itemColorId = String(item.colorId || '').trim();
     const itemColorName = resolveValidItemColorName(item);
@@ -569,14 +578,14 @@ export function CartProvider({ children }) {
 
     setIsCartOpen(true);
     return { ok: true, message: resultNotice || '' };
-  };
+  }, []);
 
-  const removeItem = (itemId) => {
+  const removeItem = useCallback((itemId) => {
     setStockNotice(null);
     setCartItems((prevItems) => prevItems.filter((i) => i.id !== itemId));
-  };
+  }, []);
 
-  const updateQuantity = (itemId, delta) => {
+  const updateQuantity = useCallback((itemId, delta) => {
     setCartItems((prevItems) =>
       prevItems
         .map((item) => {
@@ -637,7 +646,7 @@ export function CartProvider({ children }) {
         })
         .filter(Boolean)
     );
-  };
+  }, []);
 
   const totalCount = useMemo(() => {
     return cartItems.reduce((acc, item) => acc + item.quantity, 0);
@@ -712,10 +721,18 @@ export function CartProvider({ children }) {
       }
 
       setIsCouponValidating(true);
+      if (couponAbortRef.current) {
+        couponAbortRef.current.abort();
+      }
+      const ctrl = new AbortController();
+      couponAbortRef.current = ctrl;
+      const reqId = ++couponReqSeqRef.current;
+
       try {
         const res = await fetch(`${API_BASE_URL}/api/coupons/validate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
           body: JSON.stringify({
             code: cleanCode,
             items: formattedItems,
@@ -723,6 +740,9 @@ export function CartProvider({ children }) {
           }),
         });
         const data = await res.json();
+        if (reqId !== couponReqSeqRef.current) {
+          return { success: false, aborted: true, message: '' };
+        }
 
         if (res.ok && data.success && data.valid && data.data) {
           const enrichedDiscount = {
@@ -743,12 +763,17 @@ export function CartProvider({ children }) {
           message: data.message || `Coupon "${cleanCode}" is not valid.`,
         };
       } catch (err) {
+        if (err?.name === 'AbortError' || reqId !== couponReqSeqRef.current) {
+          return { success: false, aborted: true, message: '' };
+        }
         return {
           success: false,
           message: 'Unable to validate coupon right now. Please try again.',
         };
       } finally {
-        setIsCouponValidating(false);
+        if (reqId === couponReqSeqRef.current) {
+          setIsCouponValidating(false);
+        }
       }
     },
     [subtotal, cartItems]
@@ -770,11 +795,18 @@ export function CartProvider({ children }) {
       }
 
       const formattedItems = formatCouponValidationItems(eligibleItems);
+      if (couponAbortRef.current) {
+        couponAbortRef.current.abort();
+      }
+      const ctrl = new AbortController();
+      couponAbortRef.current = ctrl;
+      const reqId = ++couponReqSeqRef.current;
 
       try {
         const res = await fetch(`${API_BASE_URL}/api/coupons/validate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
           body: JSON.stringify({
             code: appliedDiscount.code,
             items: formattedItems,
@@ -782,6 +814,9 @@ export function CartProvider({ children }) {
           }),
         });
         const data = await res.json();
+        if (reqId !== couponReqSeqRef.current) {
+          return { valid: true, aborted: true, discountAmount: appliedDiscount.discountAmount || 0, message: '' };
+        }
 
         if (res.ok && data.success && data.valid && data.data) {
           const enrichedDiscount = {
@@ -803,6 +838,9 @@ export function CartProvider({ children }) {
         setCouponNotice({ type: 'error', text: reasonMsg });
         return { valid: false, discountAmount: 0, message: reasonMsg };
       } catch (err) {
+        if (err?.name === 'AbortError' || reqId !== couponReqSeqRef.current) {
+          return { valid: true, aborted: true, discountAmount: appliedDiscount.discountAmount || 0, message: '' };
+        }
         // Fallback to local rule calculation only if offline
         const localEval = calculateDiscountForSubtotal(appliedDiscount, targetSubtotal, eligibleItems);
         if (!localEval.valid) {
@@ -877,56 +915,92 @@ export function CartProvider({ children }) {
     return Math.max(0, subtotal - discountAmount);
   }, [subtotal, discountAmount]);
 
-  const openCheckout = (items = [], source = 'product_detail') => {
-    const rawItems = items && items.length > 0 ? items : cartItems;
-    const sanitizedItems = rawItems.map((item) => ({
-      ...item,
-      price: parseNumericPrice(item.price ?? item.salePrice, 1299),
-    }));
-    setCheckoutItems(sanitizedItems);
-    setCheckoutSource(source);
-    setIsCheckoutOpen(true);
-  };
+  const openCheckout = useCallback(
+    (items = [], source = 'product_detail') => {
+      const rawItems = items && items.length > 0 ? items : cartItems;
+      const sanitizedItems = rawItems.map((item) => ({
+        ...item,
+        price: parseNumericPrice(item.price ?? item.salePrice, 1299),
+      }));
+      setCheckoutItems(sanitizedItems);
+      setCheckoutSource(source);
+      setIsCheckoutOpen(true);
+    },
+    [cartItems]
+  );
 
-  const closeCheckout = () => {
+  const closeCheckout = useCallback(() => {
     setIsCheckoutOpen(false);
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      cartItems,
+      isCartOpen,
+      openCart,
+      closeCart,
+      toggleCart,
+      addItem,
+      removeItem,
+      updateQuantity,
+      clearCart,
+      totalCount,
+      subtotal,
+      appliedDiscount,
+      discountAmount,
+      finalTotal,
+      isCouponValidating,
+      couponNotice,
+      clearCouponNotice,
+      stockNotice,
+      clearStockNotice,
+      revalidateCartInventory,
+      applyDiscount,
+      revalidateCoupon,
+      removeDiscount,
+      whatsappNumber,
+      setWhatsappNumber,
+      isCheckoutOpen,
+      checkoutItems,
+      checkoutSource,
+      openCheckout,
+      closeCheckout,
+    }),
+    [
+      cartItems,
+      isCartOpen,
+      openCart,
+      closeCart,
+      toggleCart,
+      addItem,
+      removeItem,
+      updateQuantity,
+      clearCart,
+      totalCount,
+      subtotal,
+      appliedDiscount,
+      discountAmount,
+      finalTotal,
+      isCouponValidating,
+      couponNotice,
+      clearCouponNotice,
+      stockNotice,
+      clearStockNotice,
+      revalidateCartInventory,
+      applyDiscount,
+      revalidateCoupon,
+      removeDiscount,
+      whatsappNumber,
+      isCheckoutOpen,
+      checkoutItems,
+      checkoutSource,
+      openCheckout,
+      closeCheckout,
+    ]
+  );
 
   return (
-    <CartContext.Provider
-      value={{
-        cartItems,
-        isCartOpen,
-        openCart,
-        closeCart,
-        toggleCart,
-        addItem,
-        removeItem,
-        updateQuantity,
-        clearCart,
-        totalCount,
-        subtotal,
-        appliedDiscount,
-        discountAmount,
-        finalTotal,
-        isCouponValidating,
-        couponNotice,
-        clearCouponNotice,
-        stockNotice,
-        clearStockNotice,
-        revalidateCartInventory,
-        applyDiscount,
-        revalidateCoupon,
-        removeDiscount,
-        whatsappNumber,
-        setWhatsappNumber,
-        isCheckoutOpen,
-        checkoutItems,
-        checkoutSource,
-        openCheckout,
-        closeCheckout,
-      }}
-    >
+    <CartContext.Provider value={contextValue}>
       {children}
     </CartContext.Provider>
   );

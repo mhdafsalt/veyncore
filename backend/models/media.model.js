@@ -54,6 +54,8 @@ const mediaSchema = new mongoose.Schema(
 // Indexes for fast lookups and sorting
 mediaSchema.index({ filename: 1 });
 mediaSchema.index({ publicId: 1 });
+mediaSchema.index({ url: 1 });
+mediaSchema.index({ fullUrl: 1 });
 mediaSchema.index({ createdAt: -1 });
 
 const Media = mongoose.models.Media || mongoose.model('Media', mediaSchema);

@@ -78,16 +78,13 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <head>
-        <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
-        <link rel="shortcut icon" href="/icons/favicon.svg" />
-        <link rel="apple-touch-icon" href="/icons/favicon.svg" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://api.veyncore.in" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://api.veyncore.in" />
         <link rel="preconnect" href="https://res.cloudinary.com" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
-        {/* Preload critical Veyncore Loader SVG Logo for instant Frame-0 intro */}
+        {/* Preload brand logo SVG used in Navbar */}
         <link
           rel="preload"
           as="image"
@@ -95,23 +92,11 @@ export default function RootLayout({ children }) {
           href="/images/veyncoreLogo_black.svg"
           fetchPriority="high"
         />
-        {/* Asynchronous Non-Render-Blocking Google Fonts */}
+        {/* Single non-render-blocking Google Fonts stylesheet (Inter 400-700) */}
         <link
-          rel="preload"
-          as="style"
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){var l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap';document.head.appendChild(l);})();`,
-          }}
-        />
-        <noscript>
-          <link
-            rel="stylesheet"
-            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
-          />
-        </noscript>
         {/* Schema.org Organization and WebSite Structured Data */}
         <script
           type="application/ld+json"

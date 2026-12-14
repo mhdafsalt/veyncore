@@ -1,11 +1,35 @@
 import React from 'react';
 import SelectsPageClient from '@/components/StoreFront/SelectsPageClient';
+import { API_BASE_URL } from '@/lib/constants';
 import {
   fetchInitialStorefrontContent,
   buildHeroImageSources,
 } from '@/lib/siteContentCache';
 
 export const revalidate = 30;
+
+async function fetchJsonWithFallback(path) {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}${path}`, {
+        next: { revalidate: 30 },
+        signal: AbortSignal.timeout(1500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success) return json.data;
+    } catch {
+      // Fallback silently to client fetch
+    }
+  }
+  return null;
+}
 
 const HOMEPAGE_TITLE = 'VEYNCORE | IDENTITY RUNS DEEP';
 const HOMEPAGE_DESCRIPTION =
@@ -46,7 +70,19 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const { selectsHeroSlides } = await fetchInitialStorefrontContent();
+  const [contentResult, selectsProductsResult] = await Promise.allSettled([
+    fetchInitialStorefrontContent(),
+    fetchJsonWithFallback('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
+  ]);
+
+  const selectsHeroSlides =
+    contentResult.status === 'fulfilled' && Array.isArray(contentResult.value?.selectsHeroSlides)
+      ? contentResult.value.selectsHeroSlides
+      : [];
+  const initialSelectsProducts =
+    selectsProductsResult.status === 'fulfilled' && Array.isArray(selectsProductsResult.value)
+      ? selectsProductsResult.value
+      : null;
 
   const primaryHeroSources = selectsHeroSlides[0]?.image
     ? buildHeroImageSources(selectsHeroSlides[0].image)
@@ -64,7 +100,10 @@ export default async function HomePage() {
           fetchPriority="high"
         />
       )}
-      <SelectsPageClient initialHeroSlides={selectsHeroSlides} />
+      <SelectsPageClient
+        initialHeroSlides={selectsHeroSlides}
+        initialSelectsProducts={initialSelectsProducts}
+      />
     </>
   );
 }

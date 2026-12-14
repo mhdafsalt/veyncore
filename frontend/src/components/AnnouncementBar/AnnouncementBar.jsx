@@ -64,7 +64,7 @@ export default function AnnouncementBar() {
       Date.now() - cachedAnnouncementsTs < ANNOUNCEMENTS_CACHE_TTL_MS;
 
     const fetchAnnouncements = async () => {
-      const suffix = `/api/content/announcements?t=${Date.now()}`;
+      const suffix = '/api/content/announcements';
       const urls = [`${API_BASE_URL}${suffix}`];
       if (API_BASE_URL !== 'https://api.veyncore.in') {
         urls.push(`https://api.veyncore.in${suffix}`);
@@ -73,8 +73,8 @@ export default function AnnouncementBar() {
       for (const url of urls) {
         try {
           const res = await fetch(url, {
-            cache: 'no-store',
             signal: controller.signal,
+            headers: { Accept: 'application/json' },
           });
           const data = await res.json();
           if (isMounted && res.ok && data.success && Array.isArray(data.data)) {

@@ -9,11 +9,13 @@ import apiRoutes from './routes/index.js';
 import connectDB from './config/db.js';
 import notFoundHandler from './middleware/notFoundHandler.js';
 import errorHandler from './middleware/errorHandler.js';
+import { createCompressionMiddleware } from './utils/responseCache.js';
 
 const app = express();
 
 // Trust reverse proxy hops (e.g. Vercel, AWS) so rate-limiter and req.ip accurately read real client IP
 app.set('trust proxy', 1);
+app.use(createCompressionMiddleware({ threshold: 1024 }));
 
 // Baseline Security Headers via Helmet
 app.use(
@@ -40,6 +42,7 @@ const devOrigins = [
   'http://localhost:3000',
   'http://localhost:3001',
   'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
 ];
 
 const corsOptions = {
@@ -56,7 +59,9 @@ const corsOptions = {
     if (isAllowedProd || isAllowedDev) {
       return callback(null, true);
     }
-    return callback(new Error(`CORS policy violation: Access from origin ${origin} is not allowed.`));
+    const corsError = new Error(`CORS policy violation: Access from origin ${origin} is not allowed.`);
+    corsError.statusCode = 403;
+    return callback(corsError);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -69,13 +74,14 @@ const corsOptions = {
     'Pragma',
     'Expires',
     'If-Modified-Since',
+    'If-None-Match',
   ],
-  exposedHeaders: ['Cache-Control', 'Pragma', 'Expires'],
+  exposedHeaders: ['Cache-Control', 'Pragma', 'Expires', 'ETag'],
+  maxAge: 86400,
   optionsSuccessStatus: 200,
 };
 
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
 
 // Standard body-parsing middleware (capture rawBody only on webhook paths for HMAC signature verification)
 app.use(
@@ -94,7 +100,7 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true }));
 
-// Database connection & route-gating middleware (optimized for Vercel Serverless)
+// Database connection & route-gating middleware (fast-path when already connected)
 app.use(async (req, res, next) => {
   const isNonDbRoute =
     req.method === 'OPTIONS' ||
@@ -103,9 +109,11 @@ app.use(async (req, res, next) => {
     req.path.startsWith('/health') ||
     (req.method === 'GET' && req.path.includes('/webhooks/whatsapp'));
 
-  // Allow non-database routes and preflight checks to proceed without blocking
   if (isNonDbRoute) {
-    connectDB().catch(() => {});
+    return next();
+  }
+
+  if (mongoose.connection.readyState === 1) {
     return next();
   }
 
@@ -118,7 +126,7 @@ app.use(async (req, res, next) => {
 
     // Graceful cold-start retry: if connection is handshaking, wait briefly and retry once
     if (mongoose.connection.readyState !== 1) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise((resolve) => setTimeout(resolve, 400));
       conn = await connectDB();
       if (conn && mongoose.connection.readyState === 1) {
         return next();

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import ObjectsHero from '@/components/ObjectsHero/ObjectsHero';
 import ObjectsNewArrivals from '@/components/ObjectsNewArrivals/ObjectsNewArrivals';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
@@ -14,10 +14,16 @@ export default function VeynObjects({
   initialObjectsProducts = null,
   onHeroPrimaryImageReady = null,
 } = {}) {
-  const [objectsHeroImageReady, setObjectsHeroImageReady] = useState(false);
+  const [heroPrimaryReady, setHeroPrimaryReady] = useState(false);
+
+  useEffect(() => {
+    if (heroPrimaryReady) return undefined;
+    const safetyTimer = window.setTimeout(() => setHeroPrimaryReady(true), 650);
+    return () => window.clearTimeout(safetyTimer);
+  }, [heroPrimaryReady]);
 
   const handleHeroPrimaryImageReady = useCallback(() => {
-    setObjectsHeroImageReady(true);
+    setHeroPrimaryReady(true);
     if (typeof onHeroPrimaryImageReady === 'function') {
       onHeroPrimaryImageReady();
     }
@@ -25,30 +31,30 @@ export default function VeynObjects({
 
   return (
     <div className="veyn-objects-home">
-      {/* 1. Hero Section for VEYN-OBJECTS */}
+      {/* Stage 1: Hero Section for VEYN-OBJECTS */}
       <ObjectsHero
         initialHeroSlides={initialHeroSlides}
         onHeroPrimaryImageReady={handleHeroPrimaryImageReady}
       />
 
-      {/* 2. Curated Object Drops Showcase Grid (starts immediately / hydrates SSR without waiting for Hero) */}
+      {/* Stage 2: Curated Object Drops Showcase Grid */}
       <ObjectsNewArrivals
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
         initialProducts={initialObjectsProducts}
+        canFetch={heroPrimaryReady}
       />
 
-      {/* Editorial Campaign Image Banner positioned right below Objects Drops grid */}
+      {/* Stage 3: Below-the-fold Campaign Image Banner & Category Drops */}
       <ImageBanner
         targetSection="VEYN-OBJECTS"
-        canFetch={true}
+        canFetch={false}
       />
 
-      {/* 3. Category-Based Swipeable Drops (BAGS, CHAINS, CAPS) */}
       <ObjectsCategoryDrops
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
-        canFetch={true}
+        canFetch={false}
       />
     </div>
   );

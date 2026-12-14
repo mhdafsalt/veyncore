@@ -7,7 +7,7 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
+import { fetchProductsWithRetry, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
@@ -19,7 +19,8 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
-const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&newArrival=true&sort=newest&limit=100&view=cards';
+const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&limit=100&view=cards';
+const NEW_ARRIVALS_CARD_SIZES = '(max-width: 767px) 48vw, (max-width: 1024px) 32vw, 24vw';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
@@ -149,27 +150,34 @@ function ProductCard({
             setCachedProduct(product.handle, product);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
         >
           <div className="product-card__image-container">
-            <img
-              src={optimizeImageUrl(mainImage, 500)}
-              alt={product.title}
-              width={300}
-              height={400}
-              className={`product-card__image ${imageLoaded ? 'product-card__image--loaded' : ''}`}
-              loading={priority ? 'eager' : 'lazy'}
-              fetchPriority={priority ? 'high' : 'auto'}
-              decoding={priority ? 'sync' : 'async'}
-              onLoad={() => setImageLoaded(true)}
-              onError={(e) => {
-                e.target.onerror = null;
-                e.target.src = '/images/products/artic-blue-wide.jpg';
-              }}
-            />
+            {(() => {
+              const src320 = optimizeImageUrl(mainImage, 320);
+              const src480 = optimizeImageUrl(mainImage, 480);
+              const src640 = optimizeImageUrl(mainImage, 640);
+              const hasResponsive = src320 !== src480;
+              return (
+                <img
+                  src={src480}
+                  srcSet={hasResponsive ? `${src320} 320w, ${src480} 480w, ${src640} 640w` : undefined}
+                  sizes={hasResponsive ? NEW_ARRIVALS_CARD_SIZES : undefined}
+                  alt={product.title}
+                  width={300}
+                  height={400}
+                  className={`product-card__image ${imageLoaded ? 'product-card__image--loaded' : ''}`}
+                  loading={priority ? 'eager' : 'lazy'}
+                  fetchPriority={priority ? 'high' : 'auto'}
+                  decoding="async"
+                  onLoad={() => setImageLoaded(true)}
+                  onError={(e) => {
+                    e.target.onerror = null;
+                    e.target.srcset = '';
+                    e.target.src = '/images/products/artic-blue-wide.jpg';
+                  }}
+                />
+              );
+            })()}
           </div>
         </Link>
 
@@ -328,9 +336,16 @@ function ProductCard({
 export default function NewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
+  initialProducts = null,
   canFetch = true,
   onDataReady = null,
 } = {}) {
+  const ssrProducts =
+    Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
+  if (ssrProducts) {
+    seedProductsCache(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, ssrProducts);
+  }
+
   const sectionRef = useRef(null);
   const readyNotifiedRef = useRef(false);
   const [inView, setInView] = useState(false);
@@ -348,6 +363,11 @@ export default function NewArrivals({
   };
 
   const [products, setProducts] = useState(() => {
+    if (ssrProducts) {
+      const mapped = mapProductsToNewArrivals(ssrProducts);
+      cachedNewArrivalsProducts = mapped;
+      return mapped;
+    }
     const nowMs = Date.now();
     if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
       return cachedNewArrivalsProducts.filter((item) => isWithinNewTagWindow(item, nowMs));
@@ -361,6 +381,7 @@ export default function NewArrivals({
     return [];
   });
   const [isLoading, setIsLoading] = useState(() => {
+    if (ssrProducts) return false;
     if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) return false;
     const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
     return !(existing && Array.isArray(existing) && existing.length > 0);
@@ -397,6 +418,10 @@ export default function NewArrivals({
     };
 
     if (!shouldFetch) return undefined;
+    if (ssrProducts && ssrProducts.length > 0) {
+      notifyReady();
+      return undefined;
+    }
 
     let isMounted = true;
     const controller = new AbortController();
@@ -451,13 +476,13 @@ export default function NewArrivals({
         {/* 4-Column (Desktop) / 2-Column (Mobile) Product Grid */}
         <div className="new-arrivals__grid">
           {products.length > 0
-            ? products.map((product) => {
+            ? products.map((product, idx) => {
               const cardKey = `new-arrivals:${product.id || product.handle}`;
               return (
                 <div key={product.id || product.handle} className="new-arrivals__grid-item">
                   <ProductCard
                     product={product}
-                    priority={false}
+                    priority={idx < 4}
                     cardKey={cardKey}
                     isSizeSelectorOpen={resolvedActiveKey === cardKey}
                     onToggleSizeSelector={handleToggleSizeSelector}

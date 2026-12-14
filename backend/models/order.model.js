@@ -405,6 +405,8 @@ orderSchema.index({ 'customer.phone': 1, createdAt: -1 });
 orderSchema.index({ 'customer.userId': 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ paymentStatus: 1, createdAt: -1 });
+orderSchema.index({ status: 1, totalAmount: 1 });
+orderSchema.index({ 'paymentDetails.razorpayOrderId': 1 }, { sparse: true });
 // Single-field TTL index targeting ONLY WhatsApp customer orders in `orders`
 orderSchema.index(
   { deleteAt: 1 },

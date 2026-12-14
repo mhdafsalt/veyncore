@@ -59,7 +59,8 @@ launchSaleSchema.methods.calculateCurrentStatus = function () {
 
 // Indexes for fast active sale queries and countdown timers
 launchSaleSchema.index({ status: 1, startDateTime: 1, endDateTime: 1 });
-launchSaleSchema.index({ productId: 1, status: 1 });
+launchSaleSchema.index({ productId: 1, status: 1, startDateTime: 1, endDateTime: 1 });
+launchSaleSchema.index({ displayPriority: 1, createdAt: -1 });
 
 const LaunchSale = mongoose.models.LaunchSale || mongoose.model('LaunchSale', launchSaleSchema);
 

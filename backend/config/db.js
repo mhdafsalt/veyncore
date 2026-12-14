@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import mongoose from 'mongoose';
 
-// Fallback public DNS helper for environments with local/ISP SRV resolution blocks
+// Keep fallback DNS helper available if primary SRV lookup fails (avoid overriding local DNS upfront)
 const applyFallbackDNS = () => {
   try {
     dns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -11,11 +11,6 @@ const applyFallbackDNS = () => {
     // Ignored if not permitted by environment
   }
 };
-
-// Pre-apply fallback DNS in non-serverless environments (e.g. Windows local development)
-if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME && !process.env.AWS_EXECUTION_ENV) {
-  applyFallbackDNS();
-}
 
 dotenv.config();
 dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
@@ -28,7 +23,7 @@ if (!cached) {
 }
 
 /**
- * Connect to MongoDB Atlas using Mongoose with Serverless Optimization
+ * Connect to MongoDB Atlas using Mongoose with Serverless & Persistent Runtime Optimization
  */
 export const connectDB = async () => {
   // 1. Return existing connection if readyState is 1 (connected)
@@ -58,18 +53,22 @@ export const connectDB = async () => {
     return null;
   }
 
-  // 4. Connection options tuned specifically for serverless and low-latency operation
+  const isServerless = Boolean(
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.AWS_EXECUTION_ENV
+  );
+
+  // 4. Connection options tuned for serverless vs persistent Node runtime
   const opts = {
-    dbName: 'veyncore', // Guarantee target database name even if omitted from connection string
-    bufferCommands: false, // Do NOT buffer queries when disconnected; fail fast instead
-    serverSelectionTimeoutMS: 15000, // 15 seconds to accommodate multi-shard cold-start handshakes
-    connectTimeoutMS: 15000, // 15 seconds connection timeout
-    maxPoolSize: 10, // Maintain bounded pool size appropriate for serverless execution
-    minPoolSize: 0, // Never keep idle connection floors in ephemeral serverless containers
-    maxIdleTimeMS: 30000, // Close idle connections after 30s to prevent Atlas connection exhaustion
-    socketTimeoutMS: 45000, // 45s socket timeout
-    autoIndex: process.env.NODE_ENV !== 'production', // Disable automatic background index builds in production
-    family: 4, // Force IPv4 to prevent IPv6 routing delays
+    dbName: 'veyncore',
+    bufferCommands: false,
+    serverSelectionTimeoutMS: 15000,
+    connectTimeoutMS: 15000,
+    maxPoolSize: isServerless ? 10 : 20,
+    minPoolSize: isServerless ? 0 : 2,
+    maxIdleTimeMS: isServerless ? 30000 : 60000,
+    socketTimeoutMS: 45000,
+    autoIndex: process.env.NODE_ENV !== 'production',
+    family: 4,
   };
 
   const executeConnect = async () => {

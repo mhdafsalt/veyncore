@@ -11,6 +11,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -381,13 +382,9 @@ function ObjectsAllDropsContent() {
 
     const fetchSubcategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (isMounted && res.ok && data.success && Array.isArray(data.data)) {
-          setDynamicSubcategories(data.data);
+        const data = await fetchSubcategoriesCached({ signal: controller.signal });
+        if (isMounted && Array.isArray(data)) {
+          setDynamicSubcategories(data);
         }
       } catch (err) {
         // Silently preserve state on network glitch
@@ -629,7 +626,7 @@ function ObjectsAllDropsContent() {
     }
 
     return result;
-  }, [productsList, activeCategoryTab, selectedAvailability, minPrice, maxPrice, sortBy]);
+  }, [productsList, activeCategoryTab, selectedAvailability, minPrice, maxPrice, sortBy, searchParams]);
 
   // Automated Infinite Scroll / Lazy Loading via IntersectionObserver matching AllDrops
   useEffect(() => {

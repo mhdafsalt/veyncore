@@ -34,6 +34,11 @@ import {
   normalizeOptionalAccessories,
 } from '../utils/shadesAccessories.js';
 import {
+  getCachedResponse,
+  setCachedResponse,
+  invalidateProductRelatedCaches,
+} from '../utils/responseCache.js';
+import {
   buildSevenDayNewWindowFilter,
   isWithinNewTagWindow,
   resolveEffectiveProductBadge,
@@ -46,7 +51,7 @@ import {
 } from '../utils/relatedProductsUtils.js';
 
 const CARD_VIEW_FIELDS =
-  '_id title handle category isObject subCategory fit swipeCategory price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock featured sortOrder optionalAccessories';
+  '_id title handle category isObject subCategory fit swipeCategory badge price comparePrice salePrice regularPrice thumbnail images tagline manualTagline publishedAt createdAt publishStatus scheduledPublishAt availableSizes inventoryMode hasColorVariants colorVariants sizeVariants stock reservedStock availableStock inStock featured sortOrder optionalAccessories';
 
 const collectColorMediaAssets = (colorVariants = []) => {
   const assets = [];
@@ -552,6 +557,17 @@ export const getProducts = async (req, res) => {
         error: 'DATABASE_DISCONNECTED',
       });
     }
+    const cacheKey = `products:${req.originalUrl || ''}`;
+    const cachedList = getCachedResponse(cacheKey);
+    if (cachedList) {
+      res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+      return res.status(200).json({
+        success: true,
+        count: cachedList.length,
+        data: cachedList,
+      });
+    }
+
     const {
       category,
       subCategory,
@@ -712,9 +728,8 @@ export const getProducts = async (req, res) => {
           )
         );
 
-      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.set('Pragma', 'no-cache');
-      res.set('Expires', '0');
+      setCachedResponse(cacheKey, cleanedProducts, 15 * 1000);
+      res.set('Cache-Control', 'public, max-age=0, must-revalidate');
       return res.status(200).json({
         success: true,
         count: cleanedProducts.length,
@@ -762,9 +777,8 @@ export const getProducts = async (req, res) => {
         )
       );
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    setCachedResponse(cacheKey, cleanedProducts, 15 * 1000);
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       count: cleanedProducts.length,
@@ -807,6 +821,17 @@ export const getRelatedProducts = async (req, res) => {
     }
 
     const rawParam = String(handleOrId).trim();
+    const relatedCacheKey = `related:${rawParam.toLowerCase()}:${limit}`;
+    const cachedRelated = getCachedResponse(relatedCacheKey);
+    if (cachedRelated) {
+      res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+      return res.status(200).json({
+        success: true,
+        count: cachedRelated.length,
+        data: cachedRelated,
+      });
+    }
+
     let decodedParam = rawParam;
     try {
       decodedParam = decodeURIComponent(rawParam).trim();
@@ -889,9 +914,8 @@ export const getRelatedProducts = async (req, res) => {
       }
     );
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    setCachedResponse(relatedCacheKey, recommended, 30 * 1000);
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       count: recommended.length,
@@ -928,6 +952,7 @@ export const getProductByHandleOrId = async (req, res) => {
 
     let product = null;
     const rawParam = String(handleOrId).trim();
+
     let decodedParam = rawParam;
     try {
       decodedParam = decodeURIComponent(rawParam).trim();
@@ -938,11 +963,19 @@ export const getProductByHandleOrId = async (req, res) => {
     const cleanLower = rawParam.toLowerCase();
     const cleanDecodedLower = decodedParam.toLowerCase();
 
-    // 1. Fast Primary Path: Direct index seek on unique handle (sub-millisecond)
-    product = await Product.findOne({
-      handle: cleanLower,
-      isDeleted: { $ne: true },
-    }).lean();
+    // 1. Fast Primary Path: Single roundtrip checking unique handle or ObjectId when param looks like 24-hex ObjectId
+    const isHexId = /^[0-9a-f]{24}$/i.test(rawParam);
+    if (isHexId && mongoose.Types.ObjectId.isValid(rawParam)) {
+      product = await Product.findOne({
+        $or: [{ _id: rawParam }, { handle: cleanLower }],
+        isDeleted: { $ne: true },
+      }).lean();
+    } else {
+      product = await Product.findOne({
+        handle: cleanLower,
+        isDeleted: { $ne: true },
+      }).lean();
+    }
 
     if (!product && cleanDecodedLower !== cleanLower) {
       product = await Product.findOne({
@@ -951,13 +984,9 @@ export const getProductByHandleOrId = async (req, res) => {
       }).lean();
     }
 
-    // 2. Try finding by MongoDB ObjectId if valid (strictly ensuring not deleted)
-    if (!product) {
-      if (mongoose.Types.ObjectId.isValid(rawParam)) {
-        product = await Product.findOne({ _id: rawParam, isDeleted: { $ne: true } }).lean();
-      } else if (mongoose.Types.ObjectId.isValid(decodedParam)) {
-        product = await Product.findOne({ _id: decodedParam, isDeleted: { $ne: true } }).lean();
-      }
+    // 2. Try finding decoded param by MongoDB ObjectId if valid (strictly ensuring not deleted)
+    if (!product && !isHexId && mongoose.Types.ObjectId.isValid(decodedParam)) {
+      product = await Product.findOne({ _id: decodedParam, isDeleted: { $ne: true } }).lean();
     }
 
     // 3. Fallback: Case-insensitive regex handle match
@@ -1036,10 +1065,8 @@ export const getProductByHandleOrId = async (req, res) => {
       prodObj.activeLaunchSale = null;
     }
 
-    // No-store prevents stale GIF/MP4 media or product updates from being served by edge/browser caches
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    // Revalidate via ETag cleanly so fresh stock/media updates always reflect without blocking 304 checks
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       data: prodObj,
@@ -1171,6 +1198,7 @@ export const publishProductNow = async (req, res) => {
       });
     }
 
+    invalidateProductRelatedCaches();
     return res.status(200).json({
       success: true,
       message: `Product "${product.title}" published immediately.`,
@@ -1357,6 +1385,7 @@ export const createProduct = async (req, res) => {
     Object.assign(data, scheduleCheck.updates);
 
     const product = await Product.create(data);
+    invalidateProductRelatedCaches();
 
     return res.status(201).json({
       success: true,
@@ -1653,6 +1682,7 @@ export const updateProduct = async (req, res) => {
       }
     }
 
+    invalidateProductRelatedCaches();
     return res.status(200).json({
       success: true,
       message: 'Product updated successfully.',
@@ -1712,6 +1742,7 @@ export const deleteProduct = async (req, res) => {
       await cleanupOrphanedGifAsset(colorAsset.url, product._id, colorAsset.mediaType);
     }
 
+    invalidateProductRelatedCaches();
     return res.status(200).json({
       success: true,
       message: `Product "${product.title}" deleted successfully.`,
@@ -1924,6 +1955,7 @@ export const seedProducts = async (req, res) => {
     ];
 
     const inserted = await Product.insertMany(DEFAULT_PRODUCTS);
+    invalidateProductRelatedCaches();
 
     return res.status(201).json({
       success: true,

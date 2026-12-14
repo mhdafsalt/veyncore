@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCart, calculateDiscountForSubtotal, buildCouponItemsSignature } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
@@ -182,6 +182,7 @@ export default function WhatsAppCheckoutModal() {
   const [popupBlockedUrl, setPopupBlockedUrl] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [orderId, setOrderId] = useState('');
+  const createdOrderRef = useRef({ orderNumber: '', verifiedSummary: null, whatsappUrl: '' });
 
   const modalRef = useRef(null);
   const firstInputRef = useRef(null);
@@ -195,6 +196,7 @@ export default function WhatsAppCheckoutModal() {
       setTouched({});
       setPopupBlockedUrl('');
       setCheckoutError('');
+      createdOrderRef.current = { orderNumber: '', verifiedSummary: null, whatsappUrl: '' };
       isSubmittingRef.current = false;
       setIsSubmitting(false);
       if (checkoutSource === 'cart_drawer' && revalidateCartInventory) {
@@ -249,31 +251,26 @@ export default function WhatsAppCheckoutModal() {
     }
   }, [isCheckoutOpen, user, addresses]);
 
-  // Lock background scroll when checkout modal is active
+  // Lock background scroll cleanly while preserving previous overflow state
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      if (isCheckoutOpen) {
-        document.body.style.overflow = 'hidden';
-      } else {
-        document.body.style.overflow = '';
-      }
-      return () => {
-        document.body.style.overflow = '';
-      };
-    }
+    if (typeof document === 'undefined' || !isCheckoutOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
   }, [isCheckoutOpen]);
 
-  // Escape key listener to close modal
+  // Escape key listener to close modal (guarded while submitting)
   useEffect(() => {
+    if (typeof window === 'undefined' || !isCheckoutOpen) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isCheckoutOpen) {
+      if (e.key === 'Escape' && !isSubmittingRef.current) {
         closeCheckout();
       }
     };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isCheckoutOpen, closeCheckout]);
 
   // Validate individual field or entire form
@@ -369,26 +366,36 @@ export default function WhatsAppCheckoutModal() {
     }
   }, [isCheckoutOpen, checkoutSource, checkoutItems, appliedDiscount, revalidateCoupon]);
 
-  // Safe items fallback
-  const items = Array.isArray(checkoutItems) && checkoutItems.length > 0 ? checkoutItems : [];
+  // Safe items fallback (skip calculations while modal is closed)
+  const items = useMemo(
+    () => (isCheckoutOpen && Array.isArray(checkoutItems) && checkoutItems.length > 0 ? checkoutItems : []),
+    [isCheckoutOpen, checkoutItems]
+  );
 
   // Live Calculations (integer INR, synchronous)
-  const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
-  const subtotal = Math.max(
-    0,
-    Math.round(
-      items.reduce(
-        (sum, item) => sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal,
-        0
-      )
-    )
+  const totalQuantity = useMemo(
+    () => items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0),
+    [items]
+  );
+  const subtotal = useMemo(
+    () =>
+      Math.max(
+        0,
+        Math.round(
+          items.reduce((sum, item) => sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal, 0)
+        )
+      ),
+    [items]
   );
 
   // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50) + Independent COD Fee (₹50)
-  const shippingInfo = getShippingDetails(formData.pincode);
+  const shippingInfo = useMemo(() => getShippingDetails(formData.pincode), [formData.pincode]);
   const shippingCharge = Math.round(shippingInfo.charge);
   const codFee = paymentMethod === PAYMENT_METHODS.COD ? COD_FEE : 0;
-  const discountEval = calculateDiscountForSubtotal(appliedDiscount, subtotal, items);
+  const discountEval = useMemo(
+    () => calculateDiscountForSubtotal(appliedDiscount, subtotal, items),
+    [appliedDiscount, subtotal, items]
+  );
   const discountVal = discountEval.valid ? Math.max(0, Math.round(discountEval.discountAmount)) : 0;
   const grandTotal = Math.max(0, subtotal - discountVal + shippingCharge + codFee);
 
@@ -615,6 +622,23 @@ export default function WhatsAppCheckoutModal() {
     setIsSubmitting(true);
     setCheckoutError('');
 
+    // If order was already persisted cleanly in this checkout session and only popup was blocked, reopen WhatsApp without duplicating DB order
+    if (createdOrderRef.current.orderNumber && createdOrderRef.current.whatsappUrl) {
+      const retryWin = window.open(createdOrderRef.current.whatsappUrl, '_blank');
+      if (!retryWin || retryWin.closed || typeof retryWin.closed === 'undefined') {
+        setPopupBlockedUrl(createdOrderRef.current.whatsappUrl);
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+      } else {
+        setTimeout(() => {
+          isSubmittingRef.current = false;
+          setIsSubmitting(false);
+          closeCheckout();
+        }, 500);
+      }
+      return;
+    }
+
     try {
       // Revalidate applied coupon against backend before generating final order
       let activeDiscountCode = appliedDiscount?.code || '';
@@ -674,17 +698,22 @@ export default function WhatsAppCheckoutModal() {
         orderRef: currentRef,
       };
 
-      // 2. Authoritative Server-Side Stock Validation & Reservation in MongoDB before WhatsApp
+      // 2. Authoritative Server-Side Stock Validation & Reservation in MongoDB before WhatsApp (bounded timeout)
       let orderRes;
       let orderJson;
+      const orderController = new AbortController();
+      const orderTimeout = window.setTimeout(() => orderController.abort(), 15000);
       try {
         orderRes = await fetch(`${API_BASE_URL}/api/orders`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: orderController.signal,
           body: JSON.stringify(orderPayload),
         });
+        window.clearTimeout(orderTimeout);
         orderJson = await orderRes.json().catch(() => ({}));
       } catch (networkErr) {
+        window.clearTimeout(orderTimeout);
         setCheckoutError(
           'Unable to verify live inventory right now. Please check your connection and try again.'
         );
@@ -746,7 +775,12 @@ export default function WhatsAppCheckoutModal() {
         userPhone: formData.phone,
       });
 
-      // 5. Open WhatsApp
+      // 5. Cache persisted order details for safe retry if popup blocked, then open WhatsApp
+      createdOrderRef.current = {
+        orderNumber: currentRef,
+        verifiedSummary,
+        whatsappUrl,
+      };
       const win = window.open(whatsappUrl, '_blank');
 
       if (!win || win.closed || typeof win.closed === 'undefined') {
@@ -782,7 +816,9 @@ export default function WhatsAppCheckoutModal() {
       {/* Backdrop */}
       <div
         className="wa-checkout-modal__backdrop"
-        onClick={closeCheckout}
+        onClick={() => {
+          if (!isSubmitting) closeCheckout();
+        }}
         aria-hidden="true"
       />
 
@@ -797,7 +833,10 @@ export default function WhatsAppCheckoutModal() {
           <button
             type="button"
             className="wa-checkout-modal__close-btn"
-            onClick={closeCheckout}
+            onClick={() => {
+              if (!isSubmitting) closeCheckout();
+            }}
+            disabled={isSubmitting}
             aria-label="Close checkout modal"
           >
             ✕

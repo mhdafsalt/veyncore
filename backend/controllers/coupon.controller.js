@@ -13,6 +13,11 @@ import Subcategory from '../models/subcategory.model.js';
 import SiteContent from '../models/content.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
+import {
+  getCachedResponse,
+  setCachedResponse,
+  invalidateCouponCaches,
+} from '../utils/responseCache.js';
 
 // Serialize floating-offer single-selection writes in-process to eliminate race conditions
 let floatingOfferLockQueue = Promise.resolve();
@@ -296,46 +301,75 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
 
   const now = new Date();
   await publishDueScheduledProducts(now);
-  const resolved = [];
 
+  // Batch fetch all distinct products referenced in the cart in a single DB query
+  const objectIds = [];
+  const handles = [];
   for (const item of rawItems) {
-    const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
     const rawId = String(item?.productId || item?._id || '').trim();
     const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
+    if (rawId && mongoose.Types.ObjectId.isValid(rawId)) objectIds.push(rawId);
+    if (rawHandle) handles.push(rawHandle);
+    else if (rawId && !mongoose.Types.ObjectId.isValid(rawId)) handles.push(rawId.toLowerCase());
+  }
 
-    let product = null;
-    if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
-      product = await Product.findOne({
-        _id: rawId,
-        isDeleted: { $ne: true },
-        isActive: { $ne: false },
-      }).lean();
-    }
+  const orConditions = [];
+  if (objectIds.length > 0) orConditions.push({ _id: { $in: objectIds } });
+  if (handles.length > 0) orConditions.push({ handle: { $in: handles } });
+  if (orConditions.length === 0) return [];
 
-    if (!product && (rawHandle || rawId)) {
-      const handleCandidate = (rawHandle || rawId).toLowerCase();
-      product = await Product.findOne({
-        handle: handleCandidate,
-        isDeleted: { $ne: true },
-        isActive: { $ne: false },
-      }).lean();
-    }
+  const dbProducts = await Product.find({
+    $or: orConditions,
+    isDeleted: { $ne: true },
+    isActive: { $ne: false },
+  }).lean();
 
-    if (!product || !isProductPubliclyVisible(product, now)) continue;
+  const productById = new Map();
+  const productByHandle = new Map();
+  const visibleProductIds = [];
+  for (const p of dbProducts) {
+    if (!isProductPubliclyVisible(p, now)) continue;
+    productById.set(String(p._id), p);
+    if (p.handle) productByHandle.set(String(p.handle).toLowerCase(), p);
+    visibleProductIds.push(p._id);
+  }
 
-    let unitPrice = Number(product.price) || 0;
+  // Batch fetch active LaunchSales for all resolved products in 1 query
+  const activeSaleByProductId = new Map();
+  if (visibleProductIds.length > 0) {
     try {
-      const activeSale = await LaunchSale.findOne({
-        productId: product._id,
+      const activeSales = await LaunchSale.find({
+        productId: { $in: visibleProductIds },
         status: { $nin: ['paused', 'expired'] },
         startDateTime: { $lte: now },
         endDateTime: { $gt: now },
       }).lean();
-
-      if (activeSale && Number(activeSale.discountPercentage) > 0) {
-        unitPrice = Math.round(unitPrice * (1 - Number(activeSale.discountPercentage) / 100));
+      for (const s of activeSales) {
+        if (!activeSaleByProductId.has(String(s.productId))) {
+          activeSaleByProductId.set(String(s.productId), s);
+        }
       }
     } catch (e) {}
+  }
+
+  const resolved = [];
+  for (const item of rawItems) {
+    const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
+    const rawId = String(item?.productId || item?._id || '').trim();
+    const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
+    const product =
+      (rawId && productById.get(rawId)) ||
+      (rawHandle && productByHandle.get(rawHandle)) ||
+      (rawId && productByHandle.get(rawId.toLowerCase())) ||
+      null;
+
+    if (!product) continue;
+
+    let unitPrice = Number(product.price) || 0;
+    const activeSale = activeSaleByProductId.get(String(product._id));
+    if (activeSale && Number(activeSale.discountPercentage) > 0) {
+      unitPrice = Math.round(unitPrice * (1 - Number(activeSale.discountPercentage) / 100));
+    }
 
     const accessoryResult = resolveSelectedAccessoriesForProduct(
       product,
@@ -595,24 +629,27 @@ export const evaluateCouponCodeFromDB = async (
     };
   }
 
-  const coupon = await Coupon.findOne({ code: cleanCode }).lean();
+  const [coupon, resolvedItems] = await Promise.all([
+    Coupon.findOne({ code: cleanCode }).lean(),
+    itemsAlreadyResolved
+      ? Promise.resolve(rawOrResolvedItems)
+      : resolveCartItemsFromDB(rawOrResolvedItems),
+  ]);
   if (!coupon) {
     return evaluateCouponAgainstVerifiedItems(null, [], { fallbackSubtotal: safeFallback });
   }
-
-  const resolvedItems = itemsAlreadyResolved
-    ? rawOrResolvedItems
-    : await resolveCartItemsFromDB(rawOrResolvedItems);
 
   let liveSubcategory = undefined;
   let liveTargetProduct = undefined;
 
   if (coupon.couponType === 'category') {
     liveSubcategory = await findLiveSubcategoryForCoupon(coupon);
-  } else if (coupon.couponType === 'product') {
-    liveTargetProduct = coupon.targetProductId
-      ? await Product.findOne({ _id: coupon.targetProductId }).lean()
-      : null;
+  } else if (coupon.couponType === 'product' && coupon.targetProductId) {
+    const targetInCart = resolvedItems.find(
+      (r) => String(r?.product?._id) === String(coupon.targetProductId)
+    )?.product;
+    liveTargetProduct =
+      targetInCart || (await Product.findOne({ _id: coupon.targetProductId }).lean());
   }
 
   return evaluateCouponAgainstVerifiedItems(coupon, resolvedItems, {
@@ -701,9 +738,12 @@ export const validateCoupon = async (req, res) => {
 export const getFloatingOfferCoupon = async (req, res) => {
   try {
     await connectDB();
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+
+    const cachedFloating = getCachedResponse('coupons:floating-offer');
+    if (cachedFloating) {
+      return res.status(200).json(cachedFloating);
+    }
 
     const coupon = await Coupon.findOne({ showAsFloatingOffer: true }).lean();
     if (!coupon) {
@@ -814,7 +854,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
       };
     }
 
-    return res.status(200).json({
+    const responsePayload = {
       success: true,
       active: true,
       data: {
@@ -846,7 +886,9 @@ export const getFloatingOfferCoupon = async (req, res) => {
         product,
         category,
       },
-    });
+    };
+    setCachedResponse('coupons:floating-offer', responsePayload, 20 * 1000);
+    return res.status(200).json(responsePayload);
   } catch (error) {
     console.error('[Coupon Controller] Floating offer error:', error);
     return res.status(500).json({
@@ -916,6 +958,7 @@ export const createCoupon = async (req, res) => {
       const coupon = await saveCouponWithSingleFloatingOffer({
         createData: validation.data,
       });
+      invalidateCouponCaches();
       return res.status(201).json({
         success: true,
         message: coupon.showAsFloatingOffer
@@ -980,6 +1023,7 @@ export const updateCoupon = async (req, res) => {
         existingDoc: existing,
         updateData: validation.data,
       });
+      invalidateCouponCaches();
 
       return res.status(200).json({
         success: true,
@@ -1034,6 +1078,7 @@ export const toggleCouponStatus = async (req, res) => {
 
     coupon.status = coupon.status === 'paused' ? 'active' : 'paused';
     await coupon.save();
+    invalidateCouponCaches();
 
     return res.status(200).json({
       success: true,
@@ -1076,6 +1121,7 @@ export const deleteCoupon = async (req, res) => {
         message: 'Coupon not found.',
       });
     }
+    invalidateCouponCaches();
 
     return res.status(200).json({
       success: true,

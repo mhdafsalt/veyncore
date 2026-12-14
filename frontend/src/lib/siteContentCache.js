@@ -4,6 +4,7 @@
  * so AbortController cleanup never cancels requests needed by sibling components.
  */
 
+import { cache } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl, isGifUrl, isMp4Url } from '@/lib/imageUtils';
 
@@ -11,7 +12,25 @@ export const HERO_SIZES_ATTR = '(max-width: 767px) 100vw, (max-width: 1023px) 50
 const CONTENT_CACHE_TTL_MS = 60 * 1000;
 
 const heroSlidesCacheBySection = new Map();
+const bottomBannerCacheBySection = new Map();
 let heroSlidesInFlightPromise = null;
+
+export function seedBottomBannerCache(targetSection = 'VEYN-SELECTS', bannerObj = null) {
+  if (typeof window === 'undefined' || !bannerObj || typeof bannerObj !== 'object') return;
+  if (!bottomBannerCacheBySection.has(targetSection)) {
+    bottomBannerCacheBySection.set(targetSection, {
+      data: bannerObj,
+      timestamp: Date.now(),
+    });
+  }
+}
+
+export function getCachedBottomBanner(targetSection = 'VEYN-SELECTS') {
+  const entry = bottomBannerCacheBySection.get(targetSection);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > CONTENT_CACHE_TTL_MS) return null;
+  return entry.data;
+}
 
 let subcategoriesCacheEntry = null;
 let subcategoriesInFlightPromise = null;
@@ -88,7 +107,7 @@ export function seedSubcategoriesCache(items = [], versionKey = '') {
  * Retrieves heroSlides (SELECTS + OBJECTS), active subcategories, and announcements
  * in one request with resilient cold-start timeout handling.
  */
-export async function fetchInitialStorefrontContent() {
+export const fetchInitialStorefrontContent = cache(async function fetchInitialStorefrontContent() {
   const candidates = [API_BASE_URL];
   if (API_BASE_URL !== 'https://api.veyncore.in') {
     candidates.push('https://api.veyncore.in');
@@ -121,6 +140,8 @@ export async function fetchInitialStorefrontContent() {
           objectsHeroSlides: filterAndSortHeroSlides(allHeroSlides, 'VEYN-OBJECTS'),
           subcategories,
           announcements,
+          bottomBanner: raw.bottomBanner || null,
+          bottomBannerObjects: raw.bottomBannerObjects || null,
         };
       }
     } catch {
@@ -134,8 +155,10 @@ export async function fetchInitialStorefrontContent() {
     objectsHeroSlides: [],
     subcategories: [],
     announcements: [],
+    bottomBanner: null,
+    bottomBannerObjects: null,
   };
-}
+});
 
 export function areHeroSlidesEqual(a = [], b = []) {
   if (a.length !== b.length) return false;

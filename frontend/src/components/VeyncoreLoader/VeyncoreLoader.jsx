@@ -1,17 +1,18 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './VeyncoreLoader.css';
 
 /**
  * Non-blocking Veyncore intro loading overlay.
  * Preserves the exact inline vector geometry from public/images/veyncoreLogo_black.svg
- * and reveals it from left to right via a GPU-composited transform sweep
- * (zero mask-position repaints, zero scroll locking, zero Hero/hydration delay).
+ * and reveals it from left to right via a GPU-composited transform sweep.
+ * Dismisses dynamically as soon as Hero primary image + hydration settle after a brief brand beat.
  */
 export default function VeyncoreLoader({ onComplete }) {
   const completedRef = useRef(false);
   const rootRef = useRef(null);
+  const [isExiting, setIsExiting] = useState(false);
 
   const finish = useCallback(() => {
     if (completedRef.current) return;
@@ -22,33 +23,64 @@ export default function VeyncoreLoader({ onComplete }) {
   }, [onComplete]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
     const prefersReducedMotion =
-      typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Wait for pure-CSS exit transition to finish rather than cancelling early on slow networks
-    if (rootRef.current && typeof window !== 'undefined') {
-      const style = window.getComputedStyle(rootRef.current);
-      if (style.visibility === 'hidden' || style.opacity === '0') {
-        finish();
-        return undefined;
-      }
+    if (prefersReducedMotion) {
+      setIsExiting(true);
+      const t = window.setTimeout(finish, 180);
+      return () => window.clearTimeout(t);
     }
 
-    const fallbackMs = prefersReducedMotion ? 520 : 2100;
-    const timerId = setTimeout(finish, fallbackMs);
-    return () => clearTimeout(timerId);
+    let minBeatElapsed = false;
+    let heroReady = Boolean(
+      document.querySelector('.hero-carousel__card-image, .objects-hero__image')?.complete &&
+      document.querySelector('.hero-carousel__card-image, .objects-hero__image')?.naturalWidth > 0
+    );
+    let exited = false;
+    let finishTimer = null;
+
+    const beginExit = () => {
+      if (exited || completedRef.current) return;
+      exited = true;
+      setIsExiting(true);
+      finishTimer = window.setTimeout(finish, 260);
+    };
+
+    const onHeroReady = () => {
+      heroReady = true;
+      if (minBeatElapsed) beginExit();
+    };
+
+    window.addEventListener('veyncore:hero-primary-ready', onHeroReady, { once: true });
+
+    const minBeatTimer = window.setTimeout(() => {
+      minBeatElapsed = true;
+      if (heroReady) beginExit();
+    }, 520);
+
+    // Safety ceiling guarantees the intro never hangs on slow CDNs
+    const maxCeilingTimer = window.setTimeout(beginExit, 1050);
+
+    return () => {
+      window.removeEventListener('veyncore:hero-primary-ready', onHeroReady);
+      window.clearTimeout(minBeatTimer);
+      window.clearTimeout(maxCeilingTimer);
+      if (finishTimer) window.clearTimeout(finishTimer);
+    };
   }, [finish]);
 
   return (
     <div
       ref={rootRef}
-      className="veyn-loader"
+      className={`veyn-loader ${isExiting ? 'veyn-loader--exiting' : ''}`}
       role="status"
       aria-label="Loading Veyncore"
-      onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && e.animationName === 'veyn-loader-exit') {
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && isExiting) {
           finish();
         }
       }}

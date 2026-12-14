@@ -15,8 +15,15 @@
   user-select: none;
   -webkit-user-select: none;
   will-change: opacity;
+  opacity: 1;
+  visibility: visible;
   transform: translateZ(0);
-  animation: veyn-loader-exit 0.32s cubic-bezier(0.22, 1, 0.36, 1) 1.45s forwards;
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.24s;
+}
+
+.veyn-loader--exiting {
+  opacity: 0;
+  visibility: hidden;
 }
 
 .veyn-loader__content {
@@ -40,7 +47,7 @@
   height: auto;
   max-width: 100%;
   transform: translateZ(0);
-  animation: veyn-logo-settle 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: veyn-logo-settle 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /*
@@ -64,7 +71,7 @@
   );
   will-change: transform;
   transform: translate3d(-15.5%, 0, 0);
-  animation: veyn-veil-sweep-ltr 1.35s cubic-bezier(0.32, 0.04, 0.2, 1) forwards;
+  animation: veyn-veil-sweep-ltr 0.56s cubic-bezier(0.32, 0.04, 0.2, 1) forwards;
 }
 
 @keyframes veyn-veil-sweep-ltr {
@@ -113,7 +120,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .veyn-loader {
-    animation: veyn-loader-exit 0.16s linear 0.24s forwards;
+    transition: opacity 0.14s linear, visibility 0s linear 0.14s;
   }
   .veyn-loader__logo {
     animation: none;

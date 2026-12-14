@@ -12,6 +12,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -486,14 +487,9 @@ function AllDropsContent() {
     let isMounted = true;
     const fetchSubcategories = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/subcategories?activeOnly=true&t=${Date.now()}`, {
-          cache: 'no-store',
-        });
-        const json = await res.json();
-        if (res.ok && json.success && Array.isArray(json.data)) {
-          if (isMounted) {
-            setDynamicSubcategories(json.data);
-          }
+        const subs = await fetchSubcategoriesCached();
+        if (isMounted && Array.isArray(subs)) {
+          setDynamicSubcategories(subs);
         }
       } catch (e) {
         // Silently fallback

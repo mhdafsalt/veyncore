@@ -504,16 +504,16 @@ productSchema.pre('save', function (next) {
 });
 
 // Compound indexes for collection drop listings and multi-attribute filters
+productSchema.index({ sortOrder: 1, createdAt: -1, _id: -1 });
+productSchema.index({ category: 1, isObject: 1, sortOrder: 1, createdAt: -1, _id: -1 });
 productSchema.index({ category: 1, sortOrder: 1, createdAt: -1 });
 productSchema.index({ category: 1, subCategory: 1, createdAt: -1 });
 productSchema.index({ category: 1, fit: 1, createdAt: -1 });
-productSchema.index({ category: 1, price: 1 });
-productSchema.index({ category: 1, price: -1 });
+productSchema.index({ category: 1, price: 1, _id: -1 });
 productSchema.index({ category: 1, isObject: 1 });
 
 // Storefront highlight filters
 productSchema.index({ featured: 1, createdAt: -1 });
-productSchema.index({ newArrival: 1, createdAt: -1 });
 productSchema.index({ isObject: 1, createdAt: -1 });
 productSchema.index({ inStock: 1 });
 productSchema.index({ publishStatus: 1, scheduledPublishAt: 1 });
@@ -521,9 +521,7 @@ productSchema.index({ publishStatus: 1, publishedAt: -1, createdAt: -1 });
 productSchema.index({ swipeCategory: 1 });
 
 // Standalone price and timestamp sorting
-productSchema.index({ price: 1 });
-productSchema.index({ price: -1 });
-productSchema.index({ createdAt: -1 });
+productSchema.index({ price: 1, _id: -1 });
 productSchema.index({ createdAt: -1, _id: -1 });
 productSchema.index({ category: 1, createdAt: -1, _id: -1 });
 
@@ -590,11 +588,14 @@ export const parseScheduledPublishTimestamp = ({
   return null;
 };
 
+let lastPublishSweepAt = 0;
+const PUBLISH_SWEEP_COOLDOWN_MS = 30 * 1000;
+
 /**
  * Atomic, race-safe transition promoting due scheduled products to published.
  * Safe across concurrent requests, serverless cold starts, restarts, and cron sweeps.
  */
-export const publishDueScheduledProducts = async (now = new Date()) => {
+export const publishDueScheduledProducts = async (now = new Date(), { force = false } = {}) => {
   try {
     if (typeof Product.updateMany !== 'function') {
       return { modifiedCount: 0 };
@@ -602,17 +603,17 @@ export const publishDueScheduledProducts = async (now = new Date()) => {
     if (Product.updateMany === mongoose.Model.updateMany && !mongoose.connection?.db) {
       return { modifiedCount: 0 };
     }
+    const nowMs = now instanceof Date ? now.getTime() : Date.now();
+    if (!force && nowMs - lastPublishSweepAt < PUBLISH_SWEEP_COOLDOWN_MS) {
+      return { modifiedCount: 0 };
+    }
+    lastPublishSweepAt = nowMs;
+
     const scheduledFilter = {
       publishStatus: 'scheduled',
       scheduledPublishAt: { $ne: null, $lte: now },
       isDeleted: { $ne: true },
     };
-    if (typeof Product.exists === 'function') {
-      const hasDue = await Product.exists(scheduledFilter);
-      if (!hasDue) {
-        return { modifiedCount: 0 };
-      }
-    }
     const result = await Product.updateMany(
       scheduledFilter,
       {

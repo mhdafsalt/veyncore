@@ -92,3 +92,9 @@
     font-size: 8px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-bar__track {
+    animation: none;
+  }
+}

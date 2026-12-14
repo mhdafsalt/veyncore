@@ -16,6 +16,7 @@ import {
   normalizeSku,
 } from '../utils/inventoryUtils.js';
 import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
+import { invalidateProductRelatedCaches } from '../utils/responseCache.js';
 
 const SUPPORTED_CHECKOUT_PAYMENT_METHODS = ['whatsapp_upi', 'whatsapp_cod'];
 const COD_SERVICE_FEE = 50;
@@ -713,6 +714,46 @@ export const createOrder = async (req, res) => {
     const now = new Date();
     await publishDueScheduledProducts(now);
 
+    // Pre-batch all unique products & active LaunchSales across all cart items (eliminates N+1 sequential awaits)
+    const batchObjectIds = [];
+    const batchHandles = [];
+    for (const it of items) {
+      const rid = String(it?.productId || it?._id || '').trim();
+      const rhandle = String(it?.handle || it?.productHandle || '').trim().toLowerCase();
+      if (rid && mongoose.Types.ObjectId.isValid(rid)) batchObjectIds.push(rid);
+      if (rhandle) batchHandles.push(rhandle);
+    }
+    const batchOr = [];
+    if (batchObjectIds.length > 0) batchOr.push({ _id: { $in: batchObjectIds } });
+    if (batchHandles.length > 0) batchOr.push({ handle: { $in: batchHandles } });
+
+    const prefetchedProducts = batchOr.length > 0
+      ? await Product.find({ $or: batchOr, isDeleted: { $ne: true } }).lean()
+      : [];
+    const productByIdMap = new Map();
+    const productByHandleMap = new Map();
+    const prefetchedIds = [];
+    for (const p of prefetchedProducts) {
+      productByIdMap.set(String(p._id), p);
+      if (p.handle) productByHandleMap.set(String(p.handle).toLowerCase(), p);
+      prefetchedIds.push(p._id);
+    }
+
+    const activeSalesList = prefetchedIds.length > 0
+      ? await LaunchSale.find({
+          productId: { $in: prefetchedIds },
+          status: { $nin: ['paused', 'expired'] },
+          startDateTime: { $lte: now },
+          endDateTime: { $gt: now },
+        }).lean()
+      : [];
+    const activeSaleByProdMap = new Map();
+    for (const s of activeSalesList) {
+      if (!activeSaleByProdMap.has(String(s.productId))) {
+        activeSaleByProdMap.set(String(s.productId), s);
+      }
+    }
+
     for (const item of items) {
       const rawQty = Number(item?.quantity);
       if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1) {
@@ -732,16 +773,10 @@ export const createOrder = async (req, res) => {
       const handle = String(item.handle || item.productHandle || '').trim();
       const rawId = String(item.productId || item._id || '').trim();
 
-      let matchedDbProduct = null;
-      if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
-        matchedDbProduct = await Product.findOne({ _id: rawId, isDeleted: { $ne: true } }).lean();
-      }
-      if (!matchedDbProduct && handle) {
-        matchedDbProduct = await Product.findOne({
-          handle: handle.toLowerCase(),
-          isDeleted: { $ne: true },
-        }).lean();
-      }
+      const matchedDbProduct =
+        (rawId && productByIdMap.get(rawId)) ||
+        (handle && productByHandleMap.get(handle.toLowerCase())) ||
+        null;
 
       if (!matchedDbProduct) {
         return res.status(404).json({
@@ -863,12 +898,7 @@ export const createOrder = async (req, res) => {
 
       // Compute canonical price (including active launch sale)
       let unitPrice = Number(matchedDbProduct.price) || 0;
-      const activeSale = await LaunchSale.findOne({
-        productId: matchedDbProduct._id,
-        status: { $nin: ['paused', 'expired'] },
-        startDateTime: { $lte: now },
-        endDateTime: { $gt: now },
-      }).lean();
+      const activeSale = activeSaleByProdMap.get(String(matchedDbProduct._id)) || null;
 
       if (activeSale && Number(activeSale.discountPercentage) > 0) {
         unitPrice = Math.round(
@@ -1072,6 +1102,7 @@ export const createOrder = async (req, res) => {
       ip: req.ip || '',
       userAgent: req.get('user-agent') || '',
     });
+    invalidateProductRelatedCaches();
 
     return res.status(201).json({
       success: true,
@@ -1131,7 +1162,9 @@ export const getOrderByNumber = async (req, res) => {
 
     const order = await Order.findOne({
       orderNumber: String(orderNumber).trim().toUpperCase(),
-    }).lean();
+    })
+      .select('orderNumber status paymentStatus paymentMethod shippingFee codFee createdAt totalAmount items')
+      .lean();
 
     if (!order) {
       return res.status(404).json({
@@ -1184,9 +1217,16 @@ export const getAllOrders = async (req, res) => {
       ];
     }
 
-    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+    const skip = (pageNum - 1) * limitNum;
     const [orders, total] = await Promise.all([
-      Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit, 10)).lean(),
+      Order.find(query)
+        .select('-inventoryReservations -userAgent -ip')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
       Order.countDocuments(query),
     ]);
 
@@ -1195,9 +1235,9 @@ export const getAllOrders = async (req, res) => {
       data: orders,
       pagination: {
         total,
-        page: parseInt(page, 10),
-        limit: parseInt(limit, 10),
-        pages: Math.ceil(total / parseInt(limit, 10)),
+        page: pageNum,
+        limit: limitNum,
+        pages: Math.ceil(total / limitNum),
       },
     });
   } catch (error) {
@@ -1430,6 +1470,7 @@ export const updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
+    invalidateProductRelatedCaches();
 
     return res.status(200).json({
       success: true,

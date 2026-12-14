@@ -400,6 +400,13 @@ export default function LaunchSale() {
   const fetchActiveSales = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) {
       invalidateLaunchSalesCache();
+    } else if (
+      Array.isArray(memoryLaunchSales) &&
+      memoryLaunchSales.length > 0 &&
+      Date.now() - lastFetchTime < CACHE_TTL_MS
+    ) {
+      setLoading(false);
+      return;
     }
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -414,9 +421,9 @@ export default function LaunchSale() {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (abortController.signal.aborted) return;
       try {
-        const res = await fetch(`${API_BASE_URL}/api/launch-sales/active?t=${Date.now()}`, {
-          cache: 'no-store',
+        const res = await fetch(`${API_BASE_URL}/api/launch-sales/active`, {
           signal: abortController.signal,
+          headers: { Accept: 'application/json' },
         });
 
         if (res.ok) {

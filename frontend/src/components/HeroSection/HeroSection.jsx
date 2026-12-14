@@ -122,31 +122,7 @@ export default function HeroSection({
 
     if (ssrSlides && ssrSlides.length > 0) {
       notifySlidesReady();
-      // Silently revalidate on idle so ISR never holds stale admin updates
-      let isMountedIdle = true;
-      const ctrl = new AbortController();
-      const revalidateSlides = () => {
-        fetchHeroSlides({ targetSection: 'VEYN-SELECTS', forceRefresh: true, signal: ctrl.signal })
-          .then((fresh) => {
-            if (isMountedIdle && Array.isArray(fresh) && fresh.length > 0) {
-              setSlides((prev) => (areHeroSlidesEqual(prev, fresh) ? prev : fresh));
-            }
-          })
-          .catch(() => {});
-      };
-      let idleId = null;
-      let timerId = null;
-      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(revalidateSlides, { timeout: 2000 });
-      } else {
-        timerId = setTimeout(revalidateSlides, 600);
-      }
-      return () => {
-        isMountedIdle = false;
-        ctrl.abort();
-        if (idleId !== null && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
-        if (timerId !== null) clearTimeout(timerId);
-      };
+      return;
     }
 
     let isMounted = true;

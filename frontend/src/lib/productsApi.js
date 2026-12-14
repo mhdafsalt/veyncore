@@ -20,7 +20,7 @@ const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
  * Synchronous cache lookup for initial component state (Frame-0 instant paint)
  */
 export function getCachedProducts(url) {
-  if (!url) return null;
+  if (typeof window === 'undefined' || !url) return null;
   const entry = memoryCache.get(url);
   if (!entry) return null;
   if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
@@ -34,7 +34,7 @@ export function getCachedProducts(url) {
  * Seed in-memory cache (e.g., from Server Component initial payload) cleanly without blocking updates
  */
 export function seedProductsCache(url, data) {
-  if (!url || !Array.isArray(data) || data.length === 0) return;
+  if (typeof window === 'undefined' || !url || !Array.isArray(data) || data.length === 0) return;
   if (!getCachedProducts(url)) {
     memoryCache.set(url, { data, timestamp: Date.now() });
   }
@@ -200,10 +200,12 @@ export async function fetchProducts(url, options = {}) {
           throw new Error('API returned success: true with empty array (suspicious cold-start state)');
         }
 
-        // Response is successful and valid: cache in memory with timestamp
-        memoryCache.set(url, { data: productsData, timestamp: Date.now() });
-        if (targetUrl !== url) {
-          memoryCache.set(targetUrl, { data: productsData, timestamp: Date.now() });
+        // Response is successful and valid: cache in client memory with timestamp
+        if (typeof window !== 'undefined') {
+          memoryCache.set(url, { data: productsData, timestamp: Date.now() });
+          if (targetUrl !== url) {
+            memoryCache.set(targetUrl, { data: productsData, timestamp: Date.now() });
+          }
         }
 
         return productsData;

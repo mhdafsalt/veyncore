@@ -7,8 +7,12 @@ import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { fetchProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
+import { optimizeImageUrl } from '@/lib/imageUtils';
+import { setCachedProduct } from '@/lib/productCache';
 import { API_BASE_URL } from '@/lib/constants';
 import './Navbar.css';
+
+const searchQueryCache = new Map();
 
 export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCategory }) {
   const router = useRouter();
@@ -96,46 +100,71 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
     };
   }, [isSearchOpen]);
 
-  // Live dynamic search debouncer (calls backend search endpoint)
+  // Live dynamic search debouncer (AbortController + query cache + clean debounce)
   useEffect(() => {
     const query = searchQuery.trim();
     if (!query) {
       setSearchResults([]);
       setIsSearching(false);
-      return;
+      return undefined;
     }
 
-    setIsSearching(true);
+    const cacheKey = query.toLowerCase();
+    if (searchQueryCache.has(cacheKey)) {
+      setSearchResults(searchQueryCache.get(cacheKey));
+      setIsSearching(false);
+      return undefined;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
     const timer = setTimeout(async () => {
+      if (!active) return;
+      setIsSearching(true);
       try {
-        const res = await fetch(`${API_BASE_URL}/api/products?search=${encodeURIComponent(query)}&limit=12&view=cards`);
+        const res = await fetch(
+          `${API_BASE_URL}/api/products?search=${encodeURIComponent(query)}&limit=12&view=cards`,
+          { signal: controller.signal, headers: { Accept: 'application/json' } }
+        );
         const json = await res.json();
+        if (!active) return;
         if (res.ok && json.success && Array.isArray(json.data)) {
           const formatted = json.data.map((p) => {
             const rawPrice = p.price ?? p.salePrice ?? 1299;
             const rawCompare = p.comparePrice ?? p.regularPrice ?? null;
+            const handle = p.handle || String(p.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            if (handle) setCachedProduct(handle, p);
             return {
               id: p._id || p.id,
               title: p.title,
-              handle: p.handle || String(p.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+              handle,
               originalPrice: rawCompare ? `Rs. ${Number(rawCompare).toLocaleString('en-IN')}.00` : null,
               salePrice: `Rs. ${Number(rawPrice).toLocaleString('en-IN')}.00`,
               image: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
               href: `/products/${p.handle || p._id}`,
             };
           });
+          if (searchQueryCache.size > 40) searchQueryCache.clear();
+          searchQueryCache.set(cacheKey, formatted);
           setSearchResults(formatted);
         } else {
           setSearchResults([]);
         }
       } catch (err) {
-        setSearchResults([]);
+        if (err?.name !== 'AbortError' && active) {
+          setSearchResults([]);
+        }
       } finally {
-        setIsSearching(false);
+        if (active) setIsSearching(false);
       }
     }, 220);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery]);
 
   // Close drawers on Escape key
@@ -955,10 +984,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                       >
                         <div className="navbar__search-product-image-wrap">
                           <img
-                            src={product.image}
+                            src={optimizeImageUrl(product.image, 240)}
                             alt={product.title}
                             className="navbar__search-product-image"
                             loading="lazy"
+                            decoding="async"
                             onError={(e) => {
                               e.target.onerror = null;
                               e.target.src = '/images/products/artic-blue-wide.jpg';
@@ -1011,10 +1041,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                   >
                     <div className="navbar__search-product-image-wrap">
                       <img
-                        src={product.image}
+                        src={optimizeImageUrl(product.image, 240)}
                         alt={product.title}
                         className="navbar__search-product-image"
                         loading="lazy"
+                        decoding="async"
                         onError={(e) => {
                           e.target.onerror = null;
                           e.target.src = '/images/products/artic-blue-wide.jpg';

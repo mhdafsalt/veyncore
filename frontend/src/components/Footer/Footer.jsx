@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { FaInstagram, FaYoutube, FaWhatsapp, FaEnvelope } from 'react-icons/fa';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
 import './Footer.css';
 
@@ -195,7 +194,11 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                       aria-label="Instagram"
                       title="Instagram"
                     >
-                      <FaInstagram size={18} aria-hidden="true" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                        <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                        <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                      </svg>
                     </a>
                     <a
                       href="https://youtube.com/@veyncorein"
@@ -205,7 +208,9 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                       aria-label="YouTube"
                       title="YouTube"
                     >
-                      <FaYoutube size={19} aria-hidden="true" />
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M23.5 6.2a3.01 3.01 0 0 0-2.12-2.13C19.5 3.56 12 3.56 12 3.56s-7.5 0-9.38.51A3.01 3.01 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3.01 3.01 0 0 0 2.12 2.13c1.88.51 9.38.51 9.38.51s7.5 0 9.38-.51a3.01 3.01 0 0 0 2.12-2.13A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4L15.8 12l-6.2 3.6z" />
+                      </svg>
                     </a>
                     <a
                       href="https://pin.it/1bxJr9Grd"
@@ -227,7 +232,9 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                       aria-label="WhatsApp Support"
                       title="WhatsApp Support"
                     >
-                      <FaWhatsapp size={19} aria-hidden="true" />
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12.03 2C6.51 2 2.04 6.46 2.04 11.98c0 1.76.46 3.48 1.34 5l-1.42 5.2 5.32-1.39a9.95 9.95 0 0 0 4.75 1.21h.01c5.51 0 9.98-4.46 9.98-9.98C22.02 6.47 17.55 2 12.03 2zm5.81 14.17c-.24.69-1.42 1.31-1.97 1.39-.51.07-1.15.1-1.85-.12-.42-.14-.97-.32-1.66-.62-2.92-1.26-4.83-4.2-4.97-4.4-.15-.19-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.78-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.59.83 2.03.9 2.18.07.15.12.32.02.51-.09.2-.14.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.3.39-.25.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.39z" />
+                      </svg>
                     </a>
                     <a
                       href="mailto:veyncore.in@gmail.com"
@@ -235,7 +242,10 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                       aria-label="Email Support"
                       title="veyncore.in@gmail.com"
                     >
-                      <FaEnvelope size={17} aria-hidden="true" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="2" y="4" width="20" height="16" rx="2" />
+                        <path d="M22 6l-10 7L2 6" />
+                      </svg>
                     </a>
                   </div>
                 </div>

@@ -6,6 +6,14 @@ import Product, {
   publishDueScheduledProducts,
 } from '../models/product.model.js';
 import { sanitizePublicProductInventory } from '../utils/inventoryUtils.js';
+import {
+  getCachedResponse,
+  setCachedResponse,
+  invalidateProductRelatedCaches,
+} from '../utils/responseCache.js';
+
+const LAUNCH_SALE_PRODUCT_FIELDS =
+  '_id title handle category subCategory fit badge price images thumbnail availableSizes isObject inventoryMode hasColorVariants sizeVariants colorVariants stock reservedStock availableStock inStock isDeleted isActive publishStatus scheduledPublishAt optionalAccessories';
 
 /**
  * Helper to compute discounted price
@@ -26,7 +34,7 @@ export const getAllLaunchSales = async (req, res) => {
   try {
     await connectDB();
     const sales = await LaunchSale.find()
-      .populate('productId')
+      .populate('productId', LAUNCH_SALE_PRODUCT_FIELDS)
       .sort({ displayPriority: 1, createdAt: -1 })
       .lean();
 
@@ -83,71 +91,80 @@ export const getActiveLaunchSales = async (req, res) => {
   try {
     await connectDB();
     const now = new Date();
-    await publishDueScheduledProducts(now);
+    const cached = getCachedResponse('launchSales:active');
+    let activeValid;
+    if (cached) {
+      // Recompute fresh remainingMs cleanly against current wall clock
+      activeValid = cached
+        .filter((item) => new Date(item.endDateTime).getTime() > now.getTime())
+        .map((item) => ({
+          ...item,
+          remainingMs: Math.max(0, new Date(item.endDateTime).getTime() - now.getTime()),
+        }));
+    } else {
+      await publishDueScheduledProducts(now);
 
-    const sales = await LaunchSale.find({
-      status: { $nin: ['paused', 'expired'] },
-      startDateTime: { $lte: now },
-      endDateTime: { $gt: now },
-    })
-      .populate('productId')
-      .sort({ displayPriority: 1, createdAt: -1 })
-      .lean();
+      const sales = await LaunchSale.find({
+        status: { $nin: ['paused', 'expired'] },
+        startDateTime: { $lte: now },
+        endDateTime: { $gt: now },
+      })
+        .populate('productId', LAUNCH_SALE_PRODUCT_FIELDS)
+        .sort({ displayPriority: 1, createdAt: -1 })
+        .lean();
 
-    // Filter out items where the linked product was removed, inactive, or still scheduled for future publishing
-    const seenProductIds = new Set();
-    const activeValid = [];
+      const seenProductIds = new Set();
+      activeValid = [];
 
-    for (const sale of sales) {
-      const product = sale.productId;
-      if (!product || !product._id) continue;
-      if (!isProductPubliclyVisible(product, now)) continue;
+      for (const sale of sales) {
+        const product = sale.productId;
+        if (!product || !product._id) continue;
+        if (!isProductPubliclyVisible(product, now)) continue;
 
-      const productKey = String(product._id);
-      if (seenProductIds.has(productKey)) continue;
-      seenProductIds.add(productKey);
+        const productKey = String(product._id);
+        if (seenProductIds.has(productKey)) continue;
+        seenProductIds.add(productKey);
 
-      const originalPrice = Number(product.price) || 0;
-      const discountedPrice = calculateDiscountedPrice(originalPrice, sale.discountPercentage);
+        const originalPrice = Number(product.price) || 0;
+        const discountedPrice = calculateDiscountedPrice(originalPrice, sale.discountPercentage);
+        const sanitizedProd = sanitizePublicProductInventory(product);
 
-      const sanitizedProd = sanitizePublicProductInventory(product);
-
-      activeValid.push({
-        _id: sale._id,
-        saleId: sale._id,
-        productId: product._id,
-        title: product.title,
-        handle: product.handle,
-        category: product.category,
-        subCategory: product.subCategory,
-        fit: product.fit,
-        badge: product.badge || 'LAUNCH SALE',
-        images: product.images || [],
-        thumbnail: product.thumbnail || product.images?.[0] || '',
-        availableSizes: product.availableSizes || [],
-        isObject: Boolean(product.isObject),
-        inventoryMode: sanitizedProd.inventoryMode,
-        hasColorVariants: Boolean(sanitizedProd.hasColorVariants),
-        sizeVariants: Array.isArray(sanitizedProd.sizeVariants) ? sanitizedProd.sizeVariants : [],
-        colorVariants: Array.isArray(sanitizedProd.colorVariants) ? sanitizedProd.colorVariants : [],
-        inStock: sanitizedProd.inStock,
-        availableStock: sanitizedProd.availableStock,
-        originalPrice,
-        price: discountedPrice,
-        salePrice: `Rs. ${discountedPrice.toLocaleString('en-IN')}.00`,
-        regularPrice: `Rs. ${originalPrice.toLocaleString('en-IN')}.00`,
-        discountPercentage: sale.discountPercentage,
-        startDateTime: sale.startDateTime,
-        endDateTime: sale.endDateTime,
-        remainingMs: Math.max(0, new Date(sale.endDateTime).getTime() - now.getTime()),
-        status: 'active',
-        displayPriority: sale.displayPriority || 0,
-      });
+        activeValid.push({
+          _id: sale._id,
+          saleId: sale._id,
+          productId: product._id,
+          title: product.title,
+          handle: product.handle,
+          category: product.category,
+          subCategory: product.subCategory,
+          fit: product.fit,
+          badge: product.badge || 'LAUNCH SALE',
+          images: product.images || [],
+          thumbnail: product.thumbnail || product.images?.[0] || '',
+          availableSizes: product.availableSizes || [],
+          isObject: Boolean(product.isObject),
+          inventoryMode: sanitizedProd.inventoryMode,
+          hasColorVariants: Boolean(sanitizedProd.hasColorVariants),
+          sizeVariants: Array.isArray(sanitizedProd.sizeVariants) ? sanitizedProd.sizeVariants : [],
+          colorVariants: Array.isArray(sanitizedProd.colorVariants) ? sanitizedProd.colorVariants : [],
+          inStock: sanitizedProd.inStock,
+          availableStock: sanitizedProd.availableStock,
+          originalPrice,
+          price: discountedPrice,
+          salePrice: `Rs. ${discountedPrice.toLocaleString('en-IN')}.00`,
+          regularPrice: `Rs. ${originalPrice.toLocaleString('en-IN')}.00`,
+          discountPercentage: sale.discountPercentage,
+          startDateTime: sale.startDateTime,
+          endDateTime: sale.endDateTime,
+          remainingMs: Math.max(0, new Date(sale.endDateTime).getTime() - now.getTime()),
+          status: 'active',
+          displayPriority: sale.displayPriority || 0,
+        });
+      }
+      setCachedResponse('launchSales:active', activeValid, 15 * 1000);
     }
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       count: activeValid.length,
@@ -351,7 +368,8 @@ export const createLaunchSale = async (req, res) => {
       displayPriority: Number(displayPriority) || 0,
     });
 
-    const populated = await LaunchSale.findById(newSale._id).populate('productId');
+    const populated = await LaunchSale.findById(newSale._id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS).lean();
+    invalidateProductRelatedCaches();
 
     return res.status(201).json({
       success: true,
@@ -462,7 +480,8 @@ export const updateLaunchSale = async (req, res) => {
     }
 
     await sale.save();
-    const updated = await LaunchSale.findById(id).populate('productId');
+    const updated = await LaunchSale.findById(id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS).lean();
+    invalidateProductRelatedCaches();
 
     return res.status(200).json({
       success: true,
@@ -513,7 +532,8 @@ export const toggleLaunchSaleStatus = async (req, res) => {
     }
 
     await sale.save();
-    const updated = await LaunchSale.findById(id).populate('productId');
+    const updated = await LaunchSale.findById(id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS).lean();
+    invalidateProductRelatedCaches();
 
     return res.status(200).json({
       success: true,
@@ -550,6 +570,7 @@ export const deleteLaunchSale = async (req, res) => {
 
     // Delete only the LaunchSale record, never touching the Product collection
     await LaunchSale.findByIdAndDelete(id);
+    invalidateProductRelatedCaches();
 
     return res.status(200).json({
       success: true,

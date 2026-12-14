@@ -8,7 +8,7 @@ import './CouponAccordion.css';
  * Shared Discount Code Accordion used in both CartDrawer and WhatsApp Checkout Delivery Details.
  * Consumes single shared applied-coupon state from CartContext so both views stay 100% synchronized.
  */
-export default function CouponAccordion({
+const CouponAccordion = React.memo(function CouponAccordion({
   eligibleSubtotal = 0,
   eligibleItems = null,
   variant = 'cart', // 'cart' | 'checkout'
@@ -55,11 +55,14 @@ export default function CouponAccordion({
     setIsOpen((prev) => !prev);
   };
 
+  const isApplyingRef = useRef(false);
+
   const handleApply = async (e) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
+    if (isApplyingRef.current) return;
 
     const trimmed = codeInput.trim();
     if (!trimmed) {
@@ -67,15 +70,20 @@ export default function CouponAccordion({
       return;
     }
 
+    isApplyingRef.current = true;
     setLocalError('');
     clearCouponNotice();
 
-    const result = await applyDiscount(trimmed, eligibleSubtotal, eligibleItems);
-    if (!result.success) {
-      setLocalError(result.message || 'Invalid coupon code.');
-    } else {
-      setCodeInput('');
-      setLocalError('');
+    try {
+      const result = await applyDiscount(trimmed, eligibleSubtotal, eligibleItems);
+      if (!result.success && !result.aborted) {
+        setLocalError(result.message || 'Invalid coupon code.');
+      } else if (result.success) {
+        setCodeInput('');
+        setLocalError('');
+      }
+    } finally {
+      isApplyingRef.current = false;
     }
   };
 
@@ -194,4 +202,6 @@ export default function CouponAccordion({
       )}
     </div>
   );
-}
+});
+
+export default CouponAccordion;

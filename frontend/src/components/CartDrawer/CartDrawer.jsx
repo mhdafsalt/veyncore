@@ -210,7 +210,11 @@ export default function CartDrawer() {
             quantity: item.quantity || 1,
             availableStock: item.availableStock,
             maxStock: item.maxStock,
-            price: parseNumericPrice(item.price, 1299),
+            price: parseNumericPrice(item.basePrice ?? item.price, 1299),
+            basePrice: parseNumericPrice(item.basePrice ?? item.price, 1299),
+            selectedAccessories: Array.isArray(item.selectedAccessories) ? item.selectedAccessories : [],
+            accessoriesTotal: Number(item.accessoriesTotal) || 0,
+            itemTotal: item.itemTotal,
             image: item.image,
             url: `${origin}/products/${item.handle || item.productId || item.id}`,
           };

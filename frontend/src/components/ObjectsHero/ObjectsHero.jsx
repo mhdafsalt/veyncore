@@ -120,30 +120,7 @@ export default function ObjectsHero({
 
     if (ssrSlides && ssrSlides.length > 0) {
       notifySlidesReady();
-      let isMountedIdle = true;
-      const ctrl = new AbortController();
-      const revalidateSlides = () => {
-        fetchHeroSlides({ targetSection: 'VEYN-OBJECTS', forceRefresh: true, signal: ctrl.signal })
-          .then((fresh) => {
-            if (isMountedIdle && Array.isArray(fresh) && fresh.length > 0) {
-              setImages((prev) => (areHeroSlidesEqual(prev, fresh) ? prev : fresh));
-            }
-          })
-          .catch(() => {});
-      };
-      let idleId = null;
-      let timerId = null;
-      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(revalidateSlides, { timeout: 2000 });
-      } else {
-        timerId = setTimeout(revalidateSlides, 600);
-      }
-      return () => {
-        isMountedIdle = false;
-        ctrl.abort();
-        if (idleId !== null && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
-        if (timerId !== null) clearTimeout(timerId);
-      };
+      return;
     }
 
     let isMounted = true;

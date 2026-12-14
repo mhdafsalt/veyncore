@@ -151,10 +151,6 @@ function ObjectProductCard({
             setCachedProduct(product.handle || product.id, product);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle || product.id, product);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
         >
           <div className="obj-drop-card__image-container">
             <img
@@ -289,10 +285,6 @@ function ObjectProductCard({
           prefetch={true}
           className="obj-drop-card__title-link"
           onMouseEnter={() => {
-            setCachedProduct(product.handle || product.id, product);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
-          onTouchStart={() => {
             setCachedProduct(product.handle || product.id, product);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}

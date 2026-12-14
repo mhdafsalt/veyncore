@@ -40,7 +40,7 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
-    const user = await User.findById(decoded.id).select('-password');
+    const user = await User.findById(decoded.id).select('-password').lean();
     if (!user) {
       return res.status(401).json({
         success: false,

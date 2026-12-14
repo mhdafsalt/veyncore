@@ -12,81 +12,93 @@ import Coupon from '../models/coupon.model.js';
 export const getAdminOverview = async (req, res) => {
   try {
     await publishDueScheduledProducts();
-    const totalUsers = await User.countDocuments();
-    const vipUsers = await User.countDocuments({ vipNotifications: true });
-    const adminCount = await User.countDocuments({ role: 'admin' });
-    const totalProducts = await Product.countDocuments();
-    const selectsCount = await Product.countDocuments({ category: 'VEYN-SELECTS' });
-    const objectsCount = await Product.countDocuments({ category: 'VEYN-OBJECTS' });
 
-    let launchSalesCount = 0;
-    try {
-      launchSalesCount = await LaunchSale.countDocuments();
-    } catch (saleErr) {
-      console.warn('[Admin Overview] Failed to fetch LaunchSale count:', saleErr.message);
-    }
+    const [
+      userStats,
+      productStats,
+      launchSalesCount,
+      couponsCount,
+      orderStats,
+      whatsappClicks,
+      recentWhatsAppClicks,
+      recentUsers,
+    ] = await Promise.all([
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalUsers: { $sum: 1 },
+            vipUsers: { $sum: { $cond: [{ $eq: ['$vipNotifications', true] }, 1, 0] } },
+            adminCount: { $sum: { $cond: [{ $eq: ['$role', 'admin'] }, 1, 0] } },
+          },
+        },
+      ]).catch(() => []),
+      Product.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalProducts: { $sum: 1 },
+            selectsCount: { $sum: { $cond: [{ $eq: ['$category', 'VEYN-SELECTS'] }, 1, 0] } },
+            objectsCount: { $sum: { $cond: [{ $eq: ['$category', 'VEYN-OBJECTS'] }, 1, 0] } },
+          },
+        },
+      ]).catch(() => []),
+      LaunchSale.countDocuments().catch(() => 0),
+      Coupon.countDocuments().catch(() => 0),
+      Order.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            pendingOrders: {
+              $sum: { $cond: [{ $in: ['$status', ['pending', 'whatsapp_opened']] }, 1, 0] },
+            },
+            confirmedOrders: {
+              $sum: {
+                $cond: [
+                  { $in: ['$status', ['confirmed', 'processing', 'shipped', 'delivered']] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            totalRevenue: {
+              $sum: {
+                $cond: [
+                  { $in: ['$status', ['confirmed', 'processing', 'shipped', 'delivered']] },
+                  { $ifNull: ['$totalAmount', 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]).catch(() => []),
+      WhatsAppClick.countDocuments().catch(() => 0),
+      WhatsAppClick.find().sort({ createdAt: -1 }).limit(10).lean().catch(() => []),
+      User.find().select('-password').sort({ createdAt: -1 }).limit(10).lean(),
+    ]);
 
-    let couponsCount = 0;
-    try {
-      couponsCount = await Coupon.countDocuments();
-    } catch (couponErr) {
-      console.warn('[Admin Overview] Failed to fetch Coupon count:', couponErr.message);
-    }
-
-    // Order counts and analytics
-    let totalOrders = 0;
-    let pendingOrders = 0;
-    let confirmedOrders = 0;
-    let totalRevenue = 0;
-    try {
-      totalOrders = await Order.countDocuments();
-      pendingOrders = await Order.countDocuments({ status: { $in: ['pending', 'whatsapp_opened'] } });
-      confirmedOrders = await Order.countDocuments({
-        status: { $in: ['confirmed', 'processing', 'shipped', 'delivered'] },
-      });
-      const revenueAgg = await Order.aggregate([
-        { $match: { status: { $in: ['confirmed', 'processing', 'shipped', 'delivered'] } } },
-        { $group: { _id: null, total: { $sum: '$totalAmount' } } },
-      ]);
-      totalRevenue = revenueAgg[0]?.total || 0;
-    } catch (orderErr) {
-      console.warn('[Admin Overview] Failed to fetch order counts:', orderErr.message);
-    }
-
-    // WhatsApp Click Count
-    let whatsappClicks = 0;
-    let recentWhatsAppClicks = [];
-    try {
-      whatsappClicks = await WhatsAppClick.countDocuments();
-      recentWhatsAppClicks = await WhatsAppClick.find()
-        .sort({ createdAt: -1 })
-        .limit(10)
-        .lean();
-    } catch (clickErr) {
-      console.warn('[Admin Overview] Failed to fetch WhatsApp click counts:', clickErr.message);
-    }
-
-    const recentUsers = await User.find()
-      .select('-password')
-      .sort({ createdAt: -1 })
-      .limit(10);
+    const uRow = userStats[0] || {};
+    const pRow = productStats[0] || {};
+    const oRow = orderStats[0] || {};
 
     return res.status(200).json({
       success: true,
       message: 'Admin metrics retrieved successfully.',
       data: {
-        totalUsers,
-        vipUsers,
-        adminCount,
-        totalProducts,
-        selectsCount,
-        objectsCount,
+        totalUsers: uRow.totalUsers || 0,
+        vipUsers: uRow.vipUsers || 0,
+        adminCount: uRow.adminCount || 0,
+        totalProducts: pRow.totalProducts || 0,
+        selectsCount: pRow.selectsCount || 0,
+        objectsCount: pRow.objectsCount || 0,
         launchSalesCount,
         couponsCount,
-        totalOrders,
-        pendingOrders,
-        confirmedOrders,
-        totalRevenue,
+        totalOrders: oRow.totalOrders || 0,
+        pendingOrders: oRow.pendingOrders || 0,
+        confirmedOrders: oRow.confirmedOrders || 0,
+        totalRevenue: oRow.totalRevenue || 0,
         whatsappClicks,
         recentWhatsAppClicks,
         recentUsers,
@@ -107,7 +119,12 @@ export const getAdminOverview = async (req, res) => {
  */
 export const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find().select('-password').sort({ createdAt: -1 });
+    const limitNum = Math.min(500, Math.max(1, parseInt(req.query?.limit, 10) || 200));
+    const users = await User.find()
+      .select('-password')
+      .sort({ createdAt: -1 })
+      .limit(limitNum)
+      .lean();
 
     return res.status(200).json({
       success: true,

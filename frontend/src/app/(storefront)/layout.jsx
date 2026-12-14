@@ -9,6 +9,8 @@ export default async function StorefrontLayout({ children }) {
     allHeroSlides,
     subcategories,
     announcements,
+    bottomBanner,
+    bottomBannerObjects,
   } = await fetchInitialStorefrontContent();
 
   return (
@@ -16,6 +18,8 @@ export default async function StorefrontLayout({ children }) {
       initialAllHeroSlides={allHeroSlides}
       initialSubcategories={subcategories}
       initialAnnouncements={announcements}
+      initialBottomBanner={bottomBanner}
+      initialBottomBannerObjects={bottomBannerObjects}
     >
       {children}
     </StoreFront>

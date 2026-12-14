@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { FaWhatsapp, FaInstagram } from 'react-icons/fa';
 import { useCart } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
@@ -12,7 +11,7 @@ import { generateDynamicMeasurements, isTopCategory } from '@/lib/sizeChartUtils
 import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/productsData';
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { setCachedProduct, getCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
 import { filterAndRankRelatedProducts } from '@/lib/categoryFilterUtils';
 import {
@@ -501,56 +500,26 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
 
   useEffect(() => {
     setCurrentImageIndex(0);
-    decodedImagesRef.current.clear();
   }, [productKey]);
 
-  // Preload & async-decode adjacent gallery images (+2 lookahead) immediately,
-  // then warm remaining static images during idle time so every click/swipe is instant
+  // Preload & async-decode strictly the adjacent gallery slides (prev + next) so swipes feel instant
+  // without downloading every image in the gallery upfront.
   useEffect(() => {
     const total = images.length;
     if (total <= 1) return undefined;
 
-    const width = isLightboxOpen ? 1600 : 1200;
+    const targetWidth = isLightboxOpen ? 1600 : 960;
     const prevIdx = safeImageIndex === 0 ? total - 1 : safeImageIndex - 1;
     const nextIdx = (safeImageIndex + 1) % total;
-    const next2Idx = (safeImageIndex + 2) % total;
 
     if (isLightboxOpen) {
       preloadGalleryIndex(safeImageIndex, 1600, true);
     }
-    preloadGalleryIndex(nextIdx, width, true);
+    preloadGalleryIndex(nextIdx, targetWidth, true);
     if (prevIdx !== nextIdx) {
-      preloadGalleryIndex(prevIdx, width, true);
+      preloadGalleryIndex(prevIdx, targetWidth, false);
     }
-    if (next2Idx !== safeImageIndex && next2Idx !== nextIdx && next2Idx !== prevIdx) {
-      preloadGalleryIndex(next2Idx, width, false);
-    }
-
-    if (total <= 3) return undefined;
-
-    let idleHandle = null;
-    let timerHandle = null;
-    const warmRemaining = () => {
-      for (let i = 0; i < total; i += 1) {
-        if (i === safeImageIndex || i === prevIdx || i === nextIdx || i === next2Idx) continue;
-        preloadGalleryIndex(i, width, false);
-      }
-    };
-
-    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-      idleHandle = window.requestIdleCallback(warmRemaining, { timeout: 600 });
-    } else {
-      timerHandle = setTimeout(warmRemaining, 150);
-    }
-
-    return () => {
-      if (idleHandle !== null && typeof window.cancelIdleCallback === 'function') {
-        window.cancelIdleCallback(idleHandle);
-      }
-      if (timerHandle !== null) {
-        clearTimeout(timerHandle);
-      }
-    };
+    return undefined;
   }, [safeImageIndex, images.length, isLightboxOpen, preloadGalleryIndex]);
 
   // Autoplay active gallery MP4 & pause videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
@@ -708,13 +677,16 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   const prefetchZoomTargets = useCallback(() => {
     if (images.length === 0) return;
     preloadGalleryIndex(safeImageIndex, 1600, true);
-    if (images.length > 1) {
-      preloadGalleryIndex((safeImageIndex + 1) % images.length, 1600, false);
-      preloadGalleryIndex(safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1, 1600, false);
-    }
   }, [images.length, safeImageIndex, preloadGalleryIndex]);
 
-  const mainImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1200);
+  const mainImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 960);
+  const mainImageSrcSet = useMemo(() => {
+    if (isActiveGif || isActiveVideo || !activeMediaUrl) return undefined;
+    const w640 = optimizeImageUrl(activeMediaUrl, 640);
+    const w960 = optimizeImageUrl(activeMediaUrl, 960);
+    const w1200 = optimizeImageUrl(activeMediaUrl, 1200);
+    return w640 !== w960 ? `${w640} 640w, ${w960} 960w, ${w1200} 1200w` : undefined;
+  }, [isActiveGif, isActiveVideo, activeMediaUrl]);
   const lightboxImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600);
 
   return (
@@ -790,7 +762,10 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                 display: 'block',
               }}
               onMouseEnter={prefetchZoomTargets}
-              onClick={() => setIsLightboxOpen(true)}
+              onClick={(e) => {
+                if (e.target && e.target.tagName === 'VIDEO') return;
+                setIsLightboxOpen(true);
+              }}
               title={isActiveVideo ? `${productTitle} video showcase — click to zoom` : 'Click to zoom in'}
             >
               {isActiveVideo ? (
@@ -874,6 +849,8 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
               ) : (
                 <img
                   src={mainImageSrc}
+                  srcSet={mainImageSrcSet}
+                  sizes={mainImageSrcSet ? '(max-width: 767px) 100vw, 50vw' : undefined}
                   alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
                   className="product-gallery__main-image"
                   style={{
@@ -968,7 +945,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                 const isThumbGif = Boolean(
                   !isThumbVideo &&
                     imgUrl &&
-                    (isGifUrl(imgUrl) || configuredMediaTypeByUrl.has(imgUrl))
+                    (isGifUrl(imgUrl) || configuredMediaTypeByUrl.get(imgUrl) === 'gif')
                 );
                 const cloudinaryThumbPoster = isThumbVideo ? getColorVideoPosterUrl(imgUrl) : '';
                 const thumbSrc = isThumbVideo
@@ -1176,16 +1153,73 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   );
 });
 
+const LaunchSaleCountdown = React.memo(function LaunchSaleCountdown({ endDateTime, onExpired }) {
+  const [countdownString, setCountdownString] = useState('');
+
+  useEffect(() => {
+    if (!endDateTime) {
+      setCountdownString('');
+      return undefined;
+    }
+    const endMs = new Date(endDateTime).getTime();
+    const updateCountdown = () => {
+      const remaining = Math.max(0, endMs - Date.now());
+      if (remaining <= 0) {
+        setCountdownString('');
+        if (typeof onExpired === 'function') onExpired();
+        return;
+      }
+      const totalSec = Math.floor(remaining / 1000);
+      const d = Math.floor(totalSec / 86400);
+      const h = Math.floor((totalSec % 86400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      setCountdownString(
+        d > 0
+          ? `${pad(d)}d : ${pad(h)}h : ${pad(m)}m : ${pad(s)}s`
+          : `${pad(h)}h : ${pad(m)}m : ${pad(s)}s`
+      );
+    };
+    updateCountdown();
+    const interval = setInterval(updateCountdown, 1000);
+    return () => clearInterval(interval);
+  }, [endDateTime, onExpired]);
+
+  if (!countdownString) return null;
+  return (
+    <div className="product-details__sale-timer-banner">
+      <span className="product-details__sale-timer-label">
+        ⚡️ LAUNCH SALE ENDS IN:
+      </span>
+      <span className="product-details__sale-timer-countdown">
+        {countdownString}
+      </span>
+    </div>
+  );
+});
+
 /**
  * High-performance Product Details Page (PDP) Component
  * Humanized BEM classnames, responsive media gallery, size chart modal,
  * pincode estimator, collapsible accordions, social sharing, and related denims.
  */
 export default function ProductDetail({ product: initialProduct, activeLaunchSale = null }) {
-  const [product, setProduct] = useState(initialProduct);
+  const [product, setProduct] = useState(() => {
+    const key = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
+    const cached = key ? getCachedProduct(key) : null;
+    if (cached && (!initialProduct || cached.updatedAt === initialProduct.updatedAt)) {
+      return { ...cached, ...initialProduct };
+    }
+    return initialProduct;
+  });
 
   useEffect(() => {
     setProduct(initialProduct);
+    const key = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
+    if (key && initialProduct) {
+      setCachedProduct(key, initialProduct);
+    }
   }, [initialProduct]);
 
   // Notify root YMAL scroll controller once the destination product has actually committed
@@ -1202,11 +1236,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   useEffect(() => {
     const lookupKey = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
-    if (!lookupKey) return;
+    if (!lookupKey) return undefined;
     let active = true;
+    const controller = new AbortController();
 
     fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookupKey)}`, {
-      cache: 'no-store',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
@@ -1216,19 +1252,19 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         setProduct((prev) => {
           if (!prev) return fresh;
           const changed =
-            (prev.productGif || '') !== (fresh.productGif || '') ||
-            (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
-            JSON.stringify(prev.productMedia || []) !== JSON.stringify(fresh.productMedia || []) ||
-            JSON.stringify(prev.images || []) !== JSON.stringify(fresh.images || []) ||
-            (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
+            prev.updatedAt !== fresh.updatedAt ||
             prev.price !== fresh.price ||
             prev.inStock !== fresh.inStock ||
             prev.stock !== fresh.stock ||
             prev.reservedStock !== fresh.reservedStock ||
             prev.availableStock !== fresh.availableStock ||
             prev.inventoryMode !== fresh.inventoryMode ||
-            JSON.stringify(prev.sizeVariants || []) !== JSON.stringify(fresh.sizeVariants || []) ||
-            prev.updatedAt !== fresh.updatedAt;
+            (prev.productGif || '') !== (fresh.productGif || '') ||
+            (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
+            (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
+            (prev.images?.length || 0) !== (fresh.images?.length || 0) ||
+            (prev.productMedia?.length || 0) !== (fresh.productMedia?.length || 0) ||
+            (prev.sizeVariants?.length || 0) !== (fresh.sizeVariants?.length || 0);
           return changed ? fresh : prev;
         });
       })
@@ -1236,21 +1272,22 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [initialProduct?._id, initialProduct?.id, initialProduct?.handle]);
 
   const { addItem, whatsappNumber, openCheckout, cartItems } = useCart();
   const isObject = Boolean(product?.isObject || product?.category === 'VEYN-OBJECTS');
 
-  // Launch Sale dynamic discount & countdown state
+  // Launch Sale dynamic discount state
   const [liveSale, setLiveSale] = useState(activeLaunchSale || null);
-  const [countdownString, setCountdownString] = useState('');
+  const handleSaleExpired = useCallback(() => setLiveSale(null), []);
 
   // Revalidate or client-fetch active sale only if not already provided by server
   useEffect(() => {
     if (activeLaunchSale !== undefined && activeLaunchSale !== null) {
       setLiveSale(activeLaunchSale);
-      return;
+      return undefined;
     }
     let isMounted = true;
     async function checkSale() {
@@ -1275,36 +1312,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       isMounted = false;
     };
   }, [product?._id, product?.handle, activeLaunchSale]);
-
-  // Live countdown ticker
-  useEffect(() => {
-    if (!liveSale?.endDateTime) {
-      setCountdownString('');
-      return;
-    }
-    const updateCountdown = () => {
-      const remaining = Math.max(0, new Date(liveSale.endDateTime).getTime() - Date.now());
-      if (remaining <= 0) {
-        setLiveSale(null);
-        setCountdownString('');
-        return;
-      }
-      const totalSec = Math.floor(remaining / 1000);
-      const d = Math.floor(totalSec / 86400);
-      const h = Math.floor((totalSec % 86400) / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const s = totalSec % 60;
-      const pad = (n) => String(n).padStart(2, '0');
-      if (d > 0) {
-        setCountdownString(`${pad(d)}d : ${pad(h)}h : ${pad(m)}m : ${pad(s)}s`);
-      } else {
-        setCountdownString(`${pad(h)}h : ${pad(m)}m : ${pad(s)}s`);
-      }
-    };
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [liveSale?.endDateTime]);
 
   // Dynamic Effective Pricing
   const effectivePrice = liveSale
@@ -1895,7 +1902,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
       }));
   }, [hasColorSpecificImages, selectedColorMedia, product?.productMedia]);
 
-  const currentUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
+  const [currentUrl, setCurrentUrl] = useState('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setCurrentUrl(encodeURIComponent(window.location.href));
+    }
+  }, [product?.handle]);
   const effectiveProductBadge = useMemo(
     () => getEffectiveProductBadge(product),
     [product]
@@ -1964,16 +1977,12 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 )}
               </div>
 
-              {/* Live Launch Sale Individual Countdown Banner - Single Line */}
-              {liveSale && countdownString && (
-                <div className="product-details__sale-timer-banner">
-                  <span className="product-details__sale-timer-label">
-                    ⚡️ LAUNCH SALE ENDS IN:
-                  </span>
-                  <span className="product-details__sale-timer-countdown">
-                    {countdownString}
-                  </span>
-                </div>
+              {/* Live Launch Sale Individual Countdown Banner (isolated from PDP tree re-renders) */}
+              {liveSale?.endDateTime && (
+                <LaunchSaleCountdown
+                  endDateTime={liveSale.endDateTime}
+                  onExpired={handleSaleExpired}
+                />
               )}
 
               {/* Taxes & Shipping Note */}
@@ -2279,7 +2288,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   aria-label="Order via WhatsApp"
                   onClick={handleDirectWhatsAppClick}
                 >
-                  <FaWhatsapp className="product-btn__whatsapp-icon" size={22} aria-hidden="true" />
+                  <svg className="product-btn__whatsapp-icon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12.03 2C6.51 2 2.04 6.46 2.04 11.98c0 1.76.46 3.48 1.34 5l-1.42 5.2 5.32-1.39a9.95 9.95 0 0 0 4.75 1.21h.01c5.51 0 9.98-4.46 9.98-9.98C22.02 6.47 17.55 2 12.03 2zm5.81 14.17c-.24.69-1.42 1.31-1.97 1.39-.51.07-1.15.1-1.85-.12-.42-.14-.97-.32-1.66-.62-2.92-1.26-4.83-4.2-4.97-4.4-.15-.19-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.78-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.59.83 2.03.9 2.18.07.15.12.32.02.51-.09.2-.14.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.3.39-.25.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.39z" />
+                  </svg>
                   <span className="product-btn__text">
                     {isAllSoldOut || isSelectedColorSoldOut ? 'Currently Sold Out' : 'Order via WhatsApp'}
                   </span>
@@ -2492,7 +2503,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     title="Share on WhatsApp"
                     aria-label="Share on WhatsApp"
                   >
-                    <FaWhatsapp size={18} />
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12.03 2C6.51 2 2.04 6.46 2.04 11.98c0 1.76.46 3.48 1.34 5l-1.42 5.2 5.32-1.39a9.95 9.95 0 0 0 4.75 1.21h.01c5.51 0 9.98-4.46 9.98-9.98C22.02 6.47 17.55 2 12.03 2zm5.81 14.17c-.24.69-1.42 1.31-1.97 1.39-.51.07-1.15.1-1.85-.12-.42-.14-.97-.32-1.66-.62-2.92-1.26-4.83-4.2-4.97-4.4-.15-.19-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.78-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.59.83 2.03.9 2.18.07.15.12.32.02.51-.09.2-.14.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.3.39-.25.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.39z" />
+                    </svg>
                   </a>
 
                   {/* Instagram */}
@@ -2503,7 +2516,11 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     title="Share on Instagram"
                     aria-label="Share on Instagram"
                   >
-                    <FaInstagram size={18} />
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                    </svg>
                   </button>
 
                   {/* Pinterest */}

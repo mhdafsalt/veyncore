@@ -156,10 +156,6 @@ function FitProductCard({
             setCachedProduct(product.handle, product);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
         >
           <div className="fit-card__image-container">
             <img
@@ -301,10 +297,6 @@ function FitProductCard({
           prefetch={true}
           className="fit-card__title-link"
           onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
-          onTouchStart={() => {
             setCachedProduct(product.handle, product);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
@@ -577,6 +569,7 @@ function FitSwipeRow({
 export default function CategoryFits({
   activeSizeCardKey,
   onSizeCardChange,
+  initialProducts = null,
   canFetch = true,
 } = {}) {
   const sectionRef = useRef(null);
@@ -754,6 +747,8 @@ export default function CategoryFits({
 
         const productsPromise = latestProducts && !forceRefresh
           ? Promise.resolve(latestProducts)
+          : Array.isArray(initialProducts) && initialProducts.length > 0 && !forceRefresh
+          ? Promise.resolve(initialProducts)
           : fetchProductsWithRetry(
               `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100&view=cards`,
               {

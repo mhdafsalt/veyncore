@@ -50,17 +50,14 @@ async function fetchActiveFloatingOfferCoupon(forceRefresh = false) {
 
   const doFetch = async () => {
     const urls = [
-      `${API_BASE_URL}/api/coupons/floating-offer?t=${Date.now()}`,
-      `/api/coupons/floating-offer?t=${Date.now()}`,
+      `${API_BASE_URL}/api/coupons/floating-offer`,
+      '/api/coupons/floating-offer',
     ];
     for (const url of urls) {
       try {
         const res = await fetch(url, {
-          cache: 'no-store',
-          headers: {
-            'Cache-Control': 'no-cache',
-            Pragma: 'no-cache',
-          },
+          ...(forceRefresh ? { cache: 'no-store' } : {}),
+          headers: { Accept: 'application/json' },
         });
         if (!res.ok) continue;
         const json = await res.json();

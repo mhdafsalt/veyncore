@@ -127,6 +127,7 @@
   border-radius: 4px;
   overflow: hidden;
   user-select: none;
+  touch-action: pan-y;
 }
 
 .product-gallery__image-wrap {
@@ -137,6 +138,7 @@
   cursor: zoom-in;
   overflow: hidden;
   display: block;
+  touch-action: pan-y;
 }
 
 .product-gallery__main-image {
@@ -207,9 +209,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background-color: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(0, 0, 0, 0.78);
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
@@ -284,9 +284,7 @@
   top: 14px;
   right: 14px;
   z-index: 4;
-  background-color: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(0, 0, 0, 0.76);
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
@@ -1246,7 +1244,7 @@
 .product-btn__shimmer {
   position: absolute;
   top: 0;
-  left: -100%;
+  left: 0;
   width: 50%;
   height: 100%;
   background: linear-gradient(
@@ -1255,16 +1253,17 @@
     rgba(255, 255, 255, 0.18) 50%,
     transparent 100%
   );
-  transform: skewX(-25deg);
+  will-change: transform;
+  transform: translate3d(-140%, 0, 0) skewX(-25deg);
   animation: btnShimmer 3.5s infinite;
 }
 
 @keyframes btnShimmer {
   0% {
-    left: -100%;
+    transform: translate3d(-140%, 0, 0) skewX(-25deg);
   }
   40%, 100% {
-    left: 150%;
+    transform: translate3d(320%, 0, 0) skewX(-25deg);
   }
 }
 
@@ -1746,9 +1745,7 @@
 .size-modal__backdrop {
   position: absolute;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background-color: rgba(0, 0, 0, 0.72);
 }
 
 .size-modal__container {
@@ -2142,10 +2139,8 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
   cursor: pointer;
   padding: 0;
@@ -2169,10 +2164,8 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -2205,10 +2198,8 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   color: #ffffff;
   padding: 6px 14px;
   border-radius: 9999px;

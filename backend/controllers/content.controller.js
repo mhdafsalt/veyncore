@@ -1,5 +1,10 @@
 import SiteContent from '../models/content.model.js';
 import Subcategory from '../models/subcategory.model.js';
+import {
+  getCachedResponse,
+  setCachedResponse,
+  invalidateContentCaches,
+} from '../utils/responseCache.js';
 
 // Initial empty content structure (no hardcoded static default content)
 const DEFAULT_CONTENT = {
@@ -74,29 +79,32 @@ const sortSubcategoriesList = (list = []) =>
  */
 export const getContent = async (req, res) => {
   try {
-    const [initialContent, atlasSubs] = await Promise.all([
-      SiteContent.findOne({ key: 'main_site_content' }).lean(),
-      Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean().catch(() => null),
-    ]);
-    let content = initialContent;
+    const cacheKey = 'content:all';
+    let contentObj = getCachedResponse(cacheKey);
+    if (!contentObj) {
+      const [initialContent, atlasSubs] = await Promise.all([
+        SiteContent.findOne({ key: 'main_site_content' }).lean(),
+        Subcategory.find({}).sort({ sortOrder: 1, _id: 1 }).lean().catch(() => null),
+      ]);
+      let content = initialContent;
 
-    if (!content) {
-      const created = await SiteContent.create(DEFAULT_CONTENT);
-      content = created.toObject ? created.toObject() : created;
+      if (!content) {
+        const created = await SiteContent.create(DEFAULT_CONTENT);
+        content = created.toObject ? created.toObject() : created;
+      }
+
+      contentObj = { ...content };
+
+      // Reflect subcategories from MongoDB Atlas subcategories collection (returns all for admin)
+      if (atlasSubs && atlasSubs.length > 0) {
+        contentObj.subcategories = sortSubcategoriesList(atlasSubs);
+      } else if (Array.isArray(contentObj.subcategories)) {
+        contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
+      }
+      setCachedResponse(cacheKey, contentObj, 30 * 1000);
     }
 
-    const contentObj = { ...content };
-
-    // Reflect subcategories from MongoDB Atlas subcategories collection (returns all for admin)
-    if (atlasSubs && atlasSubs.length > 0) {
-      contentObj.subcategories = sortSubcategoriesList(atlasSubs);
-    } else if (Array.isArray(contentObj.subcategories)) {
-      contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
-    }
-
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       data: contentObj,
@@ -118,43 +126,45 @@ export const getContent = async (req, res) => {
 export const getSectionContent = async (req, res) => {
   try {
     const { section } = req.params;
-    let content = await SiteContent.findOne({ key: 'main_site_content' }).lean();
+    const activeOnly = req.query.activeOnly === 'true';
+    const cacheKey = `content:section:${section}:${activeOnly ? 'active' : 'all'}`;
+    let sectionData = getCachedResponse(cacheKey);
 
-    if (!content) {
-      const created = await SiteContent.create(DEFAULT_CONTENT);
-      content = created.toObject ? created.toObject() : created;
-    }
+    if (sectionData === null) {
+      if (section === 'subcategories') {
+        const query = activeOnly ? { active: true } : {};
+        const atlasSubcategories = await Subcategory.find(query)
+          .sort({ sortOrder: 1, _id: 1 })
+          .lean()
+          .catch(() => null);
 
-    let sectionData = content[section] !== undefined ? content[section] : DEFAULT_CONTENT[section];
-    if (sectionData === undefined) {
-      return res.status(404).json({
-        success: false,
-        message: `Section "${section}" not found.`,
-      });
-    }
-
-    if (section === 'subcategories') {
-      try {
-        const query = req.query.activeOnly === 'true' ? { active: true } : {};
-        const atlasSubcategories = await Subcategory.find(query).sort({ sortOrder: 1, _id: 1 }).lean();
         if (atlasSubcategories && atlasSubcategories.length > 0) {
           sectionData = sortSubcategoriesList(atlasSubcategories);
-        } else if (Array.isArray(sectionData)) {
-          const filtered = req.query.activeOnly === 'true'
-            ? sectionData.filter((s) => s.active !== false)
-            : sectionData;
+        } else {
+          const content = await SiteContent.findOne({ key: 'main_site_content' })
+            .select('subcategories')
+            .lean();
+          const raw = content?.subcategories ?? DEFAULT_CONTENT.subcategories;
+          const filtered = activeOnly ? raw.filter((s) => s.active !== false) : raw;
           sectionData = sortSubcategoriesList(filtered);
         }
-      } catch (e) {
-        if (Array.isArray(sectionData)) {
-          sectionData = sortSubcategoriesList(sectionData);
-        }
+      } else {
+        const content = await SiteContent.findOne({ key: 'main_site_content' })
+          .select(section)
+          .lean();
+        sectionData = content?.[section] !== undefined ? content[section] : DEFAULT_CONTENT[section];
       }
+
+      if (sectionData === undefined) {
+        return res.status(404).json({
+          success: false,
+          message: `Section "${section}" not found.`,
+        });
+      }
+      setCachedResponse(cacheKey, sectionData, 30 * 1000);
     }
 
-    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.status(200).json({
       success: true,
       section,
@@ -400,6 +410,7 @@ export const updateSectionContent = async (req, res) => {
     content[section] = sectionData;
     content.markModified(section);
     await content.save();
+    invalidateContentCaches();
 
     return res.status(200).json({
       success: true,
@@ -424,6 +435,7 @@ export const seedContent = async (req, res) => {
   try {
     await SiteContent.deleteMany({});
     const content = await SiteContent.create(DEFAULT_CONTENT);
+    invalidateContentCaches();
 
     return res.status(200).json({
       success: true,
