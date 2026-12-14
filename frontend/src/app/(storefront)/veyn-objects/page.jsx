@@ -41,13 +41,12 @@ export default async function VeynObjectsPage() {
     contentResult.status === 'fulfilled' && contentResult.value
       ? contentResult.value
       : {
-          allHeroSlides: [],
           objectsHeroSlides: [],
-          subcategories: [],
-          announcements: [],
         };
   const initialObjectsProducts =
-    productsResult.status === 'fulfilled' && Array.isArray(productsResult.value) ? productsResult.value : null;
+    productsResult.status === 'fulfilled' && Array.isArray(productsResult.value)
+      ? productsResult.value
+      : null;
 
   const primaryHeroSources = content.objectsHeroSlides[0]?.image
     ? buildHeroImageSources(content.objectsHeroSlides[0].image)
@@ -66,11 +65,7 @@ export default async function VeynObjectsPage() {
         />
       )}
       <ObjectsPageClient
-        initialCategory="VEYN-OBJECTS"
         initialHeroSlides={content.objectsHeroSlides}
-        initialAllHeroSlides={content.allHeroSlides}
-        initialSubcategories={content.subcategories}
-        initialAnnouncements={content.announcements}
         initialObjectsProducts={initialObjectsProducts}
       />
     </>

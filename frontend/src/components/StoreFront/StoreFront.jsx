@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Navbar from '@/components/Navbar/Navbar';
 import MainCategories from '@/components/MainCategories/MainCategories';
@@ -14,16 +14,20 @@ import {
   cancelCategoryHeroTransition,
   useCategoryHeroTransition,
 } from '@/lib/categoryHeroTransition';
-
-// Plays non-blocking intro reveal once per browser session load without blocking route switches
-let hasIntroPlayed = false;
+import {
+  syncNavigationPathname,
+  shouldShowStorefrontIntro,
+  markStorefrontIntroCompleted,
+} from '@/lib/navigationIntroState';
+import { StorefrontProvider } from '@/context/StorefrontContext';
 
 /**
- * Unified StoreFront Component
- * Drives both VEYN-SELECTS and VEYN-OBJECTS with instant Frame-0 render and in-place tab switching
+ * Persistent Unified StoreFront Shell
+ * Wraps / (VEYN-SELECTS) and /veyn-objects (VEYN-OBJECTS) inside (storefront)/layout.jsx
+ * so header, navigation bars, footer, and active page stay mounted with zero blank frames.
  */
 export default function StoreFront({
-  initialCategory = 'VEYN-SELECTS',
+  initialCategory = null,
   initialHeroSlides = null,
   initialAllHeroSlides = null,
   initialSubcategories = null,
@@ -31,10 +35,16 @@ export default function StoreFront({
   initialObjectsProducts = null,
   renderSelects = null,
   renderObjects = null,
+  children = null,
 }) {
   if (Array.isArray(initialAllHeroSlides) && initialAllHeroSlides.length > 0) {
     seedAllHeroSlidesCache(initialAllHeroSlides);
   }
+
+  const router = useRouter();
+  const pathname = usePathname();
+
+  syncNavigationPathname(pathname);
 
   useLayoutEffect(() => {
     if (Array.isArray(initialAnnouncements) && initialAnnouncements.length > 0) {
@@ -42,28 +52,38 @@ export default function StoreFront({
     }
   }, [initialAnnouncements]);
 
-  const router = useRouter();
-  const pathname = usePathname();
-  const [activeCategory, setActiveCategory] = useState(initialCategory);
-  const [showIntroOverlay, setShowIntroOverlay] = useState(() => !hasIntroPlayed);
+  const routeCategory =
+    pathname === '/veyn-objects'
+      ? 'VEYN-OBJECTS'
+      : pathname === '/'
+      ? 'VEYN-SELECTS'
+      : initialCategory || 'VEYN-SELECTS';
+
+  const [optimisticCategory, setOptimisticCategory] = useState(null);
+  const [showIntroOverlay, setShowIntroOverlay] = useState(() =>
+    shouldShowStorefrontIntro(pathname)
+  );
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
 
+  const activeCategory = optimisticCategory || routeCategory;
+
   const handleIntroComplete = useCallback(() => {
-    hasIntroPlayed = true;
+    markStorefrontIntroCompleted();
     setShowIntroOverlay(false);
   }, []);
+
   const activeHeroTransition = useCategoryHeroTransition();
   const latchedSteadyCategoryRef = useRef(null);
   const userSwitchedCategoryRef = useRef(false);
-  if (activeHeroTransition?.toSection === activeCategory) {
-    latchedSteadyCategoryRef.current = activeCategory;
-  } else if (latchedSteadyCategoryRef.current && latchedSteadyCategoryRef.current !== activeCategory) {
+  if (activeHeroTransition?.toSection === routeCategory) {
+    latchedSteadyCategoryRef.current = routeCategory;
+  } else if (latchedSteadyCategoryRef.current && latchedSteadyCategoryRef.current !== routeCategory) {
     latchedSteadyCategoryRef.current = null;
   }
   const suppressWrapperFade =
     !userSwitchedCategoryRef.current ||
     Boolean(activeHeroTransition) ||
-    latchedSteadyCategoryRef.current === activeCategory;
+    latchedSteadyCategoryRef.current === routeCategory;
 
   const handleHeroPrimaryImageReady = useCallback(() => {
     if (typeof window !== 'undefined') {
@@ -73,7 +93,7 @@ export default function StoreFront({
 
   const handleNewArrivalsReady = useCallback(() => {}, []);
 
-  // Prefetch both storefront routes so client-side category switching is instantaneous
+  // Prefetch both storefront routes cleanly so switching sections has warm JS/CSS/RSC
   useEffect(() => {
     if (router && typeof router.prefetch === 'function') {
       router.prefetch('/');
@@ -81,18 +101,11 @@ export default function StoreFront({
     }
   }, [router]);
 
-  // Synchronize category state when initialCategory or Next.js pathname changes
+  // Clear optimistic pending state when Next.js commits the target pathname
   useEffect(() => {
-    const browserPath = typeof window !== 'undefined' ? window.location.pathname : pathname;
-    if (browserPath === '/veyn-objects' || pathname === '/veyn-objects') {
-      setActiveCategory('VEYN-OBJECTS');
-    } else if (browserPath === '/' || pathname === '/') {
-      setActiveCategory('VEYN-SELECTS');
-    } else {
-      setActiveCategory(initialCategory);
-    }
+    setOptimisticCategory(null);
     setActiveDesktopSizeCardKey(null);
-  }, [initialCategory, pathname]);
+  }, [pathname]);
 
   // Clear desktop active size popup if viewport resizes into mobile breakpoint (<= 768px)
   useEffect(() => {
@@ -106,94 +119,109 @@ export default function StoreFront({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Synchronize category state on browser back/forward navigation
+  // Synchronize state on browser back/forward navigation
   useEffect(() => {
     const handlePopState = () => {
       cancelCategoryHeroTransition();
-      if (typeof window !== 'undefined') {
-        const path = window.location.pathname;
-        if (path === '/veyn-objects') {
-          setActiveCategory('VEYN-OBJECTS');
-        } else if (path === '/') {
-          setActiveCategory('VEYN-SELECTS');
-        }
-        setActiveDesktopSizeCardKey(null);
-      }
+      setOptimisticCategory(null);
+      setActiveDesktopSizeCardKey(null);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Route-aware category switch preserving valid Next.js App Router history state
+  // Route-aware category switch that preserves visible outgoing content until incoming route commits
   const handleSelectCategory = useCallback(
     (catId) => {
+      markStorefrontIntroCompleted();
+      setShowIntroOverlay(false);
       userSwitchedCategoryRef.current = true;
+      const fromCat = optimisticCategory || routeCategory;
       if (
-        (activeCategory === 'VEYN-SELECTS' && catId === 'VEYN-OBJECTS') ||
-        (activeCategory === 'VEYN-OBJECTS' && catId === 'VEYN-SELECTS')
+        (fromCat === 'VEYN-SELECTS' && catId === 'VEYN-OBJECTS') ||
+        (fromCat === 'VEYN-OBJECTS' && catId === 'VEYN-SELECTS')
       ) {
-        beginCategoryHeroTransition(activeCategory, catId);
+        beginCategoryHeroTransition(fromCat, catId);
       }
-      setActiveCategory(catId);
+
       setActiveDesktopSizeCardKey(null);
       const targetUrl = catId === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
       if (typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
+        setOptimisticCategory(catId);
         router.push(targetUrl);
+      } else {
+        setOptimisticCategory(null);
       }
     },
-    [activeCategory, router]
+    [optimisticCategory, routeCategory, router]
+  );
+
+  const storefrontContextValue = useMemo(
+    () => ({
+      activeSizeCardKey: activeDesktopSizeCardKey,
+      onSizeCardChange: setActiveDesktopSizeCardKey,
+      onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+      onNewArrivalsReady: handleNewArrivalsReady,
+    }),
+    [activeDesktopSizeCardKey, handleHeroPrimaryImageReady, handleNewArrivalsReady]
   );
 
   return (
     <>
       {showIntroOverlay && <VeyncoreLoader onComplete={handleIntroComplete} />}
-      <main>
-        {/* 1. Navbar (Permanently Sticky at top: 0) */}
+
+      <div className="min-h-screen bg-white text-black">
+        {/* 2. Navbar (Persistent across / and /veyn-objects) */}
         <Navbar
           activeMainCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 3. Main Categories (Sticky: hides on scroll down, reveals cleanly on scroll up) */}
+        {/* 3. Primary Categories Bar: VEYN-SELECTS & VEYN-OBJECTS */}
         <MainCategories
           activeCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 4. SubCategories (SSR-hydrated zero-skeleton navigation) */}
+        {/* 4. Secondary Subcategories Navigation (Must stay immediate sibling of .main-categories) */}
         <SubCategories
           activeMainCategory={activeCategory}
-          canFetchSecondary={true}
           initialSubcategories={initialSubcategories}
         />
 
-        {/* 5. Dynamic Content: VEYN-SELECTS vs VEYN-OBJECTS */}
-        <div
-          key={activeCategory}
-          className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
-        >
-          {activeCategory === 'VEYN-OBJECTS'
-            ? renderObjects &&
-              renderObjects({
-                activeSizeCardKey: activeDesktopSizeCardKey,
-                onSizeCardChange: setActiveDesktopSizeCardKey,
-                initialHeroSlides: initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
-                initialObjectsProducts,
-                onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-              })
-            : renderSelects &&
-              renderSelects({
-                initialHeroSlides: initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
-                activeSizeCardKey: activeDesktopSizeCardKey,
-                onSizeCardChange: setActiveDesktopSizeCardKey,
-                onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-                onNewArrivalsReady: handleNewArrivalsReady,
-              })}
-        </div>
+        {/* 5. Active Storefront Route Content */}
+        <StorefrontProvider value={storefrontContextValue}>
+          <div
+            key={routeCategory}
+            className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
+          >
+            {children !== null && children !== undefined
+              ? children
+              : routeCategory === 'VEYN-OBJECTS'
+              ? renderObjects &&
+                renderObjects({
+                  activeSizeCardKey: activeDesktopSizeCardKey,
+                  onSizeCardChange: setActiveDesktopSizeCardKey,
+                  initialHeroSlides:
+                    initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
+                  initialObjectsProducts,
+                  onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+                })
+              : renderSelects &&
+                renderSelects({
+                  initialHeroSlides:
+                    initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
+                  activeSizeCardKey: activeDesktopSizeCardKey,
+                  onSizeCardChange: setActiveDesktopSizeCardKey,
+                  onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+                  onNewArrivalsReady: handleNewArrivalsReady,
+                })}
+          </div>
+        </StorefrontProvider>
 
-        {/* 6. Modern VEYNCORE Footer */}
-        <Footer showBanner={false} activeMainCategory={activeCategory} />
-      </main>
+        {/* 6. Global Footer (Persistent across / and /veyn-objects) */}
+        <Footer />
+      </div>
     </>
   );
 }

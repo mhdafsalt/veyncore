@@ -1555,8 +1555,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     const controller = new AbortController();
 
     fetchProducts(relatedUrl, {
-      maxAttempts: 3,
-      backoffDelays: [800, 1600],
+      maxAttempts: 2,
+      backoffDelays: [600],
+      retryOnEmpty: false,
       signal: controller.signal,
       fallbackUrl,
     })

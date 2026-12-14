@@ -390,7 +390,22 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
         {/* Center: Brand Logo */}
         <div className="navbar__logo-wrapper">
-          <Link href="/" className="navbar__logo" aria-label="veyncore Home">
+          <Link
+            href="/"
+            className="navbar__logo"
+            aria-label="veyncore Home"
+            onClick={(e) => {
+              if (
+                onSelectCategory &&
+                typeof window !== 'undefined' &&
+                window.location.pathname === '/veyn-objects'
+              ) {
+                e.preventDefault();
+                onSelectCategory('VEYN-SELECTS');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+          >
             <img
               src="/images/veyncoreLogo_black.svg"
               alt="veyncore"

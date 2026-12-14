@@ -46,12 +46,7 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const {
-    allHeroSlides,
-    selectsHeroSlides,
-    subcategories,
-    announcements,
-  } = await fetchInitialStorefrontContent();
+  const { selectsHeroSlides } = await fetchInitialStorefrontContent();
 
   const primaryHeroSources = selectsHeroSlides[0]?.image
     ? buildHeroImageSources(selectsHeroSlides[0].image)
@@ -69,13 +64,7 @@ export default async function HomePage() {
           fetchPriority="high"
         />
       )}
-      <SelectsPageClient
-        initialCategory="VEYN-SELECTS"
-        initialHeroSlides={selectsHeroSlides}
-        initialAllHeroSlides={allHeroSlides}
-        initialSubcategories={subcategories}
-        initialAnnouncements={announcements}
-      />
+      <SelectsPageClient initialHeroSlides={selectsHeroSlides} />
     </>
   );
 }

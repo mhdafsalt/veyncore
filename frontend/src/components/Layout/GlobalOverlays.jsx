@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
+import { syncNavigationPathname } from '@/lib/navigationIntroState';
 
 const CartDrawer = dynamic(() => import('@/components/CartDrawer/CartDrawer'), {
   ssr: false,
@@ -28,6 +29,7 @@ const FloatingOfferWidget = dynamic(
  */
 export default function GlobalOverlays() {
   const pathname = usePathname();
+  syncNavigationPathname(pathname);
   const isAdminRoute = Boolean(pathname && pathname.startsWith('/admin'));
 
   const { isCartOpen, isCheckoutOpen } = useCart();

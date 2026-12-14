@@ -1,29 +1,26 @@
 'use client';
 
-import React, { useCallback } from 'react';
-import dynamic from 'next/dynamic';
-import StoreFront from '@/components/StoreFront/StoreFront';
+import React from 'react';
 import VeynObjects from '@/components/VeynObjects/VeynObjects';
+import { useStorefront } from '@/context/StorefrontContext';
 
-const DynamicSelectsHome = dynamic(() => import('@/components/StoreFront/SelectsHome'), {
-  ssr: false,
-});
-
-export default function ObjectsPageClient(props) {
-  const renderSelects = useCallback(
-    (sectionProps) => <DynamicSelectsHome {...sectionProps} />,
-    []
-  );
-  const renderObjects = useCallback(
-    (sectionProps) => <VeynObjects {...sectionProps} />,
-    []
-  );
+export default function ObjectsPageClient({
+  initialHeroSlides = null,
+  initialObjectsProducts = null,
+}) {
+  const {
+    activeSizeCardKey,
+    onSizeCardChange,
+    onHeroPrimaryImageReady,
+  } = useStorefront();
 
   return (
-    <StoreFront
-      {...props}
-      renderSelects={renderSelects}
-      renderObjects={renderObjects}
+    <VeynObjects
+      initialHeroSlides={initialHeroSlides}
+      initialObjectsProducts={initialObjectsProducts}
+      activeSizeCardKey={activeSizeCardKey}
+      onSizeCardChange={onSizeCardChange}
+      onHeroPrimaryImageReady={onHeroPrimaryImageReady}
     />
   );
 }
