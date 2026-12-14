@@ -86,28 +86,28 @@ export default function AboutPage() {
     '@graph': [
       {
         '@type': 'AboutPage',
-        '@id': 'https://veyncore.in/pages/about#webpage',
-        url: 'https://veyncore.in/pages/about',
+        '@id': 'https://www.veyncore.in/pages/about#webpage',
+        url: 'https://www.veyncore.in/pages/about',
         name: 'About VEYNCORE | IDENTITY RUNS DEEP',
         description:
           'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces. Built around individuality, self-expression and modern aesthetics.',
         inLanguage: 'en-IN',
         isPartOf: {
           '@type': 'WebSite',
-          '@id': 'https://veyncore.in/#website',
-          url: 'https://veyncore.in',
+          '@id': 'https://www.veyncore.in/#website',
+          url: 'https://www.veyncore.in',
           name: 'VEYNCORE',
           description: 'Contemporary Streetwear & Curated Fashion Store',
         },
       },
       {
         '@type': 'Organization',
-        '@id': 'https://veyncore.in/#organization',
+        '@id': 'https://www.veyncore.in/#organization',
         name: 'VEYNCORE',
-        url: 'https://veyncore.in',
+        url: 'https://www.veyncore.in',
         logo: {
           '@type': 'ImageObject',
-          url: 'https://veyncore.in/images/veyncoreLogo_black.svg',
+          url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
           caption: 'VEYNCORE Streetwear',
         },
         email: 'veyncore.in@gmail.com',
@@ -124,25 +124,25 @@ export default function AboutPage() {
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': 'https://veyncore.in/pages/about#breadcrumb',
+        '@id': 'https://www.veyncore.in/pages/about#breadcrumb',
         itemListElement: [
           {
             '@type': 'ListItem',
             position: 1,
             name: 'Home',
-            item: 'https://veyncore.in',
+            item: 'https://www.veyncore.in',
           },
           {
             '@type': 'ListItem',
             position: 2,
             name: 'About VEYNCORE',
-            item: 'https://veyncore.in/pages/about',
+            item: 'https://www.veyncore.in/pages/about',
           },
         ],
       },
       {
         '@type': 'FAQPage',
-        '@id': 'https://veyncore.in/pages/about#faq',
+        '@id': 'https://www.veyncore.in/pages/about#faq',
         mainEntity: FAQS.map((faq) => ({
           '@type': 'Question',
           name: faq.question,

@@ -735,46 +735,109 @@ export const validateCoupon = async (req, res) => {
  * eligible under existing coupon rules. Never falls back to another coupon and never
  * invents products for category/cart_value coupons.
  */
+const getClampedFloatingOfferTtlMs = (payload, nowMs) => {
+  const defaultTtlMs = 20 * 1000;
+  if (payload?.active && payload?.data?.coupon?.expiryDate) {
+    const expMs = new Date(payload.data.coupon.expiryDate).getTime();
+    if (Number.isFinite(expMs)) return Math.max(0, Math.min(defaultTtlMs, expMs - nowMs));
+  }
+  if (!payload?.active && payload?.nextStartAt) {
+    const startMs = new Date(payload.nextStartAt).getTime();
+    if (Number.isFinite(startMs)) return Math.max(0, Math.min(defaultTtlMs, startMs - nowMs));
+  }
+  return defaultTtlMs;
+};
+
+const isCachedFloatingOfferStillValid = (payload, nowMs) => {
+  if (!payload) return false;
+  if (payload.active && payload.data?.coupon?.expiryDate) {
+    const expMs = new Date(payload.data.coupon.expiryDate).getTime();
+    if (Number.isFinite(expMs) && nowMs >= expMs) return false;
+  }
+  if (!payload.active && payload.nextStartAt) {
+    const startMs = new Date(payload.nextStartAt).getTime();
+    if (Number.isFinite(startMs) && nowMs >= startMs) return false;
+  }
+  return true;
+};
+
+const sendFloatingOfferResponse = (req, res, payload, nowMs, { storeInCache = true } = {}) => {
+  const safeTtlMs = getClampedFloatingOfferTtlMs(payload, nowMs);
+  if (storeInCache && safeTtlMs >= 1000) {
+    setCachedResponse('coupons:floating-offer', payload, safeTtlMs);
+  }
+  const edgeMaxAge = Math.min(30, Math.floor(safeTtlMs / 1000));
+  const browserMaxAge = Math.min(15, edgeMaxAge);
+  if (edgeMaxAge >= 2) {
+    res.set(
+      'Cache-Control',
+      `public, max-age=${browserMaxAge}, s-maxage=${edgeMaxAge}, stale-while-revalidate=${edgeMaxAge}`
+    );
+  } else {
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+  }
+  return res.status(200).json(payload);
+};
+
 export const getFloatingOfferCoupon = async (req, res) => {
   try {
-    await connectDB();
-    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
-
+    const now = new Date();
+    const nowMs = now.getTime();
     const cachedFloating = getCachedResponse('coupons:floating-offer');
-    if (cachedFloating) {
-      return res.status(200).json(cachedFloating);
+    if (isCachedFloatingOfferStillValid(cachedFloating, nowMs)) {
+      return sendFloatingOfferResponse(req, res, cachedFloating, nowMs, { storeInCache: false });
     }
 
+    await connectDB();
     const coupon = await Coupon.findOne({ showAsFloatingOffer: true }).lean();
     if (!coupon) {
-      return res.status(200).json({
-        success: true,
-        active: false,
-        reason: 'none_selected',
-        data: null,
-      });
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'none_selected', data: null },
+        nowMs
+      );
     }
 
-    const now = new Date();
     if (coupon.status !== 'active') {
-      return res.status(200).json({ success: true, active: false, reason: 'paused', data: null });
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'paused', data: null },
+        nowMs
+      );
     }
     if (coupon.startDate && now < new Date(coupon.startDate)) {
-      return res.status(200).json({
-        success: true,
-        active: false,
-        reason: 'not_started',
-        nextStartAt: coupon.startDate,
-        data: null,
-      });
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        {
+          success: true,
+          active: false,
+          reason: 'not_started',
+          nextStartAt: coupon.startDate,
+          data: null,
+        },
+        nowMs
+      );
     }
     if (coupon.expiryDate && now > new Date(coupon.expiryDate)) {
-      return res.status(200).json({ success: true, active: false, reason: 'expired', data: null });
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'expired', data: null },
+        nowMs
+      );
     }
 
     const discVal = Number(coupon.discountValue) || 0;
     if (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100)) {
-      return res.status(200).json({ success: true, active: false, reason: 'invalid_value', data: null });
+      return sendFloatingOfferResponse(
+        req,
+        res,
+        { success: true, active: false, reason: 'invalid_value', data: null },
+        nowMs
+      );
     }
 
     const couponType = ['category', 'product', 'cart_value', 'custom'].includes(coupon.couponType)
@@ -796,12 +859,12 @@ export const getFloatingOfferCoupon = async (req, res) => {
         (targetProd.stock !== undefined && Number(targetProd.stock) <= 0);
 
       if (isUnavailable) {
-        return res.status(200).json({
-          success: true,
-          active: false,
-          reason: 'target_unavailable',
-          data: null,
-        });
+        return sendFloatingOfferResponse(
+          req,
+          res,
+          { success: true, active: false, reason: 'target_unavailable', data: null },
+          nowMs
+        );
       }
 
       let effectivePrice = Number(targetProd.price) || 0;
@@ -833,12 +896,12 @@ export const getFloatingOfferCoupon = async (req, res) => {
     } else if (couponType === 'category') {
       const liveSub = await findLiveSubcategoryForCoupon(coupon);
       if (liveSub === null || liveSub?.active === false) {
-        return res.status(200).json({
-          success: true,
-          active: false,
-          reason: 'target_unavailable',
-          data: null,
-        });
+        return sendFloatingOfferResponse(
+          req,
+          res,
+          { success: true, active: false, reason: 'target_unavailable', data: null },
+          nowMs
+        );
       }
       const cleanName = String(liveSub?.label || coupon.targetCategoryName || coupon.targetCategorySlug || '')
         .replace(/⚡|⚡️/g, '')
@@ -887,8 +950,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
         category,
       },
     };
-    setCachedResponse('coupons:floating-offer', responsePayload, 20 * 1000);
-    return res.status(200).json(responsePayload);
+    return sendFloatingOfferResponse(req, res, responsePayload, nowMs);
   } catch (error) {
     console.error('[Coupon Controller] Floating offer error:', error);
     return res.status(500).json({

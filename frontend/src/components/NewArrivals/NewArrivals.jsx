@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -87,6 +89,7 @@ function ProductCard({
   onToggleSizeSelector,
   onCloseSizeSelector,
 }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
@@ -143,11 +146,12 @@ function ProductCard({
       <div className="product-card__gallery">
         <Link
           href={`/products/${product.handle}`}
-          prefetch={true}
+          prefetch={false}
           className="product-card__link"
           aria-label={product.title}
           onMouseEnter={() => {
             setCachedProduct(product.handle, product);
+            prefetchProductOnHover(router, `/products/${product.handle}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >
@@ -299,14 +303,11 @@ function ProductCard({
       <div className="product-card__details">
         <Link
           href={`/products/${product.handle}`}
-          prefetch={true}
+          prefetch={false}
           className="product-card__title-link"
           onMouseEnter={() => {
             setCachedProduct(product.handle, product);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
-          }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle, product);
+            prefetchProductOnHover(router, `/products/${product.handle}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >
@@ -502,7 +503,7 @@ export default function NewArrivals({
 
         {/* Centered Minimalist "View All" Action matching reference design */}
         <div className="new-arrivals__footer">
-          <Link href="/collections/all-drops" className="new-arrivals__view-all-button" aria-label="View all">
+          <Link href="/collections/all-drops" prefetch={false} className="new-arrivals__view-all-button" aria-label="View all">
             <span className="new-arrivals__view-all-text">VIEW ALL</span>
             <svg
               className="new-arrivals__view-all-arrow"

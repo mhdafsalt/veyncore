@@ -2,11 +2,13 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
@@ -93,6 +95,7 @@ function FitProductCard({
   onToggleSizeSelector,
   onCloseSizeSelector,
 }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
@@ -149,11 +152,12 @@ function FitProductCard({
       <div className="fit-card__gallery">
         <Link
           href={`/products/${product.handle}`}
-          prefetch={true}
+          prefetch={false}
           className="fit-card__link"
           aria-label={product.title}
           onMouseEnter={() => {
             setCachedProduct(product.handle, product);
+            prefetchProductOnHover(router, `/products/${product.handle}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >
@@ -294,10 +298,11 @@ function FitProductCard({
       <div className="fit-card__details">
         <Link
           href={`/products/${product.handle}`}
-          prefetch={true}
+          prefetch={false}
           className="fit-card__title-link"
           onMouseEnter={() => {
             setCachedProduct(product.handle, product);
+            prefetchProductOnHover(router, `/products/${product.handle}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >

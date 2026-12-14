@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -68,6 +70,7 @@ function ProductCountdown({ endDateTime, onExpire }) {
  * Strict 100% visual, layout & functional parity with DropsProductCard in AllDrops
  */
 function LaunchSaleCard({ saleItem, onExpire }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
@@ -164,15 +167,12 @@ function LaunchSaleCard({ saleItem, onExpire }) {
       <div className="all-drops-card__media">
         <Link
           href={`/products/${saleItem.handle || saleItem.productId || saleItem._id}`}
-          prefetch={true}
+          prefetch={false}
           className="all-drops-card__image-link"
           aria-label={saleItem.title}
           onMouseEnter={() => {
             setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
-          onTouchStart={() => {
-            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            prefetchProductOnHover(router, `/products/${saleItem.handle || saleItem.productId || saleItem._id}`);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
         >
@@ -326,14 +326,11 @@ function LaunchSaleCard({ saleItem, onExpire }) {
       <div className="all-drops-card__info">
         <Link
           href={`/products/${saleItem.handle || saleItem.productId || saleItem._id}`}
-          prefetch={true}
+          prefetch={false}
           className="all-drops-card__title-link"
           onMouseEnter={() => {
             setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
-          onTouchStart={() => {
-            setCachedProduct(saleItem.handle || saleItem.productId || saleItem._id, saleItem);
+            prefetchProductOnHover(router, `/products/${saleItem.handle || saleItem.productId || saleItem._id}`);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
         >

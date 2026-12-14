@@ -53,30 +53,37 @@ export default function GlobalOverlays() {
   }, [isAuthModalOpen, hasAuthOpened]);
 
   useEffect(() => {
-    if (isAdminRoute || canMountOffer) return undefined;
+    if (isAdminRoute || canMountOffer || typeof window === 'undefined') return undefined;
 
     let mounted = false;
+    let fallbackTimer = null;
+
     const mount = () => {
-      if (!mounted) {
-        mounted = true;
-        setCanMountOffer(true);
-      }
+      if (mounted) return;
+      mounted = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      window.removeEventListener('scroll', mount);
+      window.removeEventListener('pointerdown', mount);
+      window.removeEventListener('touchstart', mount);
+      window.removeEventListener('keydown', mount);
+      setCanMountOffer(true);
     };
 
-    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(mount, { timeout: 900 });
-      return () => {
-        mounted = true;
-        if (typeof window.cancelIdleCallback === 'function') {
-          window.cancelIdleCallback(idleId);
-        }
-      };
-    }
+    // Wait for first real user interaction (scroll/tap/key) or post-LCP idle settle
+    // so initial render and Lighthouse network window carry zero non-critical offer fetches.
+    window.addEventListener('scroll', mount, { passive: true, once: true });
+    window.addEventListener('pointerdown', mount, { passive: true, once: true });
+    window.addEventListener('touchstart', mount, { passive: true, once: true });
+    window.addEventListener('keydown', mount, { passive: true, once: true });
+    fallbackTimer = setTimeout(mount, 5500);
 
-    const timerId = setTimeout(mount, 250);
     return () => {
       mounted = true;
-      clearTimeout(timerId);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      window.removeEventListener('scroll', mount);
+      window.removeEventListener('pointerdown', mount);
+      window.removeEventListener('touchstart', mount);
+      window.removeEventListener('keydown', mount);
     };
   }, [isAdminRoute, canMountOffer]);
 

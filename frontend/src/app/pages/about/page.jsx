@@ -37,7 +37,7 @@ export const metadata = {
     type: 'website',
     images: [
       {
-        url: 'https://veyncore.in/images/veyncoreLogo_black.svg',
+        url: 'https://www.veyncore.in/images/veyncoreLogo_black.svg',
         width: 1200,
         height: 630,
         alt: 'About VEYNCORE - IDENTITY RUNS DEEP',
@@ -49,7 +49,7 @@ export const metadata = {
     title: 'About VEYNCORE | IDENTITY RUNS DEEP',
     description:
       'VEYNCORE is an independent online fashion store in India, bringing together contemporary streetwear, everyday essentials and carefully curated fashion pieces.',
-    images: ['https://veyncore.in/images/veyncoreLogo_black.svg'],
+    images: ['https://www.veyncore.in/images/veyncoreLogo_black.svg'],
   },
   robots: {
     index: true,

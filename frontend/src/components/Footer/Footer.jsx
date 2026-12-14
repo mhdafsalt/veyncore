@@ -60,37 +60,37 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                 <div className="modern-footer__accordion-content">
                   <ul className="modern-footer__accordion-list">
                     <li>
-                      <Link href="/" className="modern-footer__accordion-link">
+                      <Link href="/" prefetch={false} className="modern-footer__accordion-link">
                         HOME
                       </Link>
                     </li>
                     <li>
-                      <Link href="/pages/about" className="modern-footer__accordion-link">
+                      <Link href="/pages/about" prefetch={false} className="modern-footer__accordion-link">
                         ABOUT VEYNCORE
                       </Link>
                     </li>
                     <li>
-                      <Link href="/collections/all-drops" className="modern-footer__accordion-link">
+                      <Link href="/collections/all-drops" prefetch={false} className="modern-footer__accordion-link">
                         ALL DROPS
                       </Link>
                     </li>
                     <li>
-                      <Link href="/collections/launch-sale" className="modern-footer__accordion-link">
+                      <Link href="/collections/launch-sale" prefetch={false} className="modern-footer__accordion-link">
                         LAUNCH SALE
                       </Link>
                     </li>
                     <li>
-                      <Link href="/collections/all-drops" className="modern-footer__accordion-link">
+                      <Link href="/collections/all-drops" prefetch={false} className="modern-footer__accordion-link">
                         NEW DROPS
                       </Link>
                     </li>
                     <li>
-                      <Link href="/pages/contact" className="modern-footer__accordion-link">
+                      <Link href="/pages/contact" prefetch={false} className="modern-footer__accordion-link">
                         CONTACT US
                       </Link>
                     </li>
                     <li>
-                      <Link href="#track-order" className="modern-footer__accordion-link">
+                      <Link href="#track-order" prefetch={false} className="modern-footer__accordion-link">
                         TRACK YOUR ORDER
                       </Link>
                     </li>
@@ -131,22 +131,22 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                 <div className="modern-footer__accordion-content">
                   <ul className="modern-footer__accordion-list">
                     <li>
-                      <Link href="/pages/terms-of-service" className="modern-footer__accordion-link">
+                      <Link href="/pages/terms-of-service" prefetch={false} className="modern-footer__accordion-link">
                         TERMS & CONDITIONS
                       </Link>
                     </li>
                     <li>
-                      <Link href="/pages/privacy-policy" className="modern-footer__accordion-link">
+                      <Link href="/pages/privacy-policy" prefetch={false} className="modern-footer__accordion-link">
                         PRIVACY POLICY
                       </Link>
                     </li>
                     <li>
-                      <Link href="/pages/refund-policy" className="modern-footer__accordion-link">
+                      <Link href="/pages/refund-policy" prefetch={false} className="modern-footer__accordion-link">
                         REFUND POLICY
                       </Link>
                     </li>
                     <li>
-                      <Link href="/pages/shipping-policy" className="modern-footer__accordion-link">
+                      <Link href="/pages/shipping-policy" prefetch={false} className="modern-footer__accordion-link">
                         SHIPPING POLICY
                       </Link>
                     </li>

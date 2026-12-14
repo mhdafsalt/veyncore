@@ -15,6 +15,7 @@ export const authenticate = async (req, res, next) => {
     }
 
     if (!token) {
+      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
       return res.status(401).json({
         success: false,
         message: 'Authentication required. Please sign in to continue.',
@@ -34,6 +35,7 @@ export const authenticate = async (req, res, next) => {
     try {
       decoded = jwt.verify(token, secret);
     } catch (err) {
+      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
       return res.status(401).json({
         success: false,
         message: 'Session expired or invalid. Please sign in again.',
@@ -42,6 +44,7 @@ export const authenticate = async (req, res, next) => {
 
     const user = await User.findById(decoded.id).select('-password').lean();
     if (!user) {
+      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
       return res.status(401).json({
         success: false,
         message: 'The user account associated with this token no longer exists.',
@@ -65,6 +68,7 @@ export const authenticate = async (req, res, next) => {
  */
 export const requireAdmin = (req, res, next) => {
   if (!req.user) {
+    res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     return res.status(401).json({
       success: false,
       message: 'Authentication required before checking admin authorization.',
@@ -72,6 +76,7 @@ export const requireAdmin = (req, res, next) => {
   }
 
   if (req.user.role !== 'admin') {
+    res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     return res.status(403).json({
       success: false,
       message: 'Access denied: Administrator privileges required.',

@@ -666,7 +666,8 @@ export function CartProvider({ children }) {
   // Keep checkoutItems synced if checkout was opened from cart drawer and cart changed
   useEffect(() => {
     if (isCheckoutOpen && checkoutSource === 'cart_drawer') {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const rawOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://www.veyncore.in';
+      const origin = rawOrigin === 'https://veyncore.in' ? 'https://www.veyncore.in' : rawOrigin;
       setCheckoutItems(
         cartItems.map((item) => {
           const pricing = getCartItemLinePricing(item, parseNumericPrice);

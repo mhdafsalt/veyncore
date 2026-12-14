@@ -357,6 +357,7 @@ export default function HeroSection({
                 >
                   <Link
                     href={slide.href || '/collections/all-drops'}
+                    prefetch={false}
                     className="hero-carousel__card-link"
                     aria-label={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                   >

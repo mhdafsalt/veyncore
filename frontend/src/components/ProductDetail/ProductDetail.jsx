@@ -1249,6 +1249,9 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
         if (!active || !json?.success || !json?.data) return;
         const fresh = json.data;
         setCachedProduct(lookupKey, fresh);
+        if (Object.prototype.hasOwnProperty.call(fresh, 'activeLaunchSale')) {
+          setLiveSale(fresh.activeLaunchSale || null);
+        }
         setProduct((prev) => {
           if (!prev) return fresh;
           const changed =
@@ -1283,10 +1286,14 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const [liveSale, setLiveSale] = useState(activeLaunchSale || null);
   const handleSaleExpired = useCallback(() => setLiveSale(null), []);
 
-  // Revalidate or client-fetch active sale only if not already provided by server
+  // Revalidate or client-fetch active sale only when server product did not embed activeLaunchSale status
   useEffect(() => {
-    if (activeLaunchSale !== undefined && activeLaunchSale !== null) {
-      setLiveSale(activeLaunchSale);
+    const hasEmbeddedSaleStatus =
+      activeLaunchSale !== undefined && activeLaunchSale !== null
+        ? true
+        : Boolean(initialProduct && Object.prototype.hasOwnProperty.call(initialProduct, 'activeLaunchSale'));
+    if (hasEmbeddedSaleStatus) {
+      setLiveSale(activeLaunchSale || initialProduct?.activeLaunchSale || null);
       return undefined;
     }
     let isMounted = true;
@@ -1311,7 +1318,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     return () => {
       isMounted = false;
     };
-  }, [product?._id, product?.handle, activeLaunchSale]);
+  }, [product?._id, product?.handle, activeLaunchSale, initialProduct]);
 
   // Dynamic Effective Pricing
   const effectivePrice = liveSale
@@ -2614,17 +2621,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 <article key={rel.handle} className="product-related-card">
                   <Link
                     href={`/products/${rel.handle}`}
-                    prefetch={true}
+                    prefetch={false}
                     className="product-related-card__media"
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                       prepareYmalForwardNavigation(rel.handle);
                     }}
                     onMouseEnter={() => {
-                      setCachedProduct(rel.handle, rel);
-                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
-                    }}
-                    onTouchStart={() => {
                       setCachedProduct(rel.handle, rel);
                       preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
                     }}
@@ -2663,17 +2666,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     <h3 className="product-related-card__title">
                       <Link
                         href={`/products/${rel.handle}`}
-                        prefetch={true}
+                        prefetch={false}
                         className="product-related-card__title-link"
                         onClick={(e) => {
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                           prepareYmalForwardNavigation(rel.handle);
                         }}
                         onMouseEnter={() => {
-                          setCachedProduct(rel.handle, rel);
-                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
-                        }}
-                        onTouchStart={() => {
                           setCachedProduct(rel.handle, rel);
                           preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
                         }}

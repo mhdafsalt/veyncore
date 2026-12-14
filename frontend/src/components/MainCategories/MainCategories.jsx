@@ -20,13 +20,27 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
   const dirRef = useRef(0);
   const tickingRef = useRef(false);
 
-  // Prefetch storefront routes for 0ms latency transitions
+  // Prioritize opposite primary storefront route immediately after Hero primary image finishes loading
   useEffect(() => {
-    if (router && typeof router.prefetch === 'function') {
-      router.prefetch('/');
-      router.prefetch('/veyn-objects');
+    if (!router || typeof router.prefetch !== 'function' || typeof window === 'undefined') {
+      return undefined;
     }
-  }, [router]);
+    const targetRoute = pathname === '/veyn-objects' ? '/' : '/veyn-objects';
+    let done = false;
+    const warmTarget = () => {
+      if (done) return;
+      done = true;
+      router.prefetch(targetRoute);
+    };
+    const onHeroReady = () => setTimeout(warmTarget, 150);
+    window.addEventListener('veyncore:hero-primary-ready', onHeroReady, { once: true });
+    const timer = setTimeout(warmTarget, 1200);
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      window.removeEventListener('veyncore:hero-primary-ready', onHeroReady);
+    };
+  }, [router, pathname]);
 
   // Keep selectedCat synchronized with incoming activeCategory prop
   useEffect(() => {

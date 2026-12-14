@@ -184,7 +184,8 @@ export default function CartDrawer() {
   const handleDirectWhatsAppClick = (e) => {
     e.preventDefault();
     closeCart();
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const rawOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://www.veyncore.in';
+    const origin = rawOrigin === 'https://veyncore.in' ? 'https://www.veyncore.in' : rawOrigin;
     if (openCheckout) {
       openCheckout(
         cartItems.map((item) => {
@@ -587,6 +588,7 @@ export default function CartDrawer() {
                     <Link
                       key={col.id}
                       href={col.href}
+                      prefetch={false}
                       className="cart-drawer__empty-quick-link"
                       onClick={closeCart}
                     >
@@ -654,6 +656,7 @@ export default function CartDrawer() {
             </span>
             <Link
               href="/collections/all-drops"
+              prefetch={false}
               className="cart-drawer__empty-show-all-btn"
               onClick={closeCart}
             >

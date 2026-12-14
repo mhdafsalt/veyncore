@@ -112,11 +112,15 @@ export async function generateMetadata({ params }) {
 
   return {
     title: `${product.title} | VEYNCORE`,
+    alternates: {
+      canonical: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
+    },
     description: isObject
       ? `${product.title} — ${product.subCategory || 'HARDWARE & UTILITY'}. Engineered tactical brutalist artifacts by VEYNCORE Objects Lab. Free nationwide delivery.`
       : `${product.title} — ${product.fit || 'Baggy Fit'}. Exclusive streetwear denim handpicked for VEYNCORE. Free nationwide delivery & no-cost EMI available.`,
     openGraph: {
       title: `${product.title} | VEYNCORE`,
+      url: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
       description: `${product.title} — ${product.salePrice || `Rs. ${product.price}.00`}. Official VEYNCORE store.`,
       images: [
         {
@@ -137,13 +141,13 @@ export default async function ProductDetailPage({ params }) {
   const resolvedParams = await Promise.resolve(params);
   const handle = resolvedParams?.handle;
 
-  // Concurrent resolution: run product lookup and sale lookup in parallel
-  const [productResult, initialSaleResult] = await Promise.all([
-    resolveProduct(handle),
-    resolveActiveLaunchSale(handle),
-  ]);
-
+  // Primary product lookup already embeds activeLaunchSale; fall back only if omitted
+  const productResult = await resolveProduct(handle);
   const { product, isNotFound, isServerError } = productResult;
+  const initialSaleResult =
+    product && !Object.prototype.hasOwnProperty.call(product, 'activeLaunchSale')
+      ? await resolveActiveLaunchSale(handle)
+      : null;
 
   if (isNotFound) {
     notFound();
@@ -273,7 +277,7 @@ export default async function ProductDetailPage({ params }) {
     },
     offers: {
       '@type': 'Offer',
-      url: `https://veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
+      url: `https://www.veyncore.in/products/${encodeURIComponent(product.handle || handle)}`,
       priceCurrency: 'INR',
       price: priceValue,
       itemCondition: 'https://schema.org/NewCondition',

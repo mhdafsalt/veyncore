@@ -360,6 +360,7 @@ export default function ObjectsHero({
                 >
                   <Link
                     href={item.href || '/collections/objects-drops'}
+                    prefetch={false}
                     className="objects-hero__link"
                     aria-label={item.alt || item.title || 'VEYN-OBJECTS'}
                   >

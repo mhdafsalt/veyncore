@@ -2,11 +2,13 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
@@ -92,6 +94,7 @@ function ObjectProductCard({
   onToggleSizeSelector,
   onCloseSizeSelector,
 }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
@@ -145,10 +148,11 @@ function ObjectProductCard({
       <div className="obj-drop-card__gallery">
         <Link
           href={`/products/${product.handle || product.id}`}
-          prefetch={true}
+          prefetch={false}
           className="obj-drop-card__link"
           onMouseEnter={() => {
             setCachedProduct(product.handle || product.id, product);
+            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
         >
@@ -282,10 +286,11 @@ function ObjectProductCard({
       <div className="obj-drop-card__details">
         <Link
           href={`/products/${product.handle || product.id}`}
-          prefetch={true}
+          prefetch={false}
           className="obj-drop-card__title-link"
           onMouseEnter={() => {
             setCachedProduct(product.handle || product.id, product);
+            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
         >
@@ -315,7 +320,7 @@ function ObjectProductCard({
 function ViewAllEndCard({ categoryLabel, collectionPath, image }) {
   return (
     <article className="obj-drop-card obj-drop-card--view-all">
-      <Link href={collectionPath} className="obj-drop-card__view-all-link" aria-label={`View all ${categoryLabel}`}>
+      <Link href={collectionPath} prefetch={false} className="obj-drop-card__view-all-link" aria-label={`View all ${categoryLabel}`}>
         <div className={`obj-drop-card__view-all-box ${image ? 'obj-drop-card__view-all-box--has-image' : ''}`}>
           {image && (
             <img
@@ -442,7 +447,7 @@ function CategorySwipeRow({
       <header className="objects-cat-drops__row-header">
         <h2 className="objects-cat-drops__row-heading">{categoryLabel}</h2>
         {safeProducts.length > 0 && (
-          <Link href={collectionPath} className="objects-cat-drops__row-header-link" aria-label={`View all ${categoryLabel}`}>
+          <Link href={collectionPath} prefetch={false} className="objects-cat-drops__row-header-link" aria-label={`View all ${categoryLabel}`}>
             <span>View all</span>
             <svg
               width="16"

@@ -11,6 +11,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
@@ -41,6 +42,7 @@ const SORT_OPTIONS = [
  * Individual Object Product Card in the All Drops Collection Grid
  */
 function ObjectCardItem({ product }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [currentImageIdx, setCurrentImageIdx] = useState(0);
   const [showSizes, setShowSizes] = useState(false);
@@ -92,15 +94,12 @@ function ObjectCardItem({ product }) {
       <div className="obj-all-card__media">
         <Link
           href={`/products/${product.handle}`}
-          prefetch={true}
+          prefetch={false}
           className="obj-all-card__image-link"
           aria-label={product.title}
           onMouseEnter={() => {
             setCachedProduct(product.handle, product);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
-          onTouchStart={() => {
-            setCachedProduct(product.handle, product);
+            prefetchProductOnHover(router, `/products/${product.handle}`);
             preloadProductImage(optimizeImageUrl(images[0], 1200));
           }}
         >
@@ -268,14 +267,11 @@ function ObjectCardItem({ product }) {
         <h3 className="obj-all-card__title">
           <Link
             href={`/products/${product.handle}`}
-            prefetch={true}
+            prefetch={false}
             className="obj-all-card__title-link"
             onMouseEnter={() => {
               setCachedProduct(product.handle, product);
-              preloadProductImage(optimizeImageUrl(images[0], 1200));
-            }}
-            onTouchStart={() => {
-              setCachedProduct(product.handle, product);
+              prefetchProductOnHover(router, `/products/${product.handle}`);
               preloadProductImage(optimizeImageUrl(images[0], 1200));
             }}
           >

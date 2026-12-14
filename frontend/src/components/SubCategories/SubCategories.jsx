@@ -194,18 +194,16 @@ function SubCategoriesInner({
   const activeTabRef = useRef(null);
   const prevMainCategoryRef = useRef(activeMainCategory);
 
-  // Prefetch collection drop destinations after initial paint is complete
+  // Prefetch only primary storefront switch routes after initial paint settles cleanly
   useEffect(() => {
     if (router && typeof router.prefetch === 'function') {
       const timer = setTimeout(() => {
-        router.prefetch('/collections/all-drops');
-        router.prefetch('/collections/objects-drops');
-        router.prefetch('/');
-        router.prefetch('/veyn-objects');
-      }, 1500);
+        if (pathname !== '/') router.prefetch('/');
+        if (pathname !== '/veyn-objects') router.prefetch('/veyn-objects');
+      }, 900);
       return () => clearTimeout(timer);
     }
-  }, [router]);
+  }, [router, pathname]);
 
   // Fetch dynamic subcategories with version-aware cache invalidation & live cross-tab sync
   useEffect(() => {

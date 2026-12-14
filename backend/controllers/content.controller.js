@@ -104,7 +104,7 @@ export const getContent = async (req, res) => {
       setCachedResponse(cacheKey, contentObj, 30 * 1000);
     }
 
-    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
       data: contentObj,
@@ -164,7 +164,7 @@ export const getSectionContent = async (req, res) => {
       setCachedResponse(cacheKey, sectionData, 30 * 1000);
     }
 
-    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       success: true,
       section,

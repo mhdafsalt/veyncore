@@ -106,13 +106,26 @@ export default function StoreFront({
 
   const handleNewArrivalsReady = useCallback(() => {}, []);
 
-  // Prefetch both storefront routes cleanly so switching sections has warm JS/CSS/RSC
+  // Prefetch opposite storefront route once Hero has painted so category toggle stays prioritized
   useEffect(() => {
-    if (router && typeof router.prefetch === 'function') {
-      router.prefetch('/');
-      router.prefetch('/veyn-objects');
+    if (!router || typeof router.prefetch !== 'function' || typeof window === 'undefined') {
+      return undefined;
     }
-  }, [router]);
+    const oppositeRoute = routeCategory === 'VEYN-OBJECTS' ? '/' : '/veyn-objects';
+    let done = false;
+    const prefetchOpposite = () => {
+      if (done) return;
+      done = true;
+      router.prefetch(oppositeRoute);
+    };
+    window.addEventListener('veyncore:hero-primary-ready', prefetchOpposite, { once: true });
+    const timer = setTimeout(prefetchOpposite, 900);
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      window.removeEventListener('veyncore:hero-primary-ready', prefetchOpposite);
+    };
+  }, [router, routeCategory]);
 
   // Clear optimistic pending state when Next.js commits the target pathname
   useEffect(() => {

@@ -164,6 +164,34 @@ try {
   // Gracefully ignored on read-only environments
 }
 
+// Private/authenticated route & error cache security safeguard:
+// Never allow orders, admin, auth, user data, or 4xx/5xx errors to inherit public CDN caching
+app.use((req, res, next) => {
+  const url = String(req.originalUrl || req.url || '');
+  const isPrivatePath =
+    /^\/(?:api\/)?(?:orders|admin|auth|users|user|webhooks|whatsapp|media\/upload)/i.test(url) ||
+    Boolean(req.headers.authorization || req.headers.cookie);
+
+  if (isPrivatePath) {
+    res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    res.vary('Authorization');
+  }
+
+  const origWriteHead = res.writeHead.bind(res);
+  res.writeHead = (statusCode, ...rest) => {
+    if (Number(statusCode) >= 400 || isPrivatePath) {
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    return origWriteHead(statusCode, ...rest);
+  };
+
+  next();
+});
+
 // Mount API routes at both /api and root / for seamless flexibility
 app.use('/api', apiRoutes);
 app.use('/', apiRoutes);

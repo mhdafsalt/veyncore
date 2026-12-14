@@ -43,7 +43,23 @@ export function broadcastFloatingOfferUpdated() {
   } catch (e) {}
 }
 
+function isCachedOfferStillValid(payload, nowMs = Date.now()) {
+  if (!payload || Date.now() - cachedOfferTimestamp >= 30 * 1000) return false;
+  if (payload.active && payload.data?.coupon?.expiryDate) {
+    const exp = new Date(payload.data.coupon.expiryDate).getTime();
+    if (Number.isFinite(exp) && nowMs >= exp) return false;
+  }
+  if (!payload.active && payload.nextStartAt) {
+    const start = new Date(payload.nextStartAt).getTime();
+    if (Number.isFinite(start) && nowMs >= start) return false;
+  }
+  return true;
+}
+
 async function fetchActiveFloatingOfferCoupon(forceRefresh = false) {
+  if (!forceRefresh && isCachedOfferStillValid(cachedOfferPayload)) {
+    return cachedOfferPayload;
+  }
   if (!forceRefresh && inFlightOfferRequest) {
     return inFlightOfferRequest;
   }
@@ -158,13 +174,14 @@ export default function FloatingOfferWidget() {
     const triggerInitialLoad = () => {
       if (offerScheduled) return;
       offerScheduled = true;
-      loadOffer(true);
+      loadOffer(justLeftAdmin);
     };
 
     if (pathname === '/' && !justLeftAdmin) {
-      window.addEventListener('veyncore:hero-primary-ready', triggerInitialLoad, { once: true });
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(triggerInitialLoad, { timeout: 1400 });
+      if (isCachedOfferStillValid(cachedOfferPayload)) {
+        setOfferState(cachedOfferPayload);
+      } else {
+        triggerInitialLoad();
       }
     } else {
       triggerInitialLoad();
@@ -183,8 +200,8 @@ export default function FloatingOfferWidget() {
 
     const handleVisibilityOrFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (!cachedOfferPayload || Date.now() - cachedOfferTimestamp >= 500 || justLeftAdmin) {
-        loadOffer(true);
+      if (!isCachedOfferStillValid(cachedOfferPayload) || justLeftAdmin) {
+        loadOffer(justLeftAdmin);
       }
     };
 

@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover } from '@/lib/routePrefetch';
 import {
   fetchProductsWithRetry,
   getCachedProducts,
@@ -95,6 +97,7 @@ const ObjectCard = React.memo(function ObjectCard({
   onToggleSizeSelector,
   onCloseSizeSelector,
 }) {
+  const router = useRouter();
   const { addItem, openCart } = useCart();
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
@@ -162,11 +165,12 @@ const ObjectCard = React.memo(function ObjectCard({
       <div className="product-card__gallery">
         <Link
           href={`/products/${product.handle || product.id}`}
-          prefetch={true}
+          prefetch={false}
           className="product-card__link"
           aria-label={product.title}
           onMouseEnter={() => {
             setCachedProduct(product.handle || product.id, product);
+            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >
@@ -312,10 +316,11 @@ const ObjectCard = React.memo(function ObjectCard({
       <div className="product-card__details">
         <Link
           href={`/products/${product.handle || product.id}`}
-          prefetch={true}
+          prefetch={false}
           className="product-card__title-link"
           onMouseEnter={() => {
             setCachedProduct(product.handle || product.id, product);
+            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
             preloadProductImage(optimizeImageUrl(mainImage, 1200));
           }}
         >
@@ -474,7 +479,7 @@ export default function ObjectsNewArrivals({
 
         {/* Centered Minimalist "View All" Action matching reference design */}
         <div className="new-arrivals__footer">
-          <Link href="/collections/objects-drops" className="new-arrivals__view-all-button" aria-label="View all">
+          <Link href="/collections/objects-drops" prefetch={false} className="new-arrivals__view-all-button" aria-label="View all">
             <span className="new-arrivals__view-all-text">VIEW ALL</span>
             <svg
               className="new-arrivals__view-all-arrow"

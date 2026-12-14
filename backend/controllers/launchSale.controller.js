@@ -181,6 +181,28 @@ export const getActiveLaunchSales = async (req, res) => {
 };
 
 /**
+ * Lightweight shared lookup of active/upcoming LaunchSales for single-product PDP calls.
+ * Cached for 15s and automatically cleared via invalidateProductRelatedCaches().
+ */
+export const getActiveLaunchSalesRaw = async (now = new Date()) => {
+  const cached = getCachedResponse('launchSales:active:raw');
+  let sales = Array.isArray(cached) ? cached : null;
+  if (!sales) {
+    sales = await LaunchSale.find({
+      status: { $ne: 'paused' },
+      endDateTime: { $gt: now },
+    })
+      .select('productId discountPercentage startDateTime endDateTime')
+      .lean();
+    setCachedResponse('launchSales:active:raw', sales, 15 * 1000);
+  }
+  const nowMs = now.getTime();
+  return sales.filter(
+    (s) => new Date(s.startDateTime).getTime() <= nowMs && new Date(s.endDateTime).getTime() > nowMs
+  );
+};
+
+/**
  * GET /api/launch-sales/product/:productIdOrHandle
  * Public route: checks if a product has an active launch sale and returns discounted pricing
  */

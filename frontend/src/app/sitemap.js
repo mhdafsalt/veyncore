@@ -2,7 +2,7 @@ import { API_BASE_URL } from '@/lib/constants';
 
 /**
  * Dynamic Sitemap Generator for VEYNCORE
- * Serves /sitemap.xml dynamically with canonical domain https://veyncore.in
+ * Serves /sitemap.xml dynamically with canonical domain https://www.veyncore.in
  */
 export default async function sitemap() {
   const BASE_URL = 'https://www.veyncore.in';

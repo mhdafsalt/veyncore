@@ -288,8 +288,7 @@ export async function fetchSubcategoriesCached({
   }
 
   const runPromise = (async () => {
-    const buster = versionKey || String(Math.floor(Date.now() / 60000));
-    const querySuffix = `/api/content/subcategories?activeOnly=true&v=${encodeURIComponent(buster)}`;
+    const querySuffix = '/api/content/subcategories?activeOnly=true';
     const urls = [`${API_BASE_URL}${querySuffix}`];
     if (API_BASE_URL !== 'https://api.veyncore.in') {
       urls.push(`https://api.veyncore.in${querySuffix}`);

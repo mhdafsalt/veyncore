@@ -4,6 +4,7 @@ import path from 'path';
 import os from 'os';
 import connectDB from '../config/db.js';
 import LaunchSale from '../models/launchSale.model.js';
+import { getActiveLaunchSalesRaw } from './launchSale.controller.js';
 import Media from '../models/media.model.js';
 import { deleteFromCloudinary } from '../config/cloudinary.js';
 import {
@@ -939,7 +940,8 @@ export const getProductByHandleOrId = async (req, res) => {
   try {
     await connectDB();
     const now = new Date();
-    await publishDueScheduledProducts(now);
+    // Run scheduled-publication sweep non-blocking; isProductPubliclyVisible enforces scheduled timestamps live
+    publishDueScheduledProducts(now).catch(() => {});
 
     const { handleOrId } = req.params;
 
@@ -963,19 +965,18 @@ export const getProductByHandleOrId = async (req, res) => {
     const cleanLower = rawParam.toLowerCase();
     const cleanDecodedLower = decodedParam.toLowerCase();
 
-    // 1. Fast Primary Path: Single roundtrip checking unique handle or ObjectId when param looks like 24-hex ObjectId
+    // 1. Fast Primary Path: resolve product & cached active LaunchSales concurrently (1 DB RTT on fast path)
     const isHexId = /^[0-9a-f]{24}$/i.test(rawParam);
-    if (isHexId && mongoose.Types.ObjectId.isValid(rawParam)) {
-      product = await Product.findOne({
-        $or: [{ _id: rawParam }, { handle: cleanLower }],
-        isDeleted: { $ne: true },
-      }).lean();
-    } else {
-      product = await Product.findOne({
-        handle: cleanLower,
-        isDeleted: { $ne: true },
-      }).lean();
-    }
+    const primaryQuery =
+      isHexId && mongoose.Types.ObjectId.isValid(rawParam)
+        ? { $or: [{ _id: rawParam }, { handle: cleanLower }], isDeleted: { $ne: true } }
+        : { handle: cleanLower, isDeleted: { $ne: true } };
+
+    const [primaryProduct, activeSalesList] = await Promise.all([
+      Product.findOne(primaryQuery).lean(),
+      getActiveLaunchSalesRaw(now).catch(() => []),
+    ]);
+    product = primaryProduct;
 
     if (!product && cleanDecodedLower !== cleanLower) {
       product = await Product.findOne({
@@ -1032,36 +1033,29 @@ export const getProductByHandleOrId = async (req, res) => {
     prodObj.shipping = sanitizeProductShipping(prodObj.shipping);
     prodObj.selectStory = sanitizeProductSelectStory(prodObj.selectStory, prodObj);
 
-    // Check for active launch sale in the same database session to eliminate sequential roundtrips
-    try {
-      const now = new Date();
-      const activeSale = await LaunchSale.findOne({
+    // Attach active launch sale from parallel/cached active sales list without extra DB roundtrip
+    const prodIdStr = String(product._id);
+    const activeSale = Array.isArray(activeSalesList)
+      ? activeSalesList.find((s) => String(s.productId) === prodIdStr) || null
+      : null;
+
+    if (activeSale) {
+      const originalPrice = Number(product.price) || 0;
+      const numDiscount = Number(activeSale.discountPercentage) || 0;
+      const discountedPrice = Math.round(originalPrice * (1 - numDiscount / 100));
+
+      prodObj.activeLaunchSale = {
+        _id: activeSale._id,
         productId: product._id,
-        status: { $ne: 'paused' },
-        startDateTime: { $lte: now },
-        endDateTime: { $gt: now },
-      }).lean();
-
-      if (activeSale) {
-        const originalPrice = Number(product.price) || 0;
-        const numDiscount = Number(activeSale.discountPercentage) || 0;
-        const discountedPrice = Math.round(originalPrice * (1 - numDiscount / 100));
-
-        prodObj.activeLaunchSale = {
-          _id: activeSale._id,
-          productId: product._id,
-          discountPercentage: activeSale.discountPercentage,
-          startDateTime: activeSale.startDateTime,
-          endDateTime: activeSale.endDateTime,
-          originalPrice,
-          discountedPrice,
-          remainingMs: Math.max(0, new Date(activeSale.endDateTime).getTime() - now.getTime()),
-          status: 'active',
-        };
-      } else {
-        prodObj.activeLaunchSale = null;
-      }
-    } catch (saleErr) {
+        discountPercentage: activeSale.discountPercentage,
+        startDateTime: activeSale.startDateTime,
+        endDateTime: activeSale.endDateTime,
+        originalPrice,
+        discountedPrice,
+        remainingMs: Math.max(0, new Date(activeSale.endDateTime).getTime() - now.getTime()),
+        status: 'active',
+      };
+    } else {
       prodObj.activeLaunchSale = null;
     }
 

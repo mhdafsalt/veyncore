@@ -594,6 +594,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     <li key={item.id} className="navbar__drawer-subitem">
                       <Link
                         href={item.href}
+                        prefetch={false}
                         className={`navbar__drawer-sublink ${
                           isItemActive ? 'navbar__drawer-sublink--active' : ''
                         }`}
@@ -609,6 +610,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 <li className="navbar__drawer-subitem navbar__drawer-subitem--view-all">
                   <Link
                     href="/collections/all-drops"
+                    prefetch={false}
                     className="navbar__drawer-sublink navbar__drawer-sublink--view-all"
                     onClick={() => {
                       setIsMenuOpen(false);
@@ -667,6 +669,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     <li key={item.id} className="navbar__drawer-subitem">
                       <Link
                         href={item.href}
+                        prefetch={false}
                         className={`navbar__drawer-sublink ${
                           isItemActive ? 'navbar__drawer-sublink--active' : ''
                         }`}
@@ -682,6 +685,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 <li className="navbar__drawer-subitem navbar__drawer-subitem--view-all">
                   <Link
                     href="/collections/objects-drops"
+                    prefetch={false}
                     className="navbar__drawer-sublink navbar__drawer-sublink--view-all"
                     onClick={() => {
                       setIsMenuOpen(false);
@@ -697,6 +701,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             <li className="navbar__drawer-item">
               <Link
                 href="/collections/launch-sale"
+                prefetch={false}
                 className={`navbar__drawer-link navbar__drawer-link--highlight ${
                   pathname === '/collections/launch-sale'
                     ? 'navbar__drawer-link--active'
@@ -712,6 +717,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             <li className="navbar__drawer-item">
               <Link
                 href="/collections/all-drops"
+                prefetch={false}
                 className={`navbar__drawer-link navbar__drawer-link--highlight ${
                   pathname === '/collections/all-drops'
                     ? 'navbar__drawer-link--active'
@@ -784,6 +790,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     <li key={policy.href} className="navbar__drawer-subitem">
                       <Link
                         href={policy.href}
+                        prefetch={false}
                         className={`navbar__drawer-sublink ${
                           isPolicyActive ? 'navbar__drawer-sublink--active' : ''
                         }`}
@@ -801,6 +808,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             <li className="navbar__drawer-item">
               <Link
                 href="/pages/contact"
+                prefetch={false}
                 className={`navbar__drawer-link ${
                   pathname === '/pages/contact' || pathname === '/contact' || pathname === '/pages/contact-us'
                     ? 'navbar__drawer-link--active'
@@ -816,6 +824,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             <li className="navbar__drawer-item">
               <Link
                 href="/pages/about"
+                prefetch={false}
                 className={`navbar__drawer-link ${
                   pathname === '/pages/about' || pathname === '/about'
                     ? 'navbar__drawer-link--active'
@@ -979,6 +988,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                       <Link
                         key={product.id}
                         href={product.href}
+                        prefetch={false}
                         className="navbar__search-product-card"
                         onClick={() => setIsSearchOpen(false)}
                       >
@@ -1036,6 +1046,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                   <Link
                     key={product.id}
                     href={product.href}
+                    prefetch={false}
                     className="navbar__search-product-card"
                     onClick={() => setIsSearchOpen(false)}
                   >

@@ -30,6 +30,7 @@ export const errorHandler = (err, req, res, next) => {
 
   console.error(`[Error] ${req.method} ${req.originalUrl} (${statusCode}):`, message);
 
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.status(statusCode).json({
     success: false,
     message,
