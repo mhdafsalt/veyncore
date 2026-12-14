@@ -826,16 +826,17 @@
   border-radius: var(--admin-radius-lg);
   overflow: hidden;
   border: 1px solid var(--admin-border);
-  background-color: #0f172a;
+  background-color: #ffffff;
 }
 
 .admin-banner-preview__img {
   width: 100%;
   max-width: 100%;
-  aspect-ratio: 1898 / 550;
+  aspect-ratio: auto;
   height: auto;
-  max-height: 280px;
-  object-fit: cover;
+  max-height: 320px;
+  object-fit: contain;
+  margin: 0 auto;
   display: block;
 }
 

@@ -8,7 +8,7 @@
   position: relative;
   width: 100%;
   overflow: hidden;
-  background-color: #000000;
+  background-color: #ffffff;
   box-sizing: border-box;
   margin: 20px 0 28px;
   contain: layout;
@@ -31,14 +31,22 @@
 
 .image-banner__img {
   width: 100%;
-  aspect-ratio: 1898 / 550;
+  aspect-ratio: auto;
   height: auto;
-  max-height: 560px;
   object-fit: cover;
-  object-position: center 30%;
+  object-position: center center;
   display: block;
+  margin: 0 auto;
   transform: scale(1);
   transition: transform 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.image-banner__img--tall {
+  width: auto;
+  max-width: 100%;
+  max-height: 640px;
+  height: auto;
+  object-fit: contain;
 }
 
 .image-banner:hover .image-banner__img {
@@ -46,15 +54,24 @@
 }
 
 @media (max-width: 768px) {
-  .image-banner__img {
+  .image-banner {
+    background-color: #000000;
+  }
+
+  .image-banner__img,
+  .image-banner__img--tall {
+    width: 100%;
+    max-width: 100%;
     aspect-ratio: 447 / 372;
     max-height: 420px;
+    object-fit: cover;
     object-position: center center;
   }
 }
 
 @media (max-width: 488px) {
-  .image-banner__img {
+  .image-banner__img,
+  .image-banner__img--tall {
     aspect-ratio: 447 / 372;
     max-height: 340px;
     object-position: center center;

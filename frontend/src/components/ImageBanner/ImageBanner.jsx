@@ -44,8 +44,10 @@ export default function ImageBanner({
   const isObjects = targetSection === 'VEYN-OBJECTS';
   const fallbackBannerImg = getBannerFallbackImage(isObjects);
   const sectionRef = useRef(null);
+  const imgRef = useRef(null);
   const [inView, setInView] = useState(false);
   const [hasImageError, setHasImageError] = useState(false);
+  const [isDesktopTall, setIsDesktopTall] = useState(false);
 
   const [banner, setBanner] = useState(() => {
     const cleanDesk = sanitizeBannerImageUrl(customImageDesktop);
@@ -98,6 +100,8 @@ export default function ImageBanner({
         fallbackBannerImg,
       });
       if (normalized) {
+        setHasImageError(false);
+        setIsDesktopTall(false);
         setBanner(normalized);
         return undefined;
       }
@@ -130,6 +134,7 @@ export default function ImageBanner({
 
           if (isMounted) {
             setHasImageError(false);
+            setIsDesktopTall(false);
             setBanner(bannerObj);
           }
         }
@@ -143,7 +148,20 @@ export default function ImageBanner({
       isMounted = false;
       controller.abort();
     };
-  }, [shouldFetch, isObjects, fallbackBannerImg, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+  }, [shouldFetch, targetSection, isObjects, fallbackBannerImg, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+
+  // Evaluate natural aspect ratio once loaded (for desktop portrait/square framing)
+  const syncImageOrientation = (imgEl) => {
+    if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+    setIsDesktopTall(imgEl.naturalWidth / imgEl.naturalHeight < 1.5);
+  };
+
+  useEffect(() => {
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      syncImageOrientation(imgEl);
+    }
+  }, [banner?.imageDesktop, banner?.imageMobile, hasImageError]);
 
   // If no dynamic banner image is configured or banner is disabled, render lightweight sentinel container for IntersectionObserver until resolved
   if (!banner || !banner.active || (!banner.imageDesktop && !banner.imageMobile)) {
@@ -162,14 +180,17 @@ export default function ImageBanner({
             <source media="(max-width: 768px)" srcSet={optimizeImageUrl(banner.imageMobile, 800)} />
           )}
           <img
+            ref={imgRef}
             src={hasImageError ? fallbackBannerImg : optimizeImageUrl(banner.imageDesktop || banner.imageMobile, 1600)}
             alt={banner.altText || 'Campaign Banner'}
-            width={1898}
-            height={550}
-            className="image-banner__img"
+            className={`image-banner__img${isDesktopTall ? ' image-banner__img--tall' : ''}`}
             loading="lazy"
             decoding="async"
-            onError={() => setHasImageError(true)}
+            onLoad={(e) => syncImageOrientation(e.currentTarget)}
+            onError={() => {
+              setIsDesktopTall(false);
+              setHasImageError(true);
+            }}
           />
         </picture>
       </Link>

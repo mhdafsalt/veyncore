@@ -405,6 +405,17 @@ export const updateSectionContent = async (req, res) => {
           sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
           active: item.active !== false,
         }));
+    } else if (section === 'bottomBanner' || section === 'bottomBannerObjects') {
+      const fallbackLink = section === 'bottomBannerObjects' ? '/collections/objects-drops' : '/collections/all-drops';
+      const fallbackAlt = section === 'bottomBannerObjects' ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign';
+      const obj = sectionData && typeof sectionData === 'object' ? sectionData : {};
+      sectionData = {
+        imageDesktop: String(obj.imageDesktop || '').trim(),
+        imageMobile: String(obj.imageMobile || '').trim(),
+        altText: String(obj.altText || fallbackAlt).trim(),
+        buttonLink: String(obj.buttonLink || fallbackLink).trim() || fallbackLink,
+        active: obj.active !== false,
+      };
     }
 
     content[section] = sectionData;

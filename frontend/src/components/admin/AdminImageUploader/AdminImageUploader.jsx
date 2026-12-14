@@ -77,6 +77,7 @@ export default function AdminImageUploader({
   onValidationStateChange = null,
   compactPreview = false,
   previewBadgeText = 'HERO SLIDE',
+  previewObjectFit = 'cover',
 }) {
   const allowMp4 = Boolean(acceptProductMedia);
   const isRestrictedMedia = Boolean(acceptGifOnly || acceptProductMedia);
@@ -863,7 +864,7 @@ export default function AdminImageUploader({
         <div className="admin-uploader__preview-wrapper">
           <div
             className="admin-uploader__preview-img-container"
-            style={{ aspectRatio: aspectRatio || '16/9' }}
+            style={aspectRatio && aspectRatio !== 'auto' ? { aspectRatio } : undefined}
           >
             {isRestrictedMedia && (
               <span className="admin-uploader__gif-badge">
@@ -890,6 +891,7 @@ export default function AdminImageUploader({
                 src={value}
                 alt={isRestrictedMedia ? 'Product Media Preview' : 'Preview'}
                 className="admin-uploader__preview-img"
+                style={previewObjectFit && previewObjectFit !== 'cover' ? { objectFit: previewObjectFit } : undefined}
                 onError={(e) => {
                   if (isRestrictedMedia) {
                     setUploadError('Unable to load GIF preview. Please check the file or URL.');

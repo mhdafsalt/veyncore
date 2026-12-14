@@ -28,6 +28,11 @@ import { invalidateProductsCache } from '@/lib/productsApi';
 import { invalidateSubcategoriesCache } from '../SubCategories/SubCategories';
 import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
 import {
+  invalidateBottomBannerCache,
+  seedBottomBannerCache,
+} from '@/lib/siteContentCache';
+import { revalidateSiteContentCache } from '@/app/actions/revalidateContent';
+import {
   broadcastFloatingOfferUpdated,
 } from '../FloatingOffer/FloatingOfferWidget';
 import { getProductMediaType } from '@/lib/imageUtils';
@@ -1638,11 +1643,19 @@ export default function AdminDashboard() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        const savedBanner = data.data || bannerPayload;
+        setSiteContent((prev) => ({
+          ...(prev || {}),
+          [sectionKey]: savedBanner,
+        }));
+        invalidateBottomBannerCache(targetSection);
+        seedBottomBannerCache(targetSection, savedBanner);
+        revalidateSiteContentCache().catch(() => {});
         showToast(
           `${targetSection === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'} campaign banner saved live.`,
           'success'
         );
-        fetchContent();
+        fetchContent({ silent: true });
       } else {
         showToast(data.message || 'Save failed', 'error');
       }

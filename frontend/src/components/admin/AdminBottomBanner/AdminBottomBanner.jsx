@@ -53,8 +53,8 @@ export default function AdminBottomBanner({
   useEffect(() => {
     if (bannerDataObjects) {
       setObjectsForm({
-        imageDesktop: bannerDataObjects.imageDesktop || '/images/hero/ObjectHero03.jpg',
-        imageMobile: bannerDataObjects.imageMobile || '/images/hero/ObjectHero03.jpg',
+        imageDesktop: sanitizeBannerImageUrl(bannerDataObjects.imageDesktop, getBannerFallbackImage(true)),
+        imageMobile: sanitizeBannerImageUrl(bannerDataObjects.imageMobile, getBannerFallbackImage(true)),
         altText: bannerDataObjects.altText || 'VEYN-OBJECTS Artifacts Campaign',
         buttonLink: bannerDataObjects.buttonLink || '/collections/objects-drops',
         active: bannerDataObjects.active !== false,
@@ -148,7 +148,8 @@ export default function AdminBottomBanner({
               onChange={(newUrl) =>
                 setCurrentForm((prev) => ({ ...prev, imageDesktop: newUrl }))
               }
-              aspectRatio="1898/550"
+              aspectRatio="16/9"
+              previewObjectFit="contain"
               placeholder={getBannerFallbackImage(isObjects)}
               required
               helpText="High-res horizontal banner matching VEYN-SELECTS size (1898x550 or 16:9 ratio recommended)."

@@ -17,11 +17,27 @@ let heroSlidesInFlightPromise = null;
 
 export function seedBottomBannerCache(targetSection = 'VEYN-SELECTS', bannerObj = null) {
   if (typeof window === 'undefined' || !bannerObj || typeof bannerObj !== 'object') return;
-  if (!bottomBannerCacheBySection.has(targetSection)) {
+  const existing = bottomBannerCacheBySection.get(targetSection)?.data;
+  const changed =
+    !existing ||
+    existing.imageDesktop !== bannerObj.imageDesktop ||
+    existing.imageMobile !== bannerObj.imageMobile ||
+    existing.altText !== bannerObj.altText ||
+    existing.buttonLink !== bannerObj.buttonLink ||
+    existing.active !== bannerObj.active;
+  if (changed) {
     bottomBannerCacheBySection.set(targetSection, {
       data: bannerObj,
       timestamp: Date.now(),
     });
+  }
+}
+
+export function invalidateBottomBannerCache(targetSection = null) {
+  if (targetSection) {
+    bottomBannerCacheBySection.delete(targetSection);
+  } else {
+    bottomBannerCacheBySection.clear();
   }
 }
 
@@ -116,7 +132,7 @@ export const fetchInitialStorefrontContent = cache(async function fetchInitialSt
   for (const base of candidates) {
     try {
       const res = await fetch(`${base}/api/content`, {
-        next: { revalidate: 30 },
+        next: { revalidate: 30, tags: ['site-content'] },
         signal: AbortSignal.timeout(1500),
         headers: { Accept: 'application/json' },
       });
