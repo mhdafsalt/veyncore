@@ -149,20 +149,20 @@
    -------------------------------------------------------------------------- */
 .product-card__badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 8px;
+  left: 8px;
   right: auto;
   z-index: 3;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  font-size: 0.72rem;
+  gap: 3px;
+  padding: 2.5px 6px;
+  font-size: 0.625rem;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   border-radius: 2px;
-  line-height: 1.2;
+  line-height: 1.15;
   pointer-events: none;
 }
 
@@ -604,6 +604,21 @@
 
   .new-arrivals__header {
     margin-bottom: 14px;
+  }
+
+  .product-card__badge {
+    top: 6px;
+    left: 6px;
+    gap: 2.5px;
+    padding: 2px 5px;
+    font-size: 0.5625rem;
+    letter-spacing: 0.06em;
+    line-height: 1.15;
+  }
+
+  .product-card__badge svg {
+    width: 8px;
+    height: 8px;
   }
 
   /* On mobile: Circular Quick-add button matching Reference Image 2 */

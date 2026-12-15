@@ -1191,8 +1191,8 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
               >
                 <ProductBadgeContent
                   badge={resolveCardDisplayBadge(productBadge, isAllSoldOut)}
-                  newIconSize={12}
-                  saleIconSize={14}
+                  newIconSize={10}
+                  saleIconSize={10}
                   showStarForOther={true}
                   otherIconClassName="product-gallery__badge-icon"
                 />

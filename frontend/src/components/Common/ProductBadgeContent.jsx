@@ -9,7 +9,7 @@ export const isNewProductBadge = (badge) =>
  * Official VEYNCORE 6-point asterisk star icon displayed on the left side of NEW product badges.
  */
 export function VeyncoreStarIcon({
-  size = 11,
+  size = 9,
   className = 'product-badge__new-star',
 }) {
   return (
@@ -33,7 +33,7 @@ export const FourPointStarIcon = VeyncoreStarIcon;
  * 5-point star icon preserved for SALE and legacy gallery badges.
  */
 export function FivePointSaleStarIcon({
-  size = 10,
+  size = 8.5,
   className = '',
 }) {
   return (
@@ -58,8 +58,8 @@ export function FivePointSaleStarIcon({
  */
 export default function ProductBadgeContent({
   badge,
-  newIconSize = 11,
-  saleIconSize = 10,
+  newIconSize = 9,
+  saleIconSize = 8.5,
   showStarForOther = false,
   otherIconClassName = '',
 }) {
