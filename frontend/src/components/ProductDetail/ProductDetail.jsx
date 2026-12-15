@@ -303,9 +303,17 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
 
   const touchStartXRef = useRef(null);
   const touchStartYRef = useRef(null);
+  const inlineMultiTouchAtRef = useRef(0);
   const galleryViewerRef = useRef(null);
   const galleryVideoRef = useRef(null);
   const lightboxVideoRef = useRef(null);
+  const lightboxModalRef = useRef(null);
+  const lightboxContentRef = useRef(null);
+  const lightboxImageRef = useRef(null);
+  const zoomStateRef = useRef({ scale: 1, x: 0, y: 0 });
+  const suppressLightboxClickRef = useRef(false);
+  const lastTouchEndAtRef = useRef(0);
+  const lastDesktopZoomInAtRef = useRef(0);
   const videoLoadingTimerRef = useRef(null);
   const decodedImagesRef = useRef(new Map());
 
@@ -589,32 +597,147 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     };
   }, [clearVideoLoading, isActiveVideo, isLightboxOpen]);
 
+  const clampZoomPan = useCallback((scale, x, y) => {
+    const imgEl = lightboxImageRef.current;
+    const contentEl = lightboxContentRef.current;
+    if (!imgEl || !contentEl || scale <= 1) {
+      return { scale: 1, x: 0, y: 0 };
+    }
+    const baseW = imgEl.offsetWidth || imgEl.clientWidth || 0;
+    const baseH = imgEl.offsetHeight || imgEl.clientHeight || 0;
+    const boxW = contentEl.clientWidth || 0;
+    const boxH = contentEl.clientHeight || 0;
+    const maxX = Math.max(0, (baseW * scale - boxW) / 2);
+    const maxY = Math.max(0, (baseH * scale - boxH) / 2);
+    return {
+      scale,
+      x: Math.min(maxX, Math.max(-maxX, x)),
+      y: Math.min(maxY, Math.max(-maxY, y)),
+    };
+  }, []);
+
+  const applyZoomTransform = useCallback(
+    (rawScale, rawX, rawY, animate = false) => {
+      const clampedScale = Math.min(4, Math.max(1, rawScale));
+      const normalizedScale = clampedScale <= 1.02 ? 1 : clampedScale;
+      const next =
+        normalizedScale === 1
+          ? { scale: 1, x: 0, y: 0 }
+          : clampZoomPan(normalizedScale, rawX, rawY);
+
+      zoomStateRef.current = next;
+
+      const imgEl = lightboxImageRef.current;
+      const contentEl = lightboxContentRef.current;
+      if (imgEl) {
+        imgEl.style.transition = animate
+          ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+          : 'opacity 0.16s ease';
+        imgEl.style.transform =
+          next.scale === 1
+            ? 'translate3d(0px, 0px, 0) scale(1)'
+            : `translate3d(${next.x.toFixed(2)}px, ${next.y.toFixed(2)}px, 0) scale(${next.scale.toFixed(4)})`;
+        imgEl.setAttribute('data-zoom-scale', next.scale.toFixed(2));
+      }
+      if (contentEl) {
+        contentEl.classList.toggle('lightbox-modal__content--zoomed', next.scale > 1.02);
+        if (next.scale <= 1.02) {
+          contentEl.classList.remove('lightbox-modal__content--dragging');
+        }
+      }
+    },
+    [clampZoomPan]
+  );
+
+  const zoomAtPoint = useCallback(
+    (targetScale, clientX, clientY, animate = true) => {
+      const contentEl = lightboxContentRef.current;
+      const clampedTarget = Math.min(4, Math.max(1, targetScale));
+      if (clampedTarget <= 1.02 || !contentEl) {
+        applyZoomTransform(1, 0, 0, animate);
+        return;
+      }
+
+      const rect = contentEl.getBoundingClientRect();
+      const originX = rect.left + rect.width / 2;
+      const originY = rect.top + rect.height / 2;
+      const px = typeof clientX === 'number' ? clientX - originX : 0;
+      const py = typeof clientY === 'number' ? clientY - originY : 0;
+
+      const { scale: curScale, x: curX, y: curY } = zoomStateRef.current;
+      const ix = (px - curX) / (curScale || 1);
+      const iy = (py - curY) / (curScale || 1);
+
+      const nextX = px - ix * clampedTarget;
+      const nextY = py - iy * clampedTarget;
+      applyZoomTransform(clampedTarget, nextX, nextY, animate);
+    },
+    [applyZoomTransform]
+  );
+
+  const resetLightboxZoom = useCallback(
+    (animate = false) => {
+      applyZoomTransform(1, 0, 0, animate);
+    },
+    [applyZoomTransform]
+  );
+
+  const closeLightbox = useCallback(() => {
+    resetLightboxZoom(false);
+    setIsLightboxOpen(false);
+  }, [resetLightboxZoom]);
+
   const handlePrevImage = useCallback(() => {
     if (images.length <= 1) return;
+    resetLightboxZoom(false);
     setCurrentImageIndex((prev) => {
       const normalized = prev >= images.length ? 0 : prev;
       return normalized === 0 ? images.length - 1 : normalized - 1;
     });
-  }, [images.length]);
+  }, [images.length, resetLightboxZoom]);
 
   const handleNextImage = useCallback(() => {
     if (images.length <= 1) return;
+    resetLightboxZoom(false);
     setCurrentImageIndex((prev) => {
       const normalized = prev >= images.length ? 0 : prev;
       return normalized >= images.length - 1 ? 0 : normalized + 1;
     });
-  }, [images.length]);
+  }, [images.length, resetLightboxZoom]);
 
-  // Keyboard navigation & lightbox escape
+  // Ensure lightbox zoom always starts centered at 1x on open, close, slide switch, or product switch
+  useLayoutEffect(() => {
+    resetLightboxZoom(false);
+  }, [isLightboxOpen, safeImageIndex, productKey, isActiveVideo, resetLightboxZoom]);
+
+  // Keyboard navigation, lightbox zoom shortcuts & escape
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        setIsLightboxOpen(false);
+        closeLightbox();
         return;
       }
 
       const activeTag = document.activeElement?.tagName;
       const isFormField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (isLightboxOpen && !isActiveVideo) {
+        if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          zoomAtPoint(zoomStateRef.current.scale + 0.6, undefined, undefined, true);
+          return;
+        }
+        if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          zoomAtPoint(zoomStateRef.current.scale - 0.6, undefined, undefined, true);
+          return;
+        }
+        if (e.key === '0') {
+          e.preventDefault();
+          resetLightboxZoom(true);
+          return;
+        }
+      }
 
       if (isLightboxOpen || !isFormField) {
         if (images.length <= 1) return;
@@ -630,7 +753,16 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isLightboxOpen, images.length, handlePrevImage, handleNextImage]);
+  }, [
+    isLightboxOpen,
+    isActiveVideo,
+    images.length,
+    handlePrevImage,
+    handleNextImage,
+    closeLightbox,
+    zoomAtPoint,
+    resetLightboxZoom,
+  ]);
 
   // Lock background scroll while lightbox modal is open
   useEffect(() => {
@@ -638,8 +770,349 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     return lockPageScroll();
   }, [isLightboxOpen]);
 
+  // Cross-device Lightbox Zoom & Pan Controller (non-passive wheel, touch pinch/pan/double-tap, mouse drag)
+  useEffect(() => {
+    if (!isLightboxOpen) return undefined;
+    const modalEl = lightboxModalRef.current;
+    if (!modalEl) return undefined;
+
+    let pinchStart = null;
+    let panStart = null;
+    let touchSwipeStart = null;
+    let hadMultiTouch = false;
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let mouseDrag = null;
+    let swipeSlideLocked = false;
+
+    const isControlTarget = (target) =>
+      target instanceof Element && Boolean(target.closest('button, video'));
+
+    const onWheel = (e) => {
+      if (isActiveVideo || isControlTarget(e.target)) return;
+      e.preventDefault();
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY;
+      if (!Number.isFinite(rawDelta) || rawDelta === 0) return;
+
+      // Trackpad pinch gestures emit wheel events with ctrlKey=true and smaller delta values
+      const sensitivity = e.ctrlKey ? 0.01 : 0.0022;
+      const factor = Math.exp(-rawDelta * sensitivity);
+      const nextScale = zoomStateRef.current.scale * factor;
+      zoomAtPoint(nextScale, e.clientX, e.clientY, false);
+    };
+
+    const onTouchStart = (e) => {
+      if (isControlTarget(e.target)) return;
+
+      if (!isActiveVideo && e.touches.length >= 2) {
+        e.preventDefault();
+        hadMultiTouch = true;
+        swipeSlideLocked = false;
+        touchSwipeStart = null;
+        panStart = null;
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        pinchStart = {
+          dist,
+          midX,
+          midY,
+          scale: zoomStateRef.current.scale,
+          x: zoomStateRef.current.x,
+          y: zoomStateRef.current.y,
+        };
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        hadMultiTouch = false;
+        swipeSlideLocked = false;
+        pinchStart = null;
+
+        if (!isActiveVideo && zoomStateRef.current.scale > 1.02) {
+          panStart = {
+            clientX: t.clientX,
+            clientY: t.clientY,
+            x: zoomStateRef.current.x,
+            y: zoomStateRef.current.y,
+            moved: false,
+          };
+          touchSwipeStart = null;
+        } else {
+          panStart = null;
+          touchSwipeStart = {
+            clientX: t.clientX,
+            clientY: t.clientY,
+            moved: false,
+          };
+        }
+      }
+    };
+
+    const onTouchMove = (e) => {
+      if (isControlTarget(e.target)) return;
+
+      if (!isActiveVideo && e.touches.length >= 2 && pinchStart) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const curDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+        const curMidX = (t1.clientX + t2.clientX) / 2;
+        const curMidY = (t1.clientY + t2.clientY) / 2;
+
+        const nextScale = Math.min(4, Math.max(1, pinchStart.scale * (curDist / pinchStart.dist)));
+        const contentEl = lightboxContentRef.current;
+        if (contentEl) {
+          const rect = contentEl.getBoundingClientRect();
+          const originX = rect.left + rect.width / 2;
+          const originY = rect.top + rect.height / 2;
+          const p0x = pinchStart.midX - originX;
+          const p0y = pinchStart.midY - originY;
+          const p1x = curMidX - originX;
+          const p1y = curMidY - originY;
+          const ix = (p0x - pinchStart.x) / (pinchStart.scale || 1);
+          const iy = (p0y - pinchStart.y) / (pinchStart.scale || 1);
+          applyZoomTransform(nextScale, p1x - ix * nextScale, p1y - iy * nextScale, false);
+        }
+        return;
+      }
+
+      if (!isActiveVideo && e.touches.length === 1 && panStart && zoomStateRef.current.scale > 1.02) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - panStart.clientX;
+        const dy = t.clientY - panStart.clientY;
+        if (Math.hypot(dx, dy) > 4) panStart.moved = true;
+        applyZoomTransform(zoomStateRef.current.scale, panStart.x + dx, panStart.y + dy, false);
+        return;
+      }
+
+      if (e.touches.length === 1 && touchSwipeStart) {
+        if (!isActiveVideo) {
+          e.preventDefault();
+        }
+        const t = e.touches[0];
+        const dx = t.clientX - touchSwipeStart.clientX;
+        const dy = t.clientY - touchSwipeStart.clientY;
+        if (Math.hypot(dx, dy) > 10) {
+          touchSwipeStart.moved = true;
+        }
+      }
+    };
+
+    const onTouchEnd = (e) => {
+      lastTouchEndAtRef.current = Date.now();
+      if (isControlTarget(e.target)) return;
+
+      // Transition smoothly from 2-finger pinch to 1-finger pan if user keeps 1 finger down while zoomed
+      if (!isActiveVideo && pinchStart && e.touches.length === 1) {
+        pinchStart = null;
+        if (zoomStateRef.current.scale > 1.05) {
+          const remaining = e.touches[0];
+          panStart = {
+            clientX: remaining.clientX,
+            clientY: remaining.clientY,
+            x: zoomStateRef.current.x,
+            y: zoomStateRef.current.y,
+            moved: true,
+          };
+        } else {
+          resetLightboxZoom(true);
+        }
+        return;
+      }
+
+      if (e.touches.length > 0) return;
+
+      if (hadMultiTouch || pinchStart) {
+        pinchStart = null;
+        panStart = null;
+        touchSwipeStart = null;
+        if (zoomStateRef.current.scale <= 1.05) {
+          resetLightboxZoom(true);
+        }
+        suppressLightboxClickRef.current = true;
+        setTimeout(() => {
+          suppressLightboxClickRef.current = false;
+        }, 350);
+        return;
+      }
+
+      if (panStart) {
+        const wasMoved = panStart.moved;
+        panStart = null;
+        if (wasMoved) {
+          suppressLightboxClickRef.current = true;
+          setTimeout(() => {
+            suppressLightboxClickRef.current = false;
+          }, 120);
+          return;
+        }
+      }
+
+      const touch = e.changedTouches && e.changedTouches[0];
+      if (!touch) return;
+
+      // Double-tap to zoom in/out on touch screens (images & GIFs)
+      if (!isActiveVideo && (!touchSwipeStart || !touchSwipeStart.moved)) {
+        const isImageArea =
+          e.target === lightboxImageRef.current || e.target === lightboxContentRef.current;
+        if (isImageArea) {
+          const now = Date.now();
+          const tapDist = Math.hypot(touch.clientX - lastTapX, touch.clientY - lastTapY);
+          if (now - lastTapTime < 300 && tapDist < 38) {
+            lastTapTime = 0;
+            suppressLightboxClickRef.current = true;
+            setTimeout(() => {
+              suppressLightboxClickRef.current = false;
+            }, 350);
+            touchSwipeStart = null;
+            if (zoomStateRef.current.scale > 1.05) {
+              resetLightboxZoom(true);
+            } else {
+              zoomAtPoint(2.5, touch.clientX, touch.clientY, true);
+            }
+            return;
+          }
+          lastTapTime = now;
+          lastTapX = touch.clientX;
+          lastTapY = touch.clientY;
+        }
+      }
+
+      // Single-finger horizontal slide swipe when not zoomed in
+      if (
+        touchSwipeStart &&
+        !swipeSlideLocked &&
+        zoomStateRef.current.scale <= 1.02 &&
+        images.length > 1
+      ) {
+        const diffX = touchSwipeStart.clientX - touch.clientX;
+        const diffY = touchSwipeStart.clientY - touch.clientY;
+        if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 45) {
+          swipeSlideLocked = true;
+          suppressLightboxClickRef.current = true;
+          setTimeout(() => {
+            suppressLightboxClickRef.current = false;
+          }, 200);
+          if (diffX > 0) {
+            handleNextImage();
+          } else {
+            handlePrevImage();
+          }
+        }
+      }
+      touchSwipeStart = null;
+    };
+
+    const onTouchCancel = () => {
+      pinchStart = null;
+      panStart = null;
+      touchSwipeStart = null;
+      hadMultiTouch = false;
+      if (zoomStateRef.current.scale <= 1.05) {
+        resetLightboxZoom(false);
+      }
+    };
+
+    const onWindowMouseMove = (e) => {
+      if (!mouseDrag) return;
+      const dx = e.clientX - mouseDrag.clientX;
+      const dy = e.clientY - mouseDrag.clientY;
+      if (!mouseDrag.moved && Math.hypot(dx, dy) > 4) {
+        mouseDrag.moved = true;
+        if (zoomStateRef.current.scale > 1.02) {
+          lightboxContentRef.current?.classList.add('lightbox-modal__content--dragging');
+        }
+      }
+      if (mouseDrag.moved && zoomStateRef.current.scale > 1.02) {
+        e.preventDefault();
+        applyZoomTransform(zoomStateRef.current.scale, mouseDrag.x + dx, mouseDrag.y + dy, false);
+      }
+    };
+
+    const onWindowMouseUp = () => {
+      if (!mouseDrag) return;
+      const wasMoved = mouseDrag.moved;
+      mouseDrag = null;
+      lightboxContentRef.current?.classList.remove('lightbox-modal__content--dragging');
+      window.removeEventListener('mousemove', onWindowMouseMove);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+      if (wasMoved) {
+        suppressLightboxClickRef.current = true;
+        setTimeout(() => {
+          suppressLightboxClickRef.current = false;
+        }, 120);
+      }
+    };
+
+    const onMouseDown = (e) => {
+      if (e.button !== 0 || isActiveVideo || isControlTarget(e.target)) return;
+      if (Date.now() - lastTouchEndAtRef.current < 500) return;
+      if (zoomStateRef.current.scale <= 1.02) return;
+      e.preventDefault();
+      mouseDrag = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        x: zoomStateRef.current.x,
+        y: zoomStateRef.current.y,
+        moved: false,
+      };
+      window.addEventListener('mousemove', onWindowMouseMove);
+      window.addEventListener('mouseup', onWindowMouseUp);
+    };
+
+    const onResize = () => {
+      if (zoomStateRef.current.scale > 1.02) {
+        applyZoomTransform(
+          zoomStateRef.current.scale,
+          zoomStateRef.current.x,
+          zoomStateRef.current.y,
+          false
+        );
+      }
+    };
+
+    modalEl.addEventListener('wheel', onWheel, { passive: false });
+    modalEl.addEventListener('touchstart', onTouchStart, { passive: false });
+    modalEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    modalEl.addEventListener('touchend', onTouchEnd, { passive: true });
+    modalEl.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    modalEl.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      modalEl.removeEventListener('wheel', onWheel);
+      modalEl.removeEventListener('touchstart', onTouchStart);
+      modalEl.removeEventListener('touchmove', onTouchMove);
+      modalEl.removeEventListener('touchend', onTouchEnd);
+      modalEl.removeEventListener('touchcancel', onTouchCancel);
+      modalEl.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onWindowMouseMove);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [
+    isLightboxOpen,
+    isActiveVideo,
+    images.length,
+    applyZoomTransform,
+    zoomAtPoint,
+    resetLightboxZoom,
+    handlePrevImage,
+    handleNextImage,
+  ]);
+
   const handleTouchStart = (e) => {
     if (!e.touches || e.touches.length !== 1) {
+      if (e.touches && e.touches.length >= 2) {
+        inlineMultiTouchAtRef.current = Date.now();
+      }
       touchStartXRef.current = null;
       touchStartYRef.current = null;
       return;
@@ -764,6 +1237,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
               onMouseEnter={prefetchZoomTargets}
               onClick={(e) => {
                 if (e.target && e.target.tagName === 'VIDEO') return;
+                if (Date.now() - inlineMultiTouchAtRef.current < 450) return;
                 setIsLightboxOpen(true);
               }}
               title={isActiveVideo ? `${productTitle} video showcase — click to zoom` : 'Click to zoom in'}
@@ -1044,20 +1518,26 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className={`lightbox-modal ${images.length <= 1 ? 'lightbox-modal--single' : ''}`}
+            ref={lightboxModalRef}
+            className={`lightbox-modal ${images.length <= 1 ? 'lightbox-modal--single' : ''} ${
+              isActiveVideo ? 'lightbox-modal--video' : ''
+            }`.trim()}
             role="dialog"
             aria-modal="true"
             aria-label={`${productTitle} full screen image gallery`}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            onTouchCancel={handleTouchCancel}
           >
-            <div className="lightbox-modal__backdrop" onClick={() => setIsLightboxOpen(false)} />
+            <div
+              className="lightbox-modal__backdrop"
+              onClick={() => {
+                if (suppressLightboxClickRef.current) return;
+                closeLightbox();
+              }}
+            />
 
             <button
               type="button"
               className="lightbox-modal__close-btn"
-              onClick={() => setIsLightboxOpen(false)}
+              onClick={closeLightbox}
               aria-label="Close zoom modal"
             >
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -1067,10 +1547,12 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
             </button>
 
             <div
+              ref={lightboxContentRef}
               className="lightbox-modal__content"
               onClick={(e) => {
+                if (suppressLightboxClickRef.current) return;
                 if (e.target === e.currentTarget) {
-                  setIsLightboxOpen(false);
+                  closeLightbox();
                 }
               }}
             >
@@ -1099,11 +1581,25 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                 />
               ) : (
                 <img
+                  ref={lightboxImageRef}
                   src={lightboxImageSrc}
                   alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`} of ${images.length}`}
                   className="lightbox-modal__image"
+                  data-zoom-scale="1.00"
                   decoding="async"
                   draggable={false}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (suppressLightboxClickRef.current) return;
+                    if (Date.now() - lastTouchEndAtRef.current < 500) return;
+
+                    if (zoomStateRef.current.scale <= 1.05) {
+                      lastDesktopZoomInAtRef.current = Date.now();
+                      zoomAtPoint(2.25, e.clientX, e.clientY, true);
+                    } else if (Date.now() - lastDesktopZoomInAtRef.current > 280) {
+                      resetLightboxZoom(true);
+                    }
+                  }}
                   onError={(e) => {
                     e.currentTarget.onerror = null;
                     if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {

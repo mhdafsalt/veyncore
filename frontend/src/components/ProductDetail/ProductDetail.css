@@ -127,7 +127,7 @@
   border-radius: 4px;
   overflow: hidden;
   user-select: none;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .product-gallery__image-wrap {
@@ -138,7 +138,7 @@
   cursor: zoom-in;
   overflow: hidden;
   display: block;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .product-gallery__main-image {
@@ -173,7 +173,7 @@
   object-position: center;
   background-color: #f6f6f6;
   display: block;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .product-gallery__video-play-btn {
@@ -2075,13 +2075,17 @@
   justify-content: center;
   overflow: hidden;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: none;
   user-select: none;
   padding: max(76px, calc(env(safe-area-inset-top) + 64px))
     max(96px, calc(env(safe-area-inset-right) + 84px))
     max(72px, calc(env(safe-area-inset-bottom) + 60px))
     max(96px, calc(env(safe-area-inset-left) + 84px));
   animation: fadeIn 0.2s ease-out;
+}
+
+.lightbox-modal--video {
+  touch-action: pan-y;
 }
 
 .lightbox-modal--single {
@@ -2093,6 +2097,7 @@
   position: absolute;
   inset: 0;
   background-color: rgba(0, 0, 0, 0.94);
+  touch-action: none;
 }
 
 .lightbox-modal__content {
@@ -2105,6 +2110,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
 }
 
 .lightbox-modal__image {
@@ -2117,6 +2123,19 @@
   border-radius: 2px;
   transition: opacity 0.16s ease;
   -webkit-user-drag: none;
+  transform-origin: center center;
+  will-change: transform;
+  cursor: zoom-in;
+  touch-action: none;
+}
+
+.lightbox-modal__content--zoomed .lightbox-modal__image {
+  cursor: grab;
+}
+
+.lightbox-modal__content--dragging,
+.lightbox-modal__content--dragging .lightbox-modal__image {
+  cursor: grabbing;
 }
 
 .lightbox-modal__video {

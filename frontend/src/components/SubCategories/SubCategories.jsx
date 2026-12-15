@@ -510,8 +510,14 @@ function SubCategoriesInner({
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() : '';
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase().trim() : '';
 
+  const isProductDetailRoute = Boolean(pathname && pathname.startsWith('/products/'));
+
   // Resolve initial active tab based on path, query params, hash, or saved state
   const getInitialSubId = useCallback(() => {
+    if (pathname && pathname.startsWith('/products/')) {
+      return null;
+    }
+
     // 1. Dedicated Launch Sale route (/collections/launch-sale or /launch-sale)
     if (pathname && (pathname.includes('/launch-sale') || pathname === '/collections/launch-sale')) {
       const saleTab = subcategories.find(
@@ -583,6 +589,12 @@ function SubCategoriesInner({
 
   // Keep active tab synced on route/param/hash navigation or real main category switch
   useEffect(() => {
+    if (pathname && pathname.startsWith('/products/')) {
+      prevMainCategoryRef.current = activeMainCategory;
+      setActiveSubId(null);
+      return;
+    }
+
     const isObjectsMain = activeMainCategory === 'VEYN-OBJECTS';
 
     // 1. Dedicated Launch Sale route (/collections/launch-sale or /launch-sale)
@@ -862,7 +874,7 @@ function SubCategoriesInner({
           role="tablist"
         >
           {subcategories.map((sub) => {
-            const isActive = activeSubId === sub.id;
+            const isActive = !isProductDetailRoute && activeSubId === sub.id;
             const isGlow = Boolean(sub.isGlow);
             const cleanLabel = isGlow
               ? (sub.label || '').replace(/⚡|⚡️/g, '').trim()
