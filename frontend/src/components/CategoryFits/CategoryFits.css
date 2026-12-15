@@ -248,35 +248,21 @@
 /* Sale Badge */
 .fit-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 10px;
   background-color: #000000;
   color: #ffffff;
-  font-size: 0.625rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 3px 6px;
-  line-height: 1;
+  gap: 4px;
+  padding: 4px 8px;
   border-radius: 2px;
   pointer-events: none;
   z-index: 2;
-}
-
-.fit-card__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.fit-card__badge > svg {
-  display: block;
-  flex-shrink: 0;
 }
 
 .fit-card__badge--sold-out {
@@ -864,21 +850,6 @@
     width: 100%;
     aspect-ratio: 3 / 4;
     height: auto;
-  }
-
-  .fit-card__badge {
-    top: 6px;
-    left: 6px;
-    gap: 3px;
-    font-size: 0.5625rem;
-    padding: 2px 5px;
-    letter-spacing: 0.06em;
-    line-height: 1;
-  }
-
-  .fit-card__badge svg {
-    width: 8px;
-    height: 8px;
   }
 
   .fit-card__quick-add {

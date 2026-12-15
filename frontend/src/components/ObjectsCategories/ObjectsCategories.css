@@ -110,19 +110,14 @@
 
 .objects-cat-card__pill {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
+  top: 10px;
+  left: 10px;
   background-color: rgba(0, 0, 0, 0.85);
   color: #ffffff;
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  padding: 2.5px 6px;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
   border-radius: 2px;
   backdrop-filter: blur(4px);
 }

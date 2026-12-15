@@ -149,34 +149,21 @@
    -------------------------------------------------------------------------- */
 .product-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 10px;
   right: auto;
   z-index: 3;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 3px 6px;
-  font-size: 0.625rem;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  white-space: nowrap;
   border-radius: 2px;
-  line-height: 1;
+  line-height: 1.2;
   pointer-events: none;
-}
-
-.product-card__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.product-card__badge > svg {
-  display: block;
-  flex-shrink: 0;
 }
 
 .product-card__badge--sale {
@@ -617,21 +604,6 @@
 
   .new-arrivals__header {
     margin-bottom: 14px;
-  }
-
-  .product-card__badge {
-    top: 6px;
-    left: 6px;
-    gap: 3px;
-    padding: 2px 5px;
-    font-size: 0.5625rem;
-    letter-spacing: 0.06em;
-    line-height: 1;
-  }
-
-  .product-card__badge svg {
-    width: 8px;
-    height: 8px;
   }
 
   /* On mobile: Circular Quick-add button matching Reference Image 2 */

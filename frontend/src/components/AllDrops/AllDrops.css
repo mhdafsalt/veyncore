@@ -650,33 +650,19 @@
 /* Badge */
 .all-drops-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 10px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 3px 6px;
-  font-size: 0.625rem;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  white-space: nowrap;
   border-radius: 2px;
   pointer-events: none;
-}
-
-.all-drops-card__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.all-drops-card__badge > svg {
-  display: block;
-  flex-shrink: 0;
 }
 
 .all-drops-card__badge--sale {
@@ -1394,21 +1380,6 @@
   .all-drops__grid--m2col {
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 16px 10px !important;
-  }
-
-  .all-drops-card__badge {
-    top: 6px;
-    left: 6px;
-    gap: 3px;
-    padding: 2px 5px;
-    font-size: 0.5625rem;
-    letter-spacing: 0.06em;
-    line-height: 1;
-  }
-
-  .all-drops-card__badge svg {
-    width: 8px;
-    height: 8px;
   }
 
   /* Circular Quick Actions button on mobile matching Reference Image 2 */

@@ -220,7 +220,7 @@
 }
 
 .product-gallery__video-status--with-badge {
-  top: 40px;
+  top: 48px;
 }
 
 .product-gallery__video-spinner {
@@ -241,35 +241,21 @@
 /* Badge (e.g. NEW) */
 .product-gallery__badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  top: 14px;
+  left: 14px;
   z-index: 4;
   background-color: #000000;
   color: #ffffff;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 1;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  white-space: nowrap;
-  padding: 3px 7px;
+  padding: 5px 10px;
   border-radius: 2px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
+  gap: 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.product-gallery__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.product-gallery__badge > svg {
-  display: block;
-  flex-shrink: 0;
 }
 
 .product-gallery__badge--sold-out {
@@ -401,15 +387,15 @@
 
 .product-gallery__thumb-gif-badge {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
-  padding: 1.5px 4px;
-  border-radius: 2px;
+  bottom: 5px;
+  right: 5px;
+  padding: 2px 5px;
+  border-radius: 3px;
   background-color: rgba(0, 0, 0, 0.78);
   color: #ffffff;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   line-height: 1;
   pointer-events: none;
 }
@@ -441,21 +427,6 @@
   /* 1. Remove bottom thumbnail images on mobile */
   .product-gallery__thumbnails {
     display: none !important;
-  }
-
-  .product-gallery__badge {
-    top: 8px;
-    left: 8px;
-    font-size: 8.5px;
-    letter-spacing: 0.08em;
-    padding: 2.5px 6px;
-    gap: 3px;
-    line-height: 1;
-  }
-
-  .product-gallery__badge svg {
-    width: 8px;
-    height: 8px;
   }
 
   /* 2. Hide side navigation arrows & zoom on mobile (gesture swipe enabled) */
@@ -578,18 +549,13 @@
 }
 
 .product-details__discount-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
   background-color: #dc2626;
   color: #ffffff;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 3px 6px;
+  padding: 3px 8px;
   border-radius: 2px;
 }
 
@@ -666,18 +632,13 @@
 }
 
 .product-emi-banner__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
   background-color: #000000;
   color: #ffffff;
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.07em;
-  line-height: 1;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 2.5px 5px;
+  padding: 3px 6px;
   border-radius: 2px;
   flex-shrink: 0;
 }
@@ -727,17 +688,12 @@
 }
 
 .product-color-selector__soldout-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
-  line-height: 1;
   color: #991b1b;
   background: #fef2f2;
   border: 1px solid #fecaca;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
 }
 
@@ -931,16 +887,11 @@
 
 .product-size-selector__low-stock {
   margin-left: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  line-height: 1;
   color: #b45309;
   background: #fef3c7;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
 }
 
@@ -1716,56 +1667,19 @@
 
 .product-related-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 10px;
   background-color: #000000;
   color: #ffffff;
-  font-size: 0.625rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 3px 6px;
+  gap: 4px;
+  padding: 4px 8px;
   border-radius: 2px;
-}
-
-.product-related-card__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.product-related-card__badge > svg {
-  display: block;
-  flex-shrink: 0;
-}
-
-@media (max-width: 768px) {
-  .product-details__discount-badge {
-    font-size: 8.5px;
-    padding: 2px 5px;
-    letter-spacing: 0.05em;
-  }
-
-  .product-related-card__badge {
-    top: 6px;
-    left: 6px;
-    gap: 3px;
-    padding: 2px 5px;
-    font-size: 0.5625rem;
-    letter-spacing: 0.06em;
-    line-height: 1;
-  }
-
-  .product-related-card__badge svg {
-    width: 8px;
-    height: 8px;
-  }
 }
 
 .product-related-card__badge--sold-out {

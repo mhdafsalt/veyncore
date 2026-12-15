@@ -581,35 +581,21 @@
 /* Badge */
 .obj-all-card__badge {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 10px;
+  left: 10px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 3px 6px;
-  font-size: 0.625rem;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  white-space: nowrap;
   border-radius: 2px;
   background-color: #000000;
   color: #ffffff;
   pointer-events: none;
-}
-
-.obj-all-card__badge > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.obj-all-card__badge > svg {
-  display: block;
-  flex-shrink: 0;
 }
 
 .obj-all-card__badge--sold-out {
@@ -1248,17 +1234,10 @@
   .obj-all-card__badge {
     top: 6px;
     left: 6px;
-    gap: 3px;
-    font-size: 0.5625rem;
-    padding: 2px 5px;
-    letter-spacing: 0.06em;
-    line-height: 1;
+    font-size: 0.62rem;
+    padding: 3px 6px;
+    letter-spacing: 0.5px;
     border-radius: 2px;
-  }
-
-  .obj-all-card__badge svg {
-    width: 8px;
-    height: 8px;
   }
 
   .obj-all-card__title {
