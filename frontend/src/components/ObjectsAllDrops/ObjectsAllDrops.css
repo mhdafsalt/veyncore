@@ -586,17 +586,30 @@
   z-index: 5;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  padding: 2.5px 6px;
+  padding: 3px 6px;
   font-size: 0.625rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  line-height: 1.15;
+  line-height: 1;
   text-transform: uppercase;
+  white-space: nowrap;
   border-radius: 2px;
   background-color: #000000;
   color: #ffffff;
   pointer-events: none;
+}
+
+.obj-all-card__badge > span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.obj-all-card__badge > svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .obj-all-card__badge--sold-out {
@@ -1235,11 +1248,11 @@
   .obj-all-card__badge {
     top: 6px;
     left: 6px;
-    gap: 2.5px;
+    gap: 3px;
     font-size: 0.5625rem;
     padding: 2px 5px;
     letter-spacing: 0.06em;
-    line-height: 1.15;
+    line-height: 1;
     border-radius: 2px;
   }
 

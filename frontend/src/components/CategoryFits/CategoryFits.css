@@ -256,14 +256,27 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
-  padding: 2.5px 6px;
-  line-height: 1.15;
+  padding: 3px 6px;
+  line-height: 1;
   border-radius: 2px;
   pointer-events: none;
   z-index: 2;
+}
+
+.fit-card__badge > span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.fit-card__badge > svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .fit-card__badge--sold-out {
@@ -856,11 +869,11 @@
   .fit-card__badge {
     top: 6px;
     left: 6px;
-    gap: 2.5px;
+    gap: 3px;
     font-size: 0.5625rem;
     padding: 2px 5px;
     letter-spacing: 0.06em;
-    line-height: 1.15;
+    line-height: 1;
   }
 
   .fit-card__badge svg {
