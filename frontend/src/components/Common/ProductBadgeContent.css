@@ -1,0 +1,14 @@
+/* Scoped alignment normalization for shared ProductBadgeContent icons & uppercase label */
+.product-badge__new-star,
+.product-badge__sale-star {
+  display: block;
+  flex-shrink: 0;
+}
+
+.product-badge__label {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  /* Visually center uppercase glyphs within the 1em flex box by offsetting empty descender space */
+  transform: translateY(0.055em);
+}

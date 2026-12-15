@@ -655,14 +655,30 @@
   z-index: 5;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
   padding: 4px 8px;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 1px;
+  line-height: 1;
   text-transform: uppercase;
   border-radius: 2px;
+  white-space: nowrap;
   pointer-events: none;
+}
+
+.all-drops-card__badge svg {
+  display: block;
+  flex-shrink: 0;
+  width: 9.5px;
+  height: 9.5px;
+}
+
+.all-drops-card__badge span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
 }
 
 .all-drops-card__badge--sale {
@@ -1444,7 +1460,7 @@
     align-items: center;
     justify-content: center;
     padding: 3px 6px;
-    gap: 2.5px;
+    gap: 3px;
     font-size: 9.5px;
     font-weight: 600;
     letter-spacing: 0.05em;

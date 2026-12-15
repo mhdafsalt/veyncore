@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import './ProductBadgeContent.css';
 
 export const isNewProductBadge = (badge) =>
   typeof badge === 'string' && badge.trim().toUpperCase() === 'NEW';
@@ -34,11 +35,11 @@ export const FourPointStarIcon = VeyncoreStarIcon;
  */
 export function FivePointSaleStarIcon({
   size = 10,
-  className = '',
+  className = 'product-badge__sale-star',
 }) {
   return (
     <svg
-      className={className || undefined}
+      className={className || 'product-badge__sale-star'}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -77,13 +78,16 @@ export default function ProductBadgeContent({
       {!isSoldOut && !isNew && isSale && (
         <FivePointSaleStarIcon
           size={saleIconSize}
-          className={showStarForOther ? otherIconClassName : ''}
+          className={showStarForOther && otherIconClassName ? otherIconClassName : 'product-badge__sale-star'}
         />
       )}
       {!isSoldOut && !isNew && !isSale && showStarForOther && (
-        <FivePointSaleStarIcon size={saleIconSize} className={otherIconClassName} />
+        <FivePointSaleStarIcon
+          size={saleIconSize}
+          className={otherIconClassName || 'product-badge__sale-star'}
+        />
       )}
-      <span>{badge}</span>
+      <span className="product-badge__label">{badge}</span>
     </>
   );
 }
