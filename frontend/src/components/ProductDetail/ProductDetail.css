@@ -1687,6 +1687,56 @@
   color: #ffffff;
 }
 
+@media (max-width: 768px) {
+  .product-related-card__badge {
+    top: 6px;
+    left: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 6px;
+    gap: 2.5px;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    border-radius: 3px;
+    width: fit-content;
+    max-width: calc(100% - 12px);
+    white-space: nowrap;
+  }
+
+  .product-related-card__badge svg {
+    display: block;
+    flex-shrink: 0;
+    width: 7.5px;
+    height: 7.5px;
+  }
+
+  .product-related-card__badge span {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+  }
+}
+
+@media (max-width: 360px) {
+  .product-related-card__badge {
+    top: 5px;
+    left: 5px;
+    padding: 2.5px 5px;
+    gap: 2px;
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+    max-width: calc(100% - 10px);
+  }
+
+  .product-related-card__badge svg {
+    width: 6.5px;
+    height: 6.5px;
+  }
+}
+
 .product-related-card__content {
   padding: 12px 0 0;
 }

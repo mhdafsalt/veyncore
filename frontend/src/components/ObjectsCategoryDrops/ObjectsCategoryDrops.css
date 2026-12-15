@@ -702,11 +702,32 @@
   .obj-drop-card__badge {
     top: 6px;
     left: 6px;
-    font-size: 0.62rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 3px 6px;
-    letter-spacing: 0.5px;
-    border-radius: 2px;
-    line-height: 1.2;
+    gap: 2.5px;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    border-radius: 3px;
+    width: fit-content;
+    max-width: calc(100% - 12px);
+    white-space: nowrap;
+  }
+
+  .obj-drop-card__badge svg {
+    display: block;
+    flex-shrink: 0;
+    width: 7.5px;
+    height: 7.5px;
+  }
+
+  .obj-drop-card__badge span {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
   }
 
   /* Floating arrows on mobile hidden (swipe with finger) */
@@ -806,5 +827,22 @@
 
   .obj-drop-card__regular-price {
     font-size: 10px;
+  }
+}
+
+@media screen and (max-width: 360px) {
+  .obj-drop-card__badge {
+    top: 5px;
+    left: 5px;
+    padding: 2.5px 5px;
+    gap: 2px;
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+    max-width: calc(100% - 10px);
+  }
+
+  .obj-drop-card__badge svg {
+    width: 6.5px;
+    height: 6.5px;
   }
 }

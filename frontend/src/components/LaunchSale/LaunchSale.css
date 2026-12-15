@@ -84,6 +84,11 @@
 
 /* 3. Responsive Breakpoints: Remove black bar timer in Mobile responsive, size red timer button */
 @media (max-width: 768px) {
+  .all-drops-card__badge--launch-sale {
+    font-weight: 600 !important;
+    letter-spacing: 0.04em !important;
+  }
+
   /* Remove second image timer in mobile responsive */
   .launch-card__timer-bar {
     display: none !important;
