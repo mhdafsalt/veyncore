@@ -698,12 +698,6 @@ function AllDropsContent() {
       case 'price-desc':
         result.sort((a, b) => b.price - a.price);
         break;
-      case 'title-asc':
-        result.sort((a, b) => a.title.localeCompare(b.title));
-        break;
-      case 'title-desc':
-        result.sort((a, b) => b.title.localeCompare(a.title));
-        break;
       case 'date-asc':
         result.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
         break;

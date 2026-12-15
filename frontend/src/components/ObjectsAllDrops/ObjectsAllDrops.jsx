@@ -33,9 +33,7 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 const SORT_OPTIONS = [
   { value: 'featured', label: 'Featured' },
   { value: 'price-asc', label: 'Price, low to high' },
-  { value: 'price-desc', label: 'Price, high to low' },
-  { value: 'title-asc', label: 'Alphabetically, A-Z' },
-  { value: 'title-desc', label: 'Alphabetically, Z-A' }
+  { value: 'price-desc', label: 'Price, high to low' }
 ];
 
 /**
@@ -608,12 +606,6 @@ function ObjectsAllDropsContent() {
         break;
       case 'price-desc':
         result.sort((a, b) => b.price - a.price);
-        break;
-      case 'title-asc':
-        result.sort((a, b) => a.title.localeCompare(b.title));
-        break;
-      case 'title-desc':
-        result.sort((a, b) => b.title.localeCompare(a.title));
         break;
       case 'featured':
       default:

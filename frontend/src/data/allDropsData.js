@@ -11,8 +11,6 @@ export const SORT_OPTIONS = [
   { label: 'Date, old to new', value: 'date-asc' },
   { label: 'Price, low to high', value: 'price-asc' },
   { label: 'Price, high to low', value: 'price-desc' },
-  { label: 'Alphabetically, A-Z', value: 'title-asc' },
-  { label: 'Alphabetically, Z-A', value: 'title-desc' },
   { label: 'Featured', value: 'featured' },
   { label: 'Best selling', value: 'best-selling' }
 ];

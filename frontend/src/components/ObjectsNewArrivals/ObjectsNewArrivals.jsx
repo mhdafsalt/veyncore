@@ -443,8 +443,8 @@ export default function ObjectsNewArrivals({
   }
 
   return (
-    <section className="new-arrivals" id="object-drops">
-      <div className="new-arrivals__container">
+    <section className="objects-drops" id="object-drops">
+      <div className="objects-drops__container">
         {/* Section Header (Exact like SHOP NEW ARRIVALS) */}
         <header className="new-arrivals__header">
           <h2 className="new-arrivals__heading">OBJECT DROPS</h2>
