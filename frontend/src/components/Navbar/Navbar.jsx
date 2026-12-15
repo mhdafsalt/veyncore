@@ -912,13 +912,16 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
           <input
             ref={searchInputRef}
-            type="search"
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
             className="navbar__search-input"
             placeholder="Search products, fits, collections..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             maxLength={128}
             autoComplete="off"
+            aria-label="Search products"
           />
 
           {searchQuery && (
@@ -930,8 +933,22 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 if (searchInputRef.current) searchInputRef.current.focus();
               }}
               aria-label="Clear search query"
+              title="Clear"
             >
-              ✕
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 14 14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="2" y1="2" x2="12" y2="12" />
+                <line x1="12" y1="2" x2="2" y2="12" />
+              </svg>
             </button>
           )}
 

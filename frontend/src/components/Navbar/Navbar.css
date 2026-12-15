@@ -458,9 +458,9 @@
 
 .navbar__search-modal {
   position: fixed;
-  top: 24px;
+  top: calc((var(--navbar-height, 56px) - 36px) * 0.5);
   left: 50%;
-  transform: translate(-50%, -12px);
+  transform: translate(-50%, -10px);
   width: 92%;
   max-width: 860px;
   background-color: #ffffff;
@@ -476,7 +476,7 @@
               visibility 0.25s ease;
   overflow: hidden;
   box-sizing: border-box;
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;
 }
@@ -509,6 +509,7 @@
 
 .navbar__search-input {
   flex: 1 1 auto;
+  min-width: 0;
   border: none;
   background: transparent;
   font-family: inherit;
@@ -518,6 +519,17 @@
   outline: none;
   padding: 4px 0;
   box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.navbar__search-input::-webkit-search-decoration,
+.navbar__search-input::-webkit-search-cancel-button,
+.navbar__search-input::-webkit-search-results-button,
+.navbar__search-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 
 .navbar__search-input::placeholder {
@@ -529,7 +541,9 @@
   background: transparent;
   border: none;
   cursor: pointer;
-  padding: 6px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -548,16 +562,15 @@
   background: #f3f4f6;
   border: none;
   cursor: pointer;
-  padding: 4px;
-  width: 22px;
-  height: 22px;
+  padding: 0;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  color: #6b7280;
-  transition: all 0.15s ease;
+  color: #4b5563;
+  transition: background-color 0.15s ease, color 0.15s ease;
   flex-shrink: 0;
 }
 
