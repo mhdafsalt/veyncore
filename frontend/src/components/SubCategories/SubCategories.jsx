@@ -511,6 +511,7 @@ function SubCategoriesInner({
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase().trim() : '';
 
   const isProductDetailRoute = Boolean(pathname && pathname.startsWith('/products/'));
+  const isHomeRoute = pathname === '/' || pathname === '/veyn-objects';
 
   // Resolve initial active tab based on path, query params, hash, or saved state
   const getInitialSubId = useCallback(() => {
@@ -524,6 +525,7 @@ function SubCategoriesInner({
         (s) => s.id === 'launch-sale' || s.href?.includes('launch-sale') || norm(s.label).includes('LAUNCH SALE')
       );
       if (saleTab) return saleTab.id;
+      return null;
     }
 
     // 2. Direct exact pathname match for any subcategory href
@@ -551,11 +553,13 @@ function SubCategoriesInner({
             matchProductCategory({ subCategory: s.label, fit: s.id }, categoryParam)
         );
         if (match) return match.id;
-        if (isLoading) return null;
+        return null;
       } else if (badgeParam === 'new') {
         const newMatch = subcategories.find((s) => s.id === 'new-drops');
         if (newMatch) return newMatch.id;
-        if (isLoading) return null;
+        return null;
+      } else if (badgeParam) {
+        return null;
       } else {
         const allMatch = subcategories.find(
           (s) =>
@@ -564,11 +568,12 @@ function SubCategoriesInner({
             (s.href && (s.href.includes('/collections/objects-drops') || s.href.includes('/collections/all-drops')))
         );
         if (allMatch) return allMatch.id;
+        return null;
       }
     }
 
-    // 4. If URL has a specific hash (e.g. #launch-sale, #flash-sale, #object-drops, #fit-baggy)
-    if (typeof window !== 'undefined') {
+    // 4. If URL has a specific hash on homepage (e.g. #launch-sale, #flash-sale, #object-drops, #fit-baggy)
+    if (isHomeRoute && typeof window !== 'undefined') {
       const hash = window.location.hash.replace('#', '').toLowerCase();
       if (hash) {
         const match = subcategories.find(
@@ -582,8 +587,8 @@ function SubCategoriesInner({
       }
     }
 
-    return 'home';
-  }, [pathname, categoryParam, badgeParam, subcategories, activeMainCategory, isLoading]);
+    return isHomeRoute ? 'home' : null;
+  }, [pathname, isHomeRoute, categoryParam, badgeParam, subcategories, isLoading]);
 
   const [activeSubId, setActiveSubId] = useState(getInitialSubId);
 
@@ -595,17 +600,14 @@ function SubCategoriesInner({
       return;
     }
 
-    const isObjectsMain = activeMainCategory === 'VEYN-OBJECTS';
-
     // 1. Dedicated Launch Sale route (/collections/launch-sale or /launch-sale)
     if (pathname && (pathname.includes('/launch-sale') || pathname === '/collections/launch-sale')) {
       const saleTab = subcategories.find(
         (s) => s.id === 'launch-sale' || s.href?.includes('launch-sale') || norm(s.label).includes('LAUNCH SALE')
       );
-      if (saleTab) {
-        setActiveSubId(saleTab.id);
-        return;
-      }
+      prevMainCategoryRef.current = activeMainCategory;
+      setActiveSubId(saleTab ? saleTab.id : null);
+      return;
     }
 
     // 2. Direct exact pathname match for any subcategory href
@@ -616,6 +618,7 @@ function SubCategoriesInner({
         return cleanHref === pathname;
       });
       if (exactMatch && !categoryParam && !badgeParam) {
+        prevMainCategoryRef.current = activeMainCategory;
         setActiveSubId(exactMatch.id);
         return;
       }
@@ -623,8 +626,9 @@ function SubCategoriesInner({
 
     const isDropsPage = pathname && (pathname.startsWith('/collections/all') || pathname.startsWith('/collections/objects'));
 
-    // 3. If on drops page with a category query parameter, highlight matching category
+    // 3. If on drops page with a category or badge query parameter, highlight matching tab or stay neutral
     if (isDropsPage) {
+      prevMainCategoryRef.current = activeMainCategory;
       if (categoryParam) {
         const match = subcategories.find(
           (s) =>
@@ -634,24 +638,15 @@ function SubCategoriesInner({
             (s.href && s.href.toLowerCase().includes(`category=${categoryParam}`)) ||
             matchProductCategory({ subCategory: s.label, fit: s.id }, categoryParam)
         );
-        if (match) {
-          setActiveSubId(match.id);
-          return;
-        }
-        if (isLoading) {
-          setActiveSubId(null);
-          return;
-        }
+        setActiveSubId(match ? match.id : null);
+        return;
       } else if (badgeParam === 'new') {
         const newMatch = subcategories.find((s) => s.id === 'new-drops');
-        if (newMatch) {
-          setActiveSubId(newMatch.id);
-          return;
-        }
-        if (isLoading) {
-          setActiveSubId(null);
-          return;
-        }
+        setActiveSubId(newMatch ? newMatch.id : null);
+        return;
+      } else if (badgeParam) {
+        setActiveSubId(null);
+        return;
       } else {
         const allMatch = subcategories.find(
           (s) =>
@@ -659,15 +654,13 @@ function SubCategoriesInner({
             norm(s.label) === 'ALL DROPS' ||
             (s.href && (s.href.includes('/collections/objects-drops') || s.href.includes('/collections/all-drops')))
         );
-        if (allMatch) {
-          setActiveSubId(allMatch.id);
-          return;
-        }
+        setActiveSubId(allMatch ? allMatch.id : null);
+        return;
       }
     }
 
-    // 4. If on storefront with a specific hash
-    if (typeof window !== 'undefined') {
+    // 4. If on homepage with a specific hash
+    if (isHomeRoute && typeof window !== 'undefined') {
       const hash = window.location.hash.replace('#', '').toLowerCase();
       if (hash) {
         const match = subcategories.find(
@@ -677,6 +670,7 @@ function SubCategoriesInner({
             (s.href && s.href.toLowerCase() === `#${hash}`)
         );
         if (match) {
+          prevMainCategoryRef.current = activeMainCategory;
           setActiveSubId(match.id);
           return;
         }
@@ -686,20 +680,24 @@ function SubCategoriesInner({
       }
     }
 
-    // 5. Category switch between SELECTS and OBJECTS
+    // 5. Category switch between SELECTS and OBJECTS (only activate HOME when actually on homepage)
     if (prevMainCategoryRef.current !== activeMainCategory) {
       prevMainCategoryRef.current = activeMainCategory;
-      setActiveSubId('home');
+      setActiveSubId(isHomeRoute ? 'home' : null);
       return;
     }
 
-    // 6. Default home if on storefront and hash is empty
-    if (pathname === '/' || pathname === '/veyn-objects') {
+    // 6. Default home only when on actual homepage and hash is empty
+    if (isHomeRoute) {
       if (typeof window !== 'undefined' && !window.location.hash) {
         setActiveSubId('home');
       }
+      return;
     }
-  }, [pathname, categoryParam, badgeParam, activeMainCategory, subcategories, isLoading]);
+
+    // 7. All other non-homepage routes without a matching tab remain neutral (never fallback to HOME)
+    setActiveSubId(null);
+  }, [pathname, isHomeRoute, categoryParam, badgeParam, activeMainCategory, subcategories, isLoading]);
 
   // Function to smoothly center the active tab inside the scrollable container
   const centerActiveTab = useCallback((tabEl) => {
@@ -874,7 +872,10 @@ function SubCategoriesInner({
           role="tablist"
         >
           {subcategories.map((sub) => {
-            const isActive = !isProductDetailRoute && activeSubId === sub.id;
+            const isActive =
+              !isProductDetailRoute &&
+              activeSubId === sub.id &&
+              !(sub.id === 'home' && !isHomeRoute);
             const isGlow = Boolean(sub.isGlow);
             const cleanLabel = isGlow
               ? (sub.label || '').replace(/⚡|⚡️/g, '').trim()
