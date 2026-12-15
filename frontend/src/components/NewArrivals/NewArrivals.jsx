@@ -22,7 +22,7 @@ import {
 import './NewArrivals.css';
 
 const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&limit=100&view=cards';
-const NEW_ARRIVALS_CARD_SIZES = '(max-width: 767px) 48vw, (max-width: 1024px) 32vw, 24vw';
+const NEW_ARRIVALS_CARD_SIZES = '(max-width: 768px) 48vw, (max-width: 1440px) 24vw, 352px';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
@@ -157,18 +157,18 @@ function ProductCard({
         >
           <div className="product-card__image-container">
             {(() => {
-              const src320 = optimizeImageUrl(mainImage, 320);
               const src480 = optimizeImageUrl(mainImage, 480);
               const src640 = optimizeImageUrl(mainImage, 640);
-              const hasResponsive = src320 !== src480;
+              const src800 = optimizeImageUrl(mainImage, 800);
+              const hasResponsive = src480 !== src640;
               return (
                 <img
-                  src={src480}
-                  srcSet={hasResponsive ? `${src320} 320w, ${src480} 480w, ${src640} 640w` : undefined}
+                  src={src640}
+                  srcSet={hasResponsive ? `${src480} 480w, ${src640} 640w, ${src800} 800w` : undefined}
                   sizes={hasResponsive ? NEW_ARRIVALS_CARD_SIZES : undefined}
                   alt={product.title}
-                  width={300}
-                  height={400}
+                  width={480}
+                  height={640}
                   className={`product-card__image ${imageLoaded ? 'product-card__image--loaded' : ''}`}
                   loading={priority ? 'eager' : 'lazy'}
                   fetchPriority={priority ? 'high' : 'auto'}
