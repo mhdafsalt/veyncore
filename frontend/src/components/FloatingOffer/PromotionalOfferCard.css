@@ -1,865 +1,768 @@
 /* ==========================================================================
-   VEYNCORE PROMOTIONAL OFFER CARD — MULTI-TEMPLATE LUXURY DESIGN SYSTEM
-   Shared 1:1 between Storefront FloatingOfferWidget and Admin Live Previews.
+   VEYNCORE — Promotional Offer Card (Editorial Sale Campaign Poster)
+   Shared identically between Live Storefront Modal & Admin Live Preview
    ========================================================================== */
 
-.vc-promo-card {
+.vc-promo-poster {
   position: relative;
   width: 100%;
-  max-width: 416px;
-  background:
-    radial-gradient(circle at 50% 24%, var(--vc-card-glow, rgba(255, 255, 255, 0.08)) 0%, transparent 62%),
-    linear-gradient(155deg, var(--vc-card-bg, #000000) 0%, var(--vc-card-bg-2, #1a1a1a) 100%);
-  color: var(--vc-card-text, #ffffff);
   box-sizing: border-box;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   overflow: hidden;
-  border-radius: 0;
-  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.22));
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.44), 0 8px 22px rgba(0, 0, 0, 0.24);
-  transform-origin: center center;
-  animation: vcPromoModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  font-family: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 30px 64px rgba(0, 0, 0, 0.44);
+  transform-origin: center bottom;
+  isolation: isolate;
 }
 
-.vc-promo-card--preview {
-  animation: none;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
-  margin: 0 auto;
+.vc-promo-poster:not(.vc-promo-poster--preview) {
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 
-.vc-promo-card--preview-mobile {
-  max-width: 332px;
+.vc-promo-poster--closing {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
-.vc-promo-card--preview-desktop {
-  max-width: 412px;
-}
+/* ---------- Backdrop Image & Atmospheric Studio Poster Lighting ---------- */
 
-.vc-promo-card--closing {
-  animation: vcPromoModalOut 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Legacy monochrome coupons preserve original VEYNCORE ticket */
-.vc-promo-card--legacy {
-  max-width: 412px;
-  border-radius: 0;
-  border: none;
-  background: #ffffff;
-  color: #000000;
-  filter: drop-shadow(0 28px 60px rgba(0, 0, 0, 0.32));
-  box-shadow: none;
-}
-
-.vc-promo-card--scalloped {
-  border-radius: 0;
-  border: none;
-  -webkit-mask-image:
-    radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
-    radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px);
-  -webkit-mask-size: 20px 100%, 20px 100%;
-  -webkit-mask-position: 0 0, 0 0;
-  -webkit-mask-repeat: repeat-x, repeat-x;
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(circle at 50% 0, transparent 4.5px, #000 5px),
-    radial-gradient(circle at 50% 100%, transparent 4.5px, #000 5px);
-  mask-size: 20px 100%, 20px 100%;
-  mask-position: 0 0, 0 0;
-  mask-repeat: repeat-x, repeat-x;
-  mask-composite: intersect;
-}
-
-@keyframes vcPromoModalIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes vcPromoModalOut {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-}
-
-/* ---------------- Inner Content Layering ---------------- */
-.vc-promo-card__inner {
-  position: relative;
-  z-index: 3;
-  padding: 28px 26px 26px;
-}
-
-.vc-promo-card--scalloped .vc-promo-card__inner {
-  padding-top: 34px;
-  padding-bottom: 32px;
-}
-
-.vc-promo-card--legacy .vc-promo-card__inner {
-  padding: 36px 28px 34px;
-}
-
-/* ---------------- Decorative Background Layers ---------------- */
-.vc-promo-decor {
+.vc-promo-poster__backdrop-image-wrap {
   position: absolute;
   inset: 0;
+  z-index: 0;
   pointer-events: none;
+}
+
+.vc-promo-poster__backdrop-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-promo-poster__backdrop-scrim {
+  position: absolute;
+  inset: 0;
+}
+
+.vc-promo-poster__decor {
+  position: absolute;
+  inset: 0;
   z-index: 1;
+  pointer-events: none;
   overflow: hidden;
 }
 
-.vc-promo-svg {
+.vc-promo-poster__radial-glow {
   position: absolute;
-  pointer-events: none;
+  inset: -8%;
 }
 
-/* Onam */
-.vc-promo-kasavu-band {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 5px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--vc-card-accent, #facc15) 0 18px,
-    rgba(255, 251, 235, 0.35) 18px 22px
-  );
-  opacity: 0.78;
+.vc-promo-poster--tpl-seasonal_premium .vc-promo-poster__radial-glow {
+  background:
+    radial-gradient(ellipse 68% 58% at 24% 62%, rgba(255, 62, 48, 0.36) 0%, transparent 66%),
+    radial-gradient(circle 54% at 86% 12%, rgba(96, 0, 0, 0.5) 0%, transparent 64%),
+    radial-gradient(ellipse 75% 45% at 62% 88%, rgba(255, 36, 26, 0.24) 0%, transparent 72%) !important;
 }
 
-.vc-promo-kasavu-band--top {
-  top: 0;
-}
-
-.vc-promo-kasavu-band--bottom {
-  bottom: 0;
-}
-
-.vc-promo-card--scalloped .vc-promo-kasavu-band--top {
-  top: 12px;
-  height: 3px;
-}
-
-.vc-promo-card--scalloped .vc-promo-kasavu-band--bottom {
-  bottom: 12px;
-  height: 3px;
-}
-
-.vc-promo-svg--pookalam {
-  width: 240px;
-  height: 240px;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  opacity: 0.4;
-}
-
-.vc-promo-svg--corner-tl {
-  width: 78px;
-  height: 78px;
-  top: 6px;
-  left: 6px;
-  opacity: 0.55;
-}
-
-.vc-promo-svg--corner-tr {
-  width: 78px;
-  height: 78px;
-  top: 6px;
-  right: 6px;
-  opacity: 0.35;
-}
-
-/* Christmas */
-.vc-promo-svg--xmas-top {
-  width: 100%;
-  height: 58px;
-  top: 8px;
-  left: 0;
-}
-
-.vc-promo-svg--xmas-bottom-left {
-  width: 72px;
-  height: 72px;
-  bottom: 10px;
-  left: 10px;
-  opacity: 0.72;
-}
-
-.vc-promo-svg--xmas-bottom-right {
-  width: 72px;
-  height: 54px;
-  bottom: 12px;
-  right: 12px;
-  opacity: 0.72;
-}
-
-/* Eid */
-.vc-promo-eid-frame {
+.vc-promo-poster__hairline-frame {
   position: absolute;
   inset: 12px;
   border: 1px solid;
   border-radius: 0;
 }
 
-.vc-promo-svg--eid-crescent {
-  width: 82px;
-  height: 82px;
-  top: 18px;
-  left: 14px;
-  opacity: 0.9;
-}
+/* ---------- Dynamic Oversized Discount Background Watermark ---------- */
 
-.vc-promo-svg--eid-lantern-left {
-  width: 34px;
-  height: 68px;
-  top: 0;
-  right: 78px;
-}
-
-.vc-promo-svg--eid-lantern-right {
-  width: 28px;
-  height: 54px;
-  top: 0;
-  right: 52px;
-}
-
-/* New Year */
-.vc-promo-svg--ny-burst-l {
-  width: 108px;
-  height: 108px;
-  top: 6px;
-  left: -10px;
-}
-
-.vc-promo-svg--ny-burst-r {
-  width: 92px;
-  height: 92px;
-  top: 14px;
-  right: -8px;
-}
-
-.vc-promo-svg--ny-confetti {
-  width: 100%;
-  height: 74px;
-  bottom: 6px;
-  left: 0;
-}
-
-/* Welcome & Custom Editorial Frame */
-.vc-promo-editorial-border {
+.vc-promo-poster__ghost {
   position: absolute;
-  inset: 12px;
-  border: 1px solid;
-  border-radius: 0;
-}
-
-.vc-promo-svg--welcome-crest {
-  width: 116px;
-  height: 34px;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-/* Premium Special Sale */
-.vc-promo-svg--couture-arcs {
-  width: 360px;
-  height: 360px;
-  top: -32px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.vc-promo-couture-frame {
-  position: absolute;
-  inset: 14px;
-  border: 1px solid;
-  border-radius: 0;
-}
-
-/* Luxury Gift Voucher */
-.vc-promo-voucher-double-frame {
-  position: absolute;
-  inset: 18px 12px;
-  border: 1.5px double;
-  border-radius: 0;
-}
-
-.vc-promo-svg--gift-lanterns {
-  width: 100%;
-  height: 74px;
-  top: 10px;
-  left: 0;
-}
-
-.vc-promo-svg--gift-seal {
-  width: 58px;
-  height: 58px;
-  bottom: 24px;
-  right: 18px;
-}
-
-/* Custom Glow */
-.vc-promo-svg--custom-glow {
-  width: 180px;
-  height: 36px;
-  top: 48px;
-  left: 50%;
-  transform: translateX(-50%);
-  opacity: 0.45;
-}
-
-/* ---------------- Optional Uploaded Promotional Image ---------------- */
-.vc-promo-card__media-wrap {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
+  right: -10%;
+  top: 20%;
+  z-index: 1;
   pointer-events: none;
-  overflow: hidden;
-}
-
-.vc-promo-card__media-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  opacity: 0.28;
-  display: block;
-}
-
-.vc-promo-card__media-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    var(--vc-card-bg, #000000) 0%,
-    transparent 45%,
-    var(--vc-card-bg-2, #111111) 100%
-  );
-  opacity: 0.72;
-}
-
-/* ---------------- Close Button ---------------- */
-.vc-promo-card__close {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  z-index: 6;
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--vc-card-text, #ffffff);
-  opacity: 0.72;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
-}
-
-.vc-promo-card__close:hover {
-  opacity: 1;
-  background-color: rgba(128, 128, 128, 0.18);
-  transform: scale(1.06);
-}
-
-.vc-promo-card__close--static {
-  cursor: default;
-  font-size: 1.125rem;
-  font-weight: 500;
-  pointer-events: none;
-}
-
-/* ---------------- Typography Presets ---------------- */
-.vc-promo-card--font-editorial-serif .vc-promo-card__eyebrow,
-.vc-promo-card--font-editorial-serif .vc-promo-card__wordmark {
-  font-family: Georgia, 'Times New Roman', serif;
-  letter-spacing: 0.16em;
-}
-
-.vc-promo-card--font-editorial-serif .vc-promo-card__hero-main {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-weight: 700;
-  font-size: 4.15rem;
-  font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: -0.025em;
-}
-
-.vc-promo-card--font-bold-display .vc-promo-card__hero-main {
-  font-family: var(--font-geist-sans), 'Helvetica Neue', Arial, sans-serif;
+  user-select: none;
+  font-family: 'Arial Black', 'Segoe UI Black', var(--font-inter), 'Helvetica Neue', sans-serif;
   font-weight: 900;
-  font-size: 4.4rem;
-  letter-spacing: -0.045em;
-}
-
-.vc-promo-card--font-minimal-classic .vc-promo-card__eyebrow,
-.vc-promo-card--font-minimal-classic .vc-promo-card__desc {
-  font-family: 'Baskerville', 'Garamond', Georgia, serif;
-}
-
-.vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
-  font-family: var(--font-geist-sans), -apple-system, sans-serif;
-  font-weight: 800;
-  font-size: 4rem;
-  letter-spacing: -0.03em;
-}
-
-/* ---------------- Brand Header & Dividers ---------------- */
-.vc-promo-card__brand-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 2px 36px 4px;
-  margin-bottom: 12px;
-  box-sizing: border-box;
-}
-
-.vc-promo-card__logo {
-  display: block;
-  width: 142px;
-  max-width: 100%;
-  height: auto;
-  object-fit: contain;
-}
-
-@media (max-width: 640px) {
-  .vc-promo-card__brand-row {
-    padding: 2px 30px 4px;
-    margin-bottom: 10px;
-  }
-
-  .vc-promo-card__logo {
-    width: 128px;
-  }
-}
-
-.vc-promo-card--preview-mobile .vc-promo-card__brand-row {
-  padding: 2px 30px 4px;
-}
-
-.vc-promo-card--preview-mobile .vc-promo-card__logo {
-  width: 124px;
-}
-
-.vc-promo-card__divider {
-  height: 1px;
-  border: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--vc-border-subtle, rgba(255, 255, 255, 0.22)) 22%,
-    var(--vc-border-subtle, rgba(255, 255, 255, 0.22)) 78%,
-    transparent 100%
-  );
-  margin: 0 auto 16px;
-}
-
-.vc-promo-card--layout-minimal-split .vc-promo-card__divider {
-  max-width: 78%;
-}
-
-.vc-promo-card__divider--bottom {
-  margin: 18px auto 14px;
-}
-
-/* ---------------- Eyebrow & Hero Discount ---------------- */
-.vc-promo-card__eyebrow {
-  text-align: center;
-  font-size: 0.8125rem;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--vc-card-accent, #d4af37);
-  margin: 0 0 10px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.vc-promo-card--legacy .vc-promo-card__eyebrow {
-  font-size: 0.6875rem;
-  color: #6b7280;
-  letter-spacing: 0.22em;
-}
-
-.vc-promo-card__hero-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-
-.vc-promo-card__hero-upto {
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--vc-card-accent, #ffffff);
-  margin-bottom: 4px;
-}
-
-.vc-promo-card--layout-ticket-ribbon .vc-promo-card__inner {
-  border-top: 3px solid var(--vc-card-accent, #f6d693);
-}
-
-.vc-promo-card--layout-ticket-ribbon .vc-promo-card__divider--bottom {
-  background: none;
-  height: 0;
-  border-top: 1.5px dashed var(--vc-code-border, rgba(255, 255, 255, 0.35));
-}
-
-.vc-promo-card__auto-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 11px 14px;
-  border-radius: 10px;
-  background: var(--vc-code-bg, rgba(255, 255, 255, 0.08));
-  border: 1px dashed var(--vc-code-border, rgba(255, 255, 255, 0.35));
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--vc-card-text, #ffffff);
-  text-align: center;
-}
-
-.vc-promo-card--layout-hero-badge .vc-promo-card__hero {
-  padding: 12px 26px;
-  border-radius: 12px;
-  background: var(--vc-code-bg, rgba(255, 255, 255, 0.08));
-  border: 1px solid var(--vc-code-border, rgba(255, 255, 255, 0.2));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.vc-promo-card--legacy .vc-promo-card__hero {
-  padding: 0;
-  border: none;
-  background: transparent;
-  box-shadow: none;
-}
-
-.vc-promo-card__hero {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-}
-
-.vc-promo-card__hero-main {
-  font-size: 4.1rem;
-  font-weight: 800;
-  line-height: 0.94;
-  letter-spacing: -0.04em;
-  font-variant-numeric: lining-nums tabular-nums;
-  color: var(--vc-card-accent, #ffffff);
-}
-
-.vc-promo-card--legacy .vc-promo-card__hero-main,
-.vc-promo-card--tpl-welcome .vc-promo-card__hero-main,
-.vc-promo-card--tpl-premium_sale .vc-promo-card__hero-main {
-  color: var(--vc-card-text, #111111);
-}
-
-.vc-promo-card__hero-unit {
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 1.48rem;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--vc-card-text, #ffffff);
-  opacity: 0.94;
-}
-
-.vc-promo-card--legacy .vc-promo-card__hero-unit {
-  color: #1f2937;
-}
-
-/* ---------------- Description ---------------- */
-.vc-promo-card__desc {
-  margin: 0 auto 6px;
-  max-width: 332px;
-  text-align: center;
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: 1.5;
-  color: var(--vc-card-muted, rgba(255, 255, 255, 0.86));
-  overflow-wrap: anywhere;
-}
-
-/* ---------------- Product Preview (Product Coupons) ---------------- */
-.vc-promo-card__product {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: var(--vc-code-bg, #f9fafb);
-  border: 1px solid var(--vc-border-subtle, #e5e7eb);
-  border-radius: 6px;
-  margin-top: 12px;
-}
-
-.vc-promo-card__product-thumb {
-  width: 56px;
-  height: 56px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: #ffffff;
-  border: 1px solid var(--vc-border-subtle, #e5e7eb);
-  flex-shrink: 0;
-}
-
-.vc-promo-card__product-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.vc-promo-card__product-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.vc-promo-card__product-cat {
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--vc-card-muted, #6b7280);
-  margin-bottom: 2px;
-}
-
-.vc-promo-card__product-title {
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--vc-card-text, #111827);
-  line-height: 1.3;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.vc-promo-card__product-price {
-  margin-top: 3px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--vc-card-text, #374151);
-}
-
-/* ---------------- Coupon Code Ticket Box ---------------- */
-.vc-promo-card__code-section {
-  text-align: center;
-}
-
-.vc-promo-card__code-label {
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--vc-card-muted, rgba(255, 255, 255, 0.78));
-  margin-bottom: 8px;
-}
-
-.vc-promo-card__code-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border: 1.5px dashed var(--vc-code-border, #1a1a1a);
-  background: var(--vc-code-bg, #fafafa);
-  border-radius: 6px;
-  padding: 7px 8px 7px 14px;
-}
-
-.vc-promo-card__code-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 1.02rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: var(--vc-card-text, #000000);
-  user-select: all;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 0.78;
+  letter-spacing: -0.06em;
+  color: var(--vc-poster-ghost, rgba(203, 213, 225, 0.13));
+  opacity: 1;
+  filter: blur(3.5px);
+  -webkit-filter: blur(3.5px);
+  transform: translate3d(0, 0, 0);
   white-space: nowrap;
 }
 
-.vc-promo-card__copy-btn {
-  border: none;
-  background: var(--vc-btn-bg, #000000);
-  color: var(--vc-btn-text, #ffffff);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  padding: 9px 14px;
-  border-radius: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: transform 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
+.vc-promo-poster__ghost--sm {
+  font-size: clamp(238px, 76vw, 318px);
 }
 
-.vc-promo-card__copy-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
+.vc-promo-poster__ghost--md {
+  font-size: clamp(176px, 54vw, 228px);
+  right: -6%;
+  top: 25%;
 }
 
-.vc-promo-card__copy-btn.is-copied {
-  background: #15803d;
-  color: #ffffff;
+.vc-promo-poster__ghost--lg {
+  font-size: clamp(128px, 39vw, 166px);
+  right: -4%;
+  top: 29%;
 }
 
-/* ---------------- Conditions & Validity ---------------- */
-.vc-promo-card__conditions {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
+.vc-promo-poster__ghost--xl {
+  font-size: clamp(92px, 28vw, 118px);
+  right: -2%;
+  top: 32%;
+}
+
+/* ---------- Minimal Top-Right Brand Mark (/favicon.svg) & Close ---------- */
+
+.vc-promo-poster__top-controls {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 5;
+  display: inline-flex;
   align-items: center;
-  gap: 6px 8px;
-  margin-top: 14px;
 }
 
-.vc-promo-card__pill {
-  display: inline-block;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  color: var(--vc-card-text, #111111);
-  background: var(--vc-pill-bg, rgba(255, 255, 255, 0.08));
-  border: 1px solid var(--vc-pill-border, rgba(255, 255, 255, 0.24));
-  padding: 4px 10px;
-  border-radius: 5px;
-  text-align: center;
-}
-
-.vc-promo-card__expiry {
-  flex-basis: 100%;
-  text-align: center;
-  margin-top: 2px;
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--vc-card-muted, rgba(255, 255, 255, 0.75));
-}
-
-/* ---------------- CTA Link ---------------- */
-.vc-promo-card__cta {
-  margin-top: 16px;
-  width: 100%;
+.vc-promo-poster__close {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--vc-poster-text, #ffffff);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  background: var(--vc-btn-bg, #000000);
-  color: var(--vc-btn-text, #ffffff);
-  text-decoration: none;
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  padding: 13px 18px;
-  border-radius: 5px;
-  transition: filter 0.18s ease, transform 0.18s ease;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
 }
 
-.vc-promo-card__cta:hover {
-  filter: brightness(1.06);
+.vc-promo-poster--light .vc-promo-poster__close {
+  border-color: rgba(13, 14, 18, 0.18);
+  background: rgba(13, 14, 18, 0.06);
+}
+
+.vc-promo-poster__close:hover {
+  transform: scale(1.06);
+  opacity: 0.92;
+}
+
+/* ---------- Inner Poster Canvas (Authentic Tall Poster Breathing Room) ---------- */
+
+.vc-promo-poster__inner {
+  position: relative;
+  z-index: 3;
+  padding: 28px 26px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 54px;
+  min-height: 474px;
+  box-sizing: border-box;
+}
+
+/* Typography Families (Admin Dropdown Support) */
+.vc-promo-poster__eyebrow,
+.vc-promo-poster__hero-number,
+.vc-promo-poster__off-word,
+.vc-promo-poster__pct-sign {
+  font-family: 'Arial Black', 'Segoe UI Black', var(--font-inter), 'Helvetica Neue', sans-serif;
+}
+
+.vc-promo-poster--font-editorial-serif .vc-promo-poster__eyebrow,
+.vc-promo-poster--font-editorial-serif .vc-promo-poster__hero-number,
+.vc-promo-poster--font-editorial-serif .vc-promo-poster__off-word {
+  font-family: Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.02em;
+}
+
+.vc-promo-poster--font-minimal-classic .vc-promo-poster__eyebrow,
+.vc-promo-poster--font-minimal-classic .vc-promo-poster__hero-number,
+.vc-promo-poster--font-minimal-classic .vc-promo-poster__off-word {
+  font-family: var(--font-inter), 'Helvetica Neue', Arial, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.vc-promo-poster--font-modern-sans .vc-promo-poster__eyebrow,
+.vc-promo-poster--font-modern-sans .vc-promo-poster__hero-number,
+.vc-promo-poster--font-modern-sans .vc-promo-poster__off-word {
+  font-family: 'Arial Black', var(--font-inter), 'Helvetica Neue', sans-serif;
+}
+
+/* Layout Style Variations (Admin Dropdown Support) */
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__hero-block,
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__lower-block {
+  text-align: center;
+  align-items: center;
+}
+
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__pills {
+  justify-content: center;
+}
+
+.vc-promo-poster--layout-minimal-split .vc-promo-poster__inner {
+  gap: 54px;
+}
+
+.vc-promo-poster--layout-editorial-banner .vc-promo-poster__lower-block {
+  border-top: 1px solid var(--vc-poster-pill-border);
+  padding-top: 14px;
+}
+
+/* ---------- Hero Stacked Poster Lockup (SALE / OFF% / 50) ---------- */
+
+.vc-promo-poster__hero-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-right: 58px;
+  max-width: 100%;
+}
+
+.vc-promo-poster__eyebrow {
+  font-size: clamp(42px, 11vw, 52px);
+  font-weight: 900;
+  line-height: 0.88;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  color: var(--vc-poster-accent, var(--vc-poster-text));
+  margin: 0 0 3px;
+  word-break: break-word;
+}
+
+.vc-promo-poster__eyebrow--medium {
+  font-size: clamp(21px, 5.6vw, 27px);
+  line-height: 1.06;
+  letter-spacing: 0.01em;
+  margin-bottom: 7px;
+}
+
+.vc-promo-poster__eyebrow--long {
+  font-size: clamp(17px, 4.4vw, 21px);
+  line-height: 1.12;
+  letter-spacing: 0.015em;
+  margin-bottom: 8px;
+}
+
+.vc-promo-poster__upto {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--vc-poster-muted);
+  margin: 5px 0 2px;
+}
+
+.vc-promo-poster__pct-lockup,
+.vc-promo-poster__alt-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+}
+
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__hero-block {
+  padding-right: 0;
+  padding-top: 26px;
+}
+
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__pct-lockup,
+.vc-promo-poster--layout-centered-poster .vc-promo-poster__alt-lockup {
+  align-items: center;
+}
+
+.vc-promo-poster__off-row {
+  display: inline-flex;
+  align-items: flex-end;
+  line-height: 0.88;
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+
+.vc-promo-poster__off-word {
+  font-size: clamp(46px, 12.2vw, 58px);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  color: var(--vc-poster-accent, var(--vc-poster-text));
+}
+
+.vc-promo-poster__pct-sign {
+  font-size: clamp(20px, 5vw, 24px);
+  font-weight: 900;
+  line-height: 0.9;
+  color: var(--vc-poster-accent, var(--vc-poster-text));
+  margin-left: 3px;
+  transform: translateY(-2px);
+}
+
+.vc-promo-poster__hero-number {
+  font-weight: 900;
+  line-height: 0.84;
+  letter-spacing: -0.045em;
+  color: var(--vc-poster-text);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.vc-promo-poster__hero-number--sm {
+  font-size: clamp(92px, 24vw, 114px);
+}
+
+.vc-promo-poster__hero-number--md {
+  font-size: clamp(68px, 18vw, 86px);
+}
+
+.vc-promo-poster__hero-number--lg {
+  font-size: clamp(48px, 12.5vw, 64px);
+  line-height: 0.88;
+}
+
+.vc-promo-poster__hero-number--xl {
+  font-size: clamp(36px, 9.4vw, 50px);
+  line-height: 0.92;
+}
+
+.vc-promo-poster__hero-number--alt {
+  margin-top: 4px;
+}
+
+.vc-promo-poster__alt-unit {
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--vc-poster-accent, var(--vc-poster-text));
+}
+
+/* ---------- Lower Poster Editorial Copy, Hairline Pills, Product & Code Bar ---------- */
+
+.vc-promo-poster__lower-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.vc-promo-poster__description {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.44;
+  color: var(--vc-poster-muted);
+  width: 100%;
+}
+
+.vc-promo-poster__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.vc-promo-poster__pill {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 5px 10px;
+  border-radius: 0;
+  border: 1px solid var(--vc-poster-pill-border);
+  background: var(--vc-poster-pill-bg);
+  color: var(--vc-poster-text);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+/* Product Preview Card inside Poster */
+.vc-promo-poster__product-card {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 0;
+  border: 1px solid var(--vc-poster-product-border);
+  background: var(--vc-poster-product-bg);
+  backdrop-filter: blur(8px);
+}
+
+.vc-promo-poster__product-thumb-link {
+  display: block;
+  width: 50px;
+  height: 60px;
+  border-radius: 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.vc-promo-poster__product-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.vc-promo-poster__product-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.vc-promo-poster__product-cat {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--vc-poster-muted);
+}
+
+.vc-promo-poster__product-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vc-promo-poster__product-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vc-poster-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-promo-poster__product-more {
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 0;
+  background: var(--vc-poster-pill-bg);
+  border: 1px solid var(--vc-poster-pill-border);
+  color: var(--vc-poster-text);
+  letter-spacing: 0.04em;
+}
+
+.vc-promo-poster__product-price {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--vc-poster-accent, var(--vc-poster-text));
+}
+
+/* Primary Collection / Product CTA */
+.vc-promo-poster__cta-wrap {
+  width: 100%;
+}
+
+.vc-promo-poster__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 14px;
+  border-radius: 0;
+  background: var(--vc-poster-btn-bg, #ffffff);
+  color: var(--vc-poster-btn-text, #111111);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.vc-promo-poster__cta:hover {
+  opacity: 0.94;
   transform: translateY(-1px);
 }
 
-/* ---------------- Mobile Preview / Mobile Storefront ---------------- */
-@media (max-width: 640px) {
-  .vc-promo-card {
-    max-width: 100%;
+.vc-promo-poster__cta--compact {
+  width: auto;
+  min-height: 32px;
+  padding: 7px 10px;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+/* Integrated Coupon Code Bar */
+.vc-promo-poster__code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 9px 8px 12px;
+  border-radius: 0;
+  background: var(--vc-poster-code-bg);
+  border: 1px solid var(--vc-poster-code-border);
+  backdrop-filter: blur(8px);
+}
+
+.vc-promo-poster__code-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.vc-promo-poster__code-label {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--vc-poster-muted);
+}
+
+.vc-promo-poster__code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--vc-poster-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-promo-poster__copy-btn {
+  flex-shrink: 0;
+  min-width: 80px;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 0;
+  background: var(--vc-poster-btn-bg, #ffffff);
+  color: var(--vc-poster-btn-text, #111111);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.vc-promo-poster__copy-btn:hover {
+  opacity: 0.93;
+  transform: translateY(-1px);
+}
+
+.vc-promo-poster__copy-btn--copied {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+/* Automatic Application Bar */
+.vc-promo-poster__auto-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: var(--vc-poster-code-bg);
+  border: 1px solid var(--vc-poster-code-border);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--vc-poster-text);
+  text-align: center;
+}
+
+.vc-promo-poster__auto-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--vc-poster-accent, var(--vc-poster-text));
+  flex-shrink: 0;
+}
+
+/* ---------- Mobile Preview (Admin Simulator) & Narrow Viewports ---------- */
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__inner {
+  padding: 22px 20px 18px;
+  min-height: 416px;
+  gap: 32px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__eyebrow {
+  font-size: 38px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__off-word {
+  font-size: 42px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__pct-sign {
+  font-size: 18px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__hero-number--sm {
+  font-size: 84px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__ghost {
+  filter: blur(2.5px);
+  -webkit-filter: blur(2.5px);
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__ghost--sm {
+  font-size: 224px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__ghost--md {
+  font-size: 168px;
+}
+
+.vc-promo-poster--preview-mobile .vc-promo-poster__hero-number--md {
+  font-size: 64px;
+}
+
+@media (max-width: 480px) {
+  .vc-promo-poster__ghost {
+    filter: blur(2.5px);
+    -webkit-filter: blur(2.5px);
   }
 
-  .vc-promo-card__inner {
-    padding: 24px 18px 22px;
+  .vc-promo-poster__ghost--sm {
+    font-size: 204px;
+    right: -12%;
+    top: 20%;
   }
 
-  .vc-promo-card--scalloped .vc-promo-card__inner {
-    padding-top: 30px;
-    padding-bottom: 28px;
+  .vc-promo-poster__ghost--md {
+    font-size: 152px;
+    right: -7%;
+    top: 25%;
   }
 
-  .vc-promo-card__hero-main,
-  .vc-promo-card--font-editorial-serif .vc-promo-card__hero-main,
-  .vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
-    font-size: 3.35rem;
+  .vc-promo-poster__top-controls {
+    top: 14px;
+    right: 14px;
   }
 
-  .vc-promo-card--font-bold-display .vc-promo-card__hero-main {
-    font-size: 3.6rem;
+  .vc-promo-poster__inner {
+    padding: 20px 16px 16px;
+    min-height: 364px;
+    gap: 22px;
   }
 
-  .vc-promo-card__hero-unit {
-    font-size: 1.22rem;
+  .vc-promo-poster__hero-block {
+    padding-right: 36px;
   }
 
-  .vc-promo-card__eyebrow {
-    font-size: 0.75rem;
+  .vc-promo-poster__eyebrow {
+    font-size: 32px;
+    line-height: 0.9;
+    margin-bottom: 3px;
   }
 
-  .vc-promo-card__desc {
-    font-size: 0.8125rem;
+  .vc-promo-poster__eyebrow.vc-promo-poster__eyebrow--medium {
+    font-size: 19px;
+    line-height: 1.06;
+    margin-bottom: 5px;
   }
 
-  .vc-promo-card__code-value {
-    font-size: 0.9rem;
+  .vc-promo-poster__eyebrow.vc-promo-poster__eyebrow--long {
+    font-size: clamp(14px, 3.8vw, 16px);
+    line-height: 1.12;
+    letter-spacing: 0.015em;
+    margin-bottom: 6px;
+  }
+
+  .vc-promo-poster__off-word {
+    font-size: 36px;
+  }
+
+  .vc-promo-poster__pct-sign {
+    font-size: 16px;
+  }
+
+  .vc-promo-poster__hero-number--sm {
+    font-size: 74px;
+  }
+
+  .vc-promo-poster__hero-number--md {
+    font-size: 56px;
+  }
+
+  .vc-promo-poster__hero-number--lg {
+    font-size: 39px;
+  }
+
+  .vc-promo-poster__hero-number--xl {
+    font-size: 31px;
+  }
+
+  .vc-promo-poster__description {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .vc-promo-poster__pill {
+    padding: 5px 7px;
+    font-size: 8.5px;
+    letter-spacing: 0.055em;
+  }
+
+  .vc-promo-poster__code-value {
+    font-size: 13.5px;
+  }
+
+  .vc-promo-poster__copy-btn {
+    min-width: 72px;
+    padding: 0 10px;
+  }
+
+  .vc-promo-poster__product-card {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+
+  .vc-promo-poster__product-thumb-link {
+    width: 44px;
+    height: 52px;
+    grid-row: span 2;
+  }
+
+  .vc-promo-poster__cta--compact {
+    grid-column: 2;
+    width: 100%;
+    justify-content: center;
   }
 }
 
-/* Mobile live-preview explicit compactness even on Desktop Admin screens */
-.vc-promo-card--preview-mobile .vc-promo-card__inner {
-  padding: 22px 16px 20px;
-}
-
-.vc-promo-card--preview-mobile.vc-promo-card--scalloped .vc-promo-card__inner {
-  padding-top: 28px;
-  padding-bottom: 26px;
-}
-
-.vc-promo-card--preview-mobile .vc-promo-card__hero-main,
-.vc-promo-card--preview-mobile.vc-promo-card--font-editorial-serif .vc-promo-card__hero-main,
-.vc-promo-card--preview-mobile.vc-promo-card--font-minimal-classic .vc-promo-card__hero-main {
-  font-size: 3.15rem;
-}
-
-.vc-promo-card--preview-mobile.vc-promo-card--font-bold-display .vc-promo-card__hero-main {
-  font-size: 3.35rem;
-}
-
-.vc-promo-card--preview-mobile .vc-promo-card__hero-unit {
-  font-size: 1.15rem;
-}
-
-.vc-promo-card--preview-mobile .vc-promo-card__eyebrow {
-  font-size: 0.74rem;
-}
-
-/* ---------------- Reduced Motion Accessibility ---------------- */
 @media (prefers-reduced-motion: reduce) {
-  .vc-promo-card,
-  .vc-promo-card--closing,
-  .vc-promo-card__close,
-  .vc-promo-card__copy-btn,
-  .vc-promo-card__cta {
-    animation: none !important;
+  .vc-promo-poster,
+  .vc-promo-poster__close,
+  .vc-promo-poster__cta,
+  .vc-promo-poster__copy-btn {
     transition: none !important;
   }
 }

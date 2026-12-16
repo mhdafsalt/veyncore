@@ -88,23 +88,23 @@ export const PROMOTIONAL_TEMPLATES = [
   {
     id: 'seasonal_premium',
     name: 'Seasonal Premium',
-    category: 'Configurable Seasonal',
-    tagline: 'Deep heritage burgundy voucher ticket — customize colors & seasonal copy',
-    defaultTitle: 'SEASONAL EVENT',
-    defaultDescription: 'Celebrate this season with curated VEYNCORE styles and objects.',
-    bgColor: '#6D0D1A',
-    bgSecondary: '#480610',
-    accentColor: '#F6D693',
-    secondaryAccent: '#F4C7CC',
+    category: 'Campaign Poster Red',
+    tagline: 'Bold campaign crimson poster, crisp white stacked typography & blurred depth mark',
+    defaultTitle: 'SEASONAL SALE',
+    defaultDescription: 'Limited-time VEYNCORE drop offer valid on eligible styles.',
+    bgColor: '#C80808',
+    bgSecondary: '#8E0202',
+    accentColor: '#FFFFFF',
+    secondaryAccent: '#FECACA',
     textColor: '#FFFFFF',
-    mutedTextColor: '#FCE7EA',
-    codeBg: 'rgba(255, 255, 255, 0.12)',
-    codeBorder: 'rgba(246, 214, 147, 0.58)',
+    mutedTextColor: 'rgba(255, 255, 255, 0.88)',
+    codeBg: 'rgba(0, 0, 0, 0.22)',
+    codeBorder: 'rgba(255, 255, 255, 0.42)',
     buttonBg: '#FFFFFF',
-    buttonText: '#6D0D1A',
-    fontStyle: 'minimal-classic',
-    layoutStyle: 'ticket-ribbon',
-    swatches: ['#6D0D1A', '#F6D693', '#FFFFFF'],
+    buttonText: '#B80606',
+    fontStyle: 'bold-display',
+    layoutStyle: 'minimal-split',
+    swatches: ['#C80808', '#FFFFFF', '#8E0202'],
   },
 ];
 
@@ -319,6 +319,41 @@ export const hexToRgba = (hex, alpha = 1) => {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
+export const resolveWatermarkColor = (bgHex) => {
+  const safe = normalizeHex(bgHex, '#C80808').slice(1);
+  const r = parseInt(safe.slice(0, 2), 16);
+  const g = parseInt(safe.slice(2, 4), 16);
+  const b = parseInt(safe.slice(4, 6), 16);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const saturation = max === 0 ? 0 : (max - min) / max;
+  const luminance = getHexLuminance(`#${safe}`);
+
+  if (luminance > 0.42) {
+    const isWarmLight = r - b > 14;
+    return isWarmLight ? 'rgba(110, 102, 92, 0.095)' : 'rgba(100, 116, 139, 0.10)';
+  }
+
+  if (luminance < 0.045 && (saturation < 0.35 || max - min < 16)) {
+    return 'rgba(148, 163, 184, 0.13)';
+  }
+
+  if (r > g + 55 && r > b + 55) {
+    return 'rgba(203, 213, 225, 0.13)';
+  }
+
+  if (b > r + 25 && b >= g) {
+    return 'rgba(148, 163, 184, 0.14)';
+  }
+
+  const neutralBase = luminance < 0.18 ? 203 : 71;
+  const mixR = Math.round(r * 0.2 + neutralBase * 0.8);
+  const mixG = Math.round(g * 0.2 + neutralBase * 0.8);
+  const mixB = Math.round(b * 0.2 + (neutralBase + 12) * 0.8);
+  const alpha = luminance < 0.18 ? 0.13 : 0.12;
+  return `rgba(${mixR}, ${mixG}, ${mixB}, ${alpha})`;
+};
+
 export const getTemplateById = (id) => {
   const clean = String(id || '').trim();
   if (TEMPLATE_MAP[clean]) return TEMPLATE_MAP[clean];
@@ -343,27 +378,28 @@ export const resolveEffectiveOfferDesign = (coupon) => {
 
   if (!hasExplicitVisualDesign) {
     return {
-      isLegacyMonochrome: true,
+      isLegacyMonochrome: false,
       templateId: 'legacy',
-      templateName: 'Classic VEYNCORE',
-      bgColor: '#FFFFFF',
-      bgSecondary: '#F8F8F8',
-      accentColor: '#000000',
-      secondaryAccent: '#404040',
-      textColor: '#000000',
-      mutedTextColor: '#525252',
-      codeBg: '#FAFAFA',
-      codeBorder: '#1A1A1A',
-      buttonBg: '#000000',
-      buttonText: '#FFFFFF',
-      fontStyle: 'modern-sans',
-      layoutStyle: 'hero-badge',
+      templateName: 'Campaign Poster Red',
+      bgColor: '#C80808',
+      bgSecondary: '#8E0202',
+      accentColor: '#FFFFFF',
+      secondaryAccent: '#FECACA',
+      textColor: '#FFFFFF',
+      mutedTextColor: 'rgba(255, 255, 255, 0.88)',
+      codeBg: 'rgba(0, 0, 0, 0.22)',
+      codeBorder: 'rgba(255, 255, 255, 0.42)',
+      buttonBg: '#FFFFFF',
+      buttonText: '#B80606',
+      ghostColor: resolveWatermarkColor('#C80808'),
+      fontStyle: 'bold-display',
+      layoutStyle: 'minimal-split',
       promoImage: '',
-      isLight: true,
+      isLight: false,
     };
   }
 
-  const matchedTemplate = getTemplateById(rawTemplateId) || TEMPLATE_MAP.veyncore_signature;
+  const matchedTemplate = getTemplateById(rawTemplateId) || TEMPLATE_MAP.seasonal_premium;
 
   const bgColor = normalizeHex(rawDesign.bgColor, matchedTemplate.bgColor);
   const isLight = isLightSurface(bgColor);
@@ -372,7 +408,14 @@ export const resolveEffectiveOfferDesign = (coupon) => {
       ? matchedTemplate.bgSecondary
       : shiftHexBrightness(bgColor, isLight ? -0.07 : -0.25);
 
-  const accentColor = normalizeHex(rawDesign.accentColor, matchedTemplate.accentColor);
+  const hasBgOverride = Boolean(normalizeHex(rawDesign.bgColor, ''));
+  const hasAccentOverride = Boolean(normalizeHex(rawDesign.accentColor, ''));
+
+  const baseAccent = normalizeHex(rawDesign.accentColor, matchedTemplate.accentColor);
+  const accentColor =
+    hasBgOverride && !hasAccentOverride && isLightSurface(bgColor) === isLightSurface(baseAccent)
+      ? getContrastText(bgColor)
+      : baseAccent;
   const textColor = normalizeHex(
     rawDesign.textColor,
     rawDesign.bgColor ? getContrastText(bgColor) : matchedTemplate.textColor
@@ -387,15 +430,20 @@ export const resolveEffectiveOfferDesign = (coupon) => {
 
   const promoImage = String(rawDesign.promoImage || '').trim();
 
-  const hasBgOverride = Boolean(normalizeHex(rawDesign.bgColor, ''));
-  const hasAccentOverride = Boolean(normalizeHex(rawDesign.accentColor, ''));
-
   const buttonBg = hasBgOverride || hasAccentOverride
     ? accentColor
     : matchedTemplate.buttonBg;
   const buttonText = hasBgOverride || hasAccentOverride
-    ? getContrastText(accentColor)
+    ? getContrastText(accentColor) === accentColor
+      ? bgColor
+      : getContrastText(accentColor)
     : matchedTemplate.buttonText;
+  const safeButtonText =
+    buttonBg === '#FFFFFF' && isLightSurface(bgColor)
+      ? '#111111'
+      : buttonBg === '#FFFFFF'
+      ? bgColor
+      : buttonText;
 
   return {
     isLegacyMonochrome: false,
@@ -407,16 +455,17 @@ export const resolveEffectiveOfferDesign = (coupon) => {
     secondaryAccent: matchedTemplate.secondaryAccent || accentColor,
     textColor,
     mutedTextColor: hasBgOverride || normalizeHex(rawDesign.textColor, '')
-      ? hexToRgba(textColor, 0.82)
+      ? hexToRgba(textColor, 0.84)
       : matchedTemplate.mutedTextColor,
     codeBg: hasBgOverride
       ? isLight
         ? 'rgba(0, 0, 0, 0.06)'
-        : 'rgba(255, 255, 255, 0.11)'
+        : 'rgba(0, 0, 0, 0.22)'
       : matchedTemplate.codeBg,
-    codeBorder: hasAccentOverride ? hexToRgba(accentColor, 0.65) : matchedTemplate.codeBorder,
+    codeBorder: hasAccentOverride ? hexToRgba(accentColor, 0.55) : matchedTemplate.codeBorder,
     buttonBg,
-    buttonText,
+    buttonText: safeButtonText,
+    ghostColor: resolveWatermarkColor(bgColor),
     fontStyle,
     layoutStyle,
     promoImage,
@@ -464,12 +513,12 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
   const eyebrowText =
     cleanEyebrowCandidate ||
     (coupon.couponType === 'bogo'
-      ? 'BUY X GET Y OFFER'
+      ? 'BOGO'
       : coupon.couponType === 'tiered'
-      ? 'TIERED VOLUME SAVINGS'
+      ? 'TIERED'
       : coupon.firstOrderOnly || coupon.couponType === 'first_order'
-      ? 'FIRST ORDER EXCLUSIVE'
-      : 'YOUR EXCLUSIVE OFFER');
+      ? 'FIRST ORDER'
+      : 'SALE');
 
   let heroMainText = '';
   let heroUnitText = '';
@@ -544,8 +593,20 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
     safeCollectionLabel;
 
   const conditionPills = [];
-  if (coupon.couponType === 'category' && category?.name) {
-    conditionPills.push(`CATEGORY: ${category.mainCategory} • ${category.name}`);
+  if (coupon.couponType === 'category') {
+    const targetCatNames =
+      Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
+        ? coupon.targetCategories
+            .map((c) => String(c.categoryName || c.categorySlug || '').trim())
+            .filter(Boolean)
+        : [];
+    if (category?.name) {
+      const mainLabel = category.mainCategory ? `${category.mainCategory} · ` : '';
+      const extraSuffix = targetCatNames.length > 1 ? ` (+${targetCatNames.length - 1})` : '';
+      conditionPills.push(`CATEGORY: ${mainLabel}${category.name}${extraSuffix}`.toUpperCase());
+    } else if (targetCatNames.length > 0) {
+      conditionPills.push(`CATEGORY: ${targetCatNames.join(', ').toUpperCase()}`);
+    }
   } else if (safeCollectionLabel && String(coupon.customOfferDescription || '').trim()) {
     conditionPills.push(safeCollectionLabel);
   }
@@ -574,11 +635,13 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
   if (coupon.expiryDate) {
     const dt = new Date(coupon.expiryDate);
     if (!Number.isNaN(dt.getTime())) {
-      expiryLabel = `Valid until ${dt.toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })}`;
+      expiryLabel = `VALID UNTIL: ${dt
+        .toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+        .toUpperCase()}`;
     }
   }
 

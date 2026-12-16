@@ -23,7 +23,6 @@ export const CUSTOM_OFFER_TEMPLATES = PROMOTIONAL_TEMPLATES.map((t) => ({
 
 const PROMOTION_TYPES = [
   { value: 'percentage', label: 'Percentage Discount (% OFF)', group: 'Standard Coupons' },
-  { value: 'fixed', label: 'Fixed Amount Discount (₹ OFF)', group: 'Standard Coupons' },
   { value: 'category', label: 'Category-Based Discount', group: 'Standard Coupons' },
   { value: 'product', label: 'Product-Specific Discount', group: 'Standard Coupons' },
   { value: 'cart_value', label: 'Cart Value-Based Discount', group: 'Standard Coupons' },
@@ -279,12 +278,14 @@ export default function CouponModal({
     if (isEdit && couponData) {
       const cType = PROMOTION_TYPES.some((t) => t.value === couponData.couponType)
         ? couponData.couponType
-        : 'cart_value';
+        : couponData.couponType === 'fixed'
+          ? 'percentage'
+          : 'cart_value';
 
       setApplicationMode(couponData.applicationMode === 'automatic' ? 'automatic' : 'code');
       setCode(couponData.code || '');
       setCouponType(cType);
-      setDiscountType(couponData.discountType || 'percentage');
+      setDiscountType('percentage');
       setDiscountValue(String(couponData.discountValue ?? '10'));
       setCustomOfferTitle(String(couponData.customOfferTitle || '').trim());
       setCustomOfferDescription(String(couponData.customOfferDescription || '').trim());
@@ -444,7 +445,7 @@ export default function CouponModal({
       setIsProductDropdownOpen(false);
       setCustomOfferTitle('');
       setCustomOfferDescription('');
-      setMarketingEyebrow('');
+      setMarketingEyebrow('SALE');
       setEligibleCollectionLabel('');
       setMarketingDisplayStyle('auto');
       setServerMarketingPreview(null);
@@ -473,7 +474,7 @@ export default function CouponModal({
       setStartDate('');
       setExpiryDate('');
       setShowAsFloatingOffer(false);
-      setCustomOfferTemplate('veyncore_signature');
+      setCustomOfferTemplate('seasonal_premium');
       setDesignBgColor('');
       setDesignAccentColor('');
       setDesignTextColor('');
@@ -498,8 +499,7 @@ export default function CouponModal({
 
   const handleSelectCouponType = (nextType) => {
     setCouponType(nextType);
-    if (nextType === 'percentage') setDiscountType('percentage');
-    if (nextType === 'fixed') setDiscountType('fixed');
+    setDiscountType('percentage');
     if (nextType === 'first_order') setFirstOrderOnly(true);
     if (nextType === 'bogo' || nextType === 'tiered') {
       // Automatic default feels natural for quantity promos while keeping manual code option open
@@ -698,6 +698,7 @@ export default function CouponModal({
     return {
       code: (code || 'VEYN20').toUpperCase(),
       couponType,
+      targetCategories: couponType === 'category' ? selectedCategories : [],
       applicationMode,
       marketingEyebrow,
       eligibleCollectionLabel,
@@ -779,6 +780,7 @@ export default function CouponModal({
     tierBasis,
     tierScope,
     tiers,
+    selectedCategories,
     expiryDate,
   ]);
 
@@ -1147,7 +1149,7 @@ export default function CouponModal({
                 <div className="admin-coupon-row">
                   <div className="admin-form-group">
                     <label className="admin-form-label">
-                      {couponType === 'custom' ? 'Campaign Title *' : 'Campaign Eyebrow (Optional)'}
+                      {couponType === 'custom' ? 'Poster Top Headline *' : 'Poster Top Headline'}
                     </label>
                     <input
                       type="text"
@@ -1161,12 +1163,12 @@ export default function CouponModal({
                           setCustomOfferTitle('');
                         }
                       }}
-                      placeholder="e.g. SEASONAL ARCHIVE or MEMBERS PRIVÉ"
+                      placeholder="e.g. SALE, DROP, FLASH, ARCHIVE"
                       maxLength={60}
                       required={couponType === 'custom'}
                     />
                     <span className="admin-coupon-field-hint">
-                      Non-numeric label only — discount numbers are calculated automatically.
+                      Text shown at the top of the campaign poster above OFF % (defaults to SALE if blank).
                     </span>
                   </div>
                   <div className="admin-form-group">
@@ -1226,27 +1228,24 @@ export default function CouponModal({
                       <label className="admin-form-label">Discount Format *</label>
                       <select
                         className="admin-form-select"
-                        value={discountType}
-                        disabled={couponType === 'percentage' || couponType === 'fixed'}
-                        onChange={(e) => setDiscountType(e.target.value)}
+                        value="percentage"
+                        onChange={() => setDiscountType('percentage')}
+                        disabled
                       >
                         <option value="percentage">Percentage (% OFF)</option>
-                        <option value="fixed">Fixed Amount (₹ OFF)</option>
                       </select>
                     </div>
 
                     <div className="admin-form-group">
-                      <label className="admin-form-label">
-                        {discountType === 'percentage' ? 'Discount Percentage (%) *' : 'Fixed Discount Amount (₹) *'}
-                      </label>
+                      <label className="admin-form-label">Discount Percentage (%) *</label>
                       <input
                         type="number"
                         className="admin-form-input"
                         value={discountValue}
                         onChange={(e) => setDiscountValue(e.target.value)}
                         min="0.01"
-                        max={discountType === 'percentage' ? '100' : undefined}
-                        step={discountType === 'percentage' ? '0.5' : '1'}
+                        max="100"
+                        step="any"
                         required
                       />
                     </div>
@@ -2155,11 +2154,62 @@ export default function CouponModal({
                   conditionPills={previewDisplayProps.conditionPills}
                   expiryLabel={previewDisplayProps.expiryLabel}
                   isUpTo={previewDisplayProps.isUpTo}
+                  additionalProductCount={
+                    couponType === 'product' ? Math.max(0, selectedProducts.length - 1) : 0
+                  }
                 />
               </div>
               <p className="admin-coupon-preview-caption">
                 Matches the live customer Floating Offer widget 1:1.
               </p>
+
+              <div className="admin-coupon-preview-quickedit">
+                <label className="admin-form-label" htmlFor="preview-poster-headline-input">
+                  Poster Top Headline
+                </label>
+                <input
+                  id="preview-poster-headline-input"
+                  type="text"
+                  className="admin-form-input"
+                  value={couponType === 'custom' ? customOfferTitle : marketingEyebrow || customOfferTitle}
+                  onChange={(e) => {
+                    if (couponType === 'custom') {
+                      setCustomOfferTitle(e.target.value);
+                    } else {
+                      setMarketingEyebrow(e.target.value);
+                      setCustomOfferTitle('');
+                    }
+                  }}
+                  placeholder="SALE"
+                  maxLength={60}
+                />
+                <div className="admin-coupon-quick-chips" role="group" aria-label="Quick headline presets">
+                  {['SALE', 'DROP', 'FLASH', 'ARCHIVE', 'EXCLUSIVE'].map((preset) => {
+                    const currentVal = String(
+                      couponType === 'custom' ? customOfferTitle : marketingEyebrow || customOfferTitle || 'SALE'
+                    )
+                      .trim()
+                      .toUpperCase();
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`admin-coupon-quick-chip ${currentVal === preset ? 'is-active' : ''}`}
+                        onClick={() => {
+                          if (couponType === 'custom') {
+                            setCustomOfferTitle(preset);
+                          } else {
+                            setMarketingEyebrow(preset);
+                            setCustomOfferTitle('');
+                          }
+                        }}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 

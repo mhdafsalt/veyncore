@@ -103,10 +103,10 @@ export default function RootLayout({ children }) {
           href="/images/veyncoreLogo_black.svg"
           fetchPriority="high"
         />
-        {/* Single non-render-blocking Google Fonts stylesheet (Inter 400-700) */}
+        {/* Single non-render-blocking Google Fonts stylesheet (Inter 400-900) */}
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
         />
         {/* Schema.org Organization and WebSite Structured Data */}
         <script

@@ -253,8 +253,8 @@
 
 .vc-offer-modal-shell {
   width: 100%;
-  max-width: 400px;
-  filter: drop-shadow(0 24px 52px rgba(0, 0, 0, 0.42));
+  max-width: 378px;
+  filter: drop-shadow(0 30px 58px rgba(0, 0, 0, 0.52));
   animation: vcOfferSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -717,7 +717,7 @@
   }
 
   .vc-offer-modal-backdrop {
-    padding: 16px;
+    padding: 20px 16px;
   }
 
   .vc-offer-modal-shell {

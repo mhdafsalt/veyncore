@@ -1143,6 +1143,48 @@
   line-height: 1.4;
 }
 
+.admin-coupon-preview-quickedit {
+  margin-top: 8px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-coupon-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-coupon-quick-chip {
+  padding: 4px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.admin-coupon-quick-chip:hover {
+  border-color: #0f172a;
+  color: #0f172a;
+}
+
+.admin-coupon-quick-chip.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
 .admin-coupon-template-badge {
   display: inline-block;
   align-self: flex-start;

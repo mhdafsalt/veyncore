@@ -634,6 +634,16 @@ export default function FloatingOfferWidget() {
               conditionPills={displayProps.conditionPills}
               expiryLabel={displayProps.expiryLabel}
               isUpTo={displayProps.isUpTo}
+              additionalProductCount={Math.max(
+                0,
+                (Number(
+                  marketingSummary?.eligibleProductCount ??
+                    coupon?.eligibleProductCount ??
+                    (Array.isArray(coupon?.targetProductIds)
+                      ? coupon.targetProductIds.length
+                      : 0)
+                ) || 0) - 1
+              )}
             />
           </div>
         </div>
