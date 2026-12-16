@@ -239,16 +239,16 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
 
 
             
-          {/* Bottom Legal & Social Row */}
+          {/* Bottom Legal Row */}
           <div className="modern-footer__bottom">
             <div className="modern-footer__legal">
               <p className="modern-footer__copy">
-                &copy; {new Date().getFullYear()}, <strong>VEYNCORE</strong>.
+                <span>&copy; {new Date().getFullYear()}</span>
+                <strong className="modern-footer__copy-brand">VEYNCORE</strong>
+                <span className="modern-footer__legal-sep" aria-hidden="true" />
+                <span className="modern-footer__tagline">IDENTITY RUNS DEEP.</span>
               </p>
-              <p className="modern-footer__tagline">IDENTITY RUNS DEEP.</p>
             </div>
-
-           
           </div>
         </div>
       </div>
