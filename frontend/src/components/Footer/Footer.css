@@ -1,23 +1,16 @@
 /* ==========================================================================
-   Modern Streetwear Luxury Footer - Pure Native CSS (White Background)
-   Humanized Semantic Classnames (Strictly No Tailwind / No TypeScript)
-   Designed for VEYNCORE High-End Streetwear & Tailored Raw Denim
+   VEYNCORE Editorial Minimal Footer (Pure White Surface)
    ========================================================================== */
 
 .modern-footer {
   width: 100%;
   background-color: #ffffff;
-  color: #000000;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  color: #111111;
+  font-family: var(--font-inter, 'Inter'), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   position: relative;
-  overflow: hidden;
-  border-top: none !important;
+  overflow-x: hidden;
+  border-top: 1px solid #f0f0f2;
   contain: layout;
-}
-
-.modern-footer:has(.image-banner),
-.product-page-wrapper .modern-footer {
-  border-top: none !important;
 }
 
 .modern-footer * {
@@ -26,523 +19,315 @@
 
 .modern-footer__container {
   width: 100%;
-  max-width: 1440px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 32px;
+}
+
+.modern-footer__surface {
+  padding: 52px 0 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
 }
 
 /* --------------------------------------------------------------------------
-   1. Value Pillars / Trust Highlights
+   Main Upper Grid: Brand + Newsletter (Left) & Links (Right)
    -------------------------------------------------------------------------- */
-.modern-footer__features-wrapper {
-  width: 100%;
-  padding: 40px 0;
-  border-bottom: 1px solid #f0f0f0;
-  background-color: #ffffff;
-}
-
-.modern-footer__features-grid {
+.modern-footer__main {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  align-items: start;
+  gap: 48px 80px;
 }
 
-.modern-footer__feature-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  transition: transform 0.2s ease;
-}
-
-.modern-footer__feature-card:hover {
-  transform: translateY(-2px);
-}
-
-.modern-footer__feature-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background-color: #f7f7f8;
-  border: 1px solid #e5e5e7;
-  color: #000000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.modern-footer__feature-card:hover .modern-footer__feature-icon {
-  background-color: #000000;
-  color: #ffffff;
-  border-color: #000000;
-}
-
-.modern-footer__feature-content {
+.modern-footer__brand-col {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  min-width: 0;
 }
 
-.modern-footer__feature-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #000000;
+.modern-footer__logo-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  margin-bottom: 24px;
 }
 
-.modern-footer__feature-desc {
-  margin: 0;
-  font-size: 12px;
-  color: #666666;
+.modern-footer__logo-img {
+  height: 20px;
+  width: auto;
+  max-width: 170px;
+  display: block;
+  object-fit: contain;
+}
+
+.modern-footer__newsletter {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.modern-footer__heading {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: #09090b;
+}
+
+.modern-footer__subtext {
+  margin: 0 0 20px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: #71717a;
+}
+
+.modern-footer__form {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+
+.modern-footer__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  background-color: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: #09090b;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.modern-footer__input::placeholder {
+  color: #71717a;
+}
+
+.modern-footer__input:focus {
+  border-color: #111111;
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.06);
+}
+
+.modern-footer__input--error {
+  border-color: #dc2626;
+}
+
+.modern-footer__submit {
+  flex: 0 0 auto;
+  height: 46px;
+  padding: 0 22px;
+  background-color: #111111;
+  color: #ffffff;
+  border: 1px solid #111111;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, transform 0.16s ease;
+}
+
+.modern-footer__submit:hover {
+  background-color: #000000;
+}
+
+.modern-footer__submit:active {
+  transform: translateY(1px);
+}
+
+.modern-footer__feedback {
+  margin: 10px 0 0;
+  font-size: 12.5px;
   line-height: 1.4;
 }
 
-/* --------------------------------------------------------------------------
-   2. VIP Drop Newsletter Section
-   -------------------------------------------------------------------------- */
-.modern-footer__newsletter-wrapper {
-  width: 100%;
-  padding: 56px 0;
-  border-bottom: 1px solid #f0f0f0;
-  background-color: #fafafb;
+.modern-footer__feedback--error {
+  color: #dc2626;
 }
 
-.modern-footer__newsletter-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 40px;
-}
-
-.modern-footer__newsletter-copy {
-  max-width: 540px;
-}
-
-.modern-footer__newsletter-tag {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #666666;
-  margin-bottom: 8px;
-}
-
-.modern-footer__newsletter-heading {
-  margin: 0 0 10px;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #000000;
-  line-height: 1.2;
-}
-
-.modern-footer__newsletter-subtext {
-  margin: 0;
-  font-size: 14px;
-  color: #666666;
-  line-height: 1.6;
-}
-
-.modern-footer__newsletter-form-container {
-  width: 100%;
-  max-width: 480px;
-  flex-shrink: 0;
-}
-
-.modern-footer__newsletter-form {
-  display: flex;
-  position: relative;
-  width: 100%;
-  border-radius: 4px;
-  overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-}
-
-.modern-footer__newsletter-input {
-  width: 100%;
-  height: 52px;
-  padding: 0 18px;
-  background-color: #ffffff;
-  border: 1px solid #d4d4d8;
-  border-right: none;
-  border-radius: 4px 0 0 4px;
-  color: #000000;
-  font-size: 14px;
-  outline: none;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
-}
-
-.modern-footer__newsletter-input::placeholder {
-  color: #888888;
-}
-
-.modern-footer__newsletter-input:focus {
-  border-color: #000000;
-}
-
-.modern-footer__newsletter-button {
-  height: 52px;
-  padding: 0 24px;
-  background-color: #000000;
-  color: #ffffff;
-  border: 1px solid #000000;
-  border-radius: 0 4px 4px 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-
-.modern-footer__newsletter-button:hover {
-  background-color: #262626;
-  border-color: #262626;
-  transform: translateY(-1px);
-}
-
-.modern-footer__newsletter-success {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 18px;
-  background-color: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: 4px;
-  color: #059669;
-  font-size: 14px;
-  font-weight: 600;
+.modern-footer__feedback--success {
+  color: #166534;
 }
 
 /* --------------------------------------------------------------------------
-   2. Collapsible Footer Accordion Navigation (QUICK LINKS, POLICIES, CHANNELS)
-   Positioned directly at the top of the Monumental Monogram Banner
+   2-Column Minimalist Policy & Care Links
    -------------------------------------------------------------------------- */
-.modern-footer__nav-wrapper {
-  width: 100%;
-  padding: 16px 0 8px;
-  background-color: #ffffff;
-  border-top: none !important;
+.modern-footer__links-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(140px, 210px));
+  justify-content: end;
+  gap: 14px 48px;
+  padding-top: 44px;
 }
 
-.product-page-wrapper .modern-footer__nav-wrapper {
-  border-top: none !important;
-}
-
-.modern-footer__accordions {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.modern-footer__accordion {
-  width: 100%;
-  border-top: 1px solid #e5e5e5;
-}
-
-.modern-footer__accordion:last-child {
-  border-bottom: 1px solid #e5e5e5;
-}
-
-.modern-footer__accordion-trigger {
-  width: 100%;
-  background: transparent;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 0;
-  cursor: pointer;
-  text-align: left;
-  user-select: none;
-}
-
-.modern-footer__accordion-title {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #111111;
-  transition: color 0.2s ease;
-}
-
-.modern-footer__accordion-trigger:hover .modern-footer__accordion-title {
-  color: #000000;
-}
-
-.modern-footer__accordion-chevron {
-  color: #111111;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  flex-shrink: 0;
-}
-
-.modern-footer__accordion-chevron--rotated {
-  transform: rotate(180deg);
-}
-
-.modern-footer__accordion-content {
-  padding-bottom: 20px;
-  animation: footerAccordionFade 0.22s ease-out;
-}
-
-@keyframes footerAccordionFade {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.modern-footer__accordion-list {
+.modern-footer__link-col {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-.modern-footer__accordion-link {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #666666;
-  text-decoration: none;
-  transition: color 0.18s ease;
+.modern-footer__link-item {
+  margin: 0;
+  padding: 0;
+}
+
+.modern-footer__link {
   display: inline-block;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #52525b;
+  text-decoration: none;
+  transition: color 0.16s ease;
 }
 
-.modern-footer__accordion-link:hover {
-  color: #000000;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.modern-footer__link:hover {
+  color: #09090b;
 }
 
-/* Channels Social & Contact Icons */
-.modern-footer__channels-icons {
+/* --------------------------------------------------------------------------
+   Bottom Hairline Legal & Channels Bar
+   -------------------------------------------------------------------------- */
+.modern-footer__bottom {
+  padding-top: 24px;
+  border-top: 1px solid #ececee;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
   flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 4px;
 }
 
-.modern-footer__channel-icon-btn {
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  border: 1px solid #e5e5e5;
-  background-color: #ffffff;
+.modern-footer__legal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modern-footer__copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #71717a;
+}
+
+.modern-footer__copy strong {
+  font-weight: 500;
   color: #111111;
+}
+
+.modern-footer__tagline {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  color: #71717a;
+}
+
+.modern-footer__socials {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.modern-footer__social-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: #71717a;
   text-decoration: none;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: color 0.16s ease, transform 0.16s ease;
 }
 
-.modern-footer__channel-icon-btn:hover {
-  background-color: #000000;
-  color: #ffffff;
-  border-color: #000000;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
-}
-
-.modern-footer__channel-icon-btn:active {
-  transform: translateY(0);
+.modern-footer__social-link:hover {
+  color: #09090b;
+  transform: translateY(-1px);
 }
 
 /* --------------------------------------------------------------------------
-   3. Monumental Brand Banner (Subtle Luxury Fashion Watermark)
+   Tablet & Mobile Responsive
    -------------------------------------------------------------------------- */
-.modern-footer__banner-wrapper {
-  width: 100%;
-  padding: 36px 0 24px;
-  overflow: hidden;
-  user-select: none;
-  background-color: #ffffff;
-  border-top: none;
-}
-
-.modern-footer__monogram {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.modern-footer__monogram-img {
-  width: 80%;
-  max-width: 80%;
-  aspect-ratio: 2798 / 369;
-  height: auto;
-  display: block;
-  object-fit: contain;
-  user-select: none;
-  pointer-events: none;
-  transition: opacity 0.3s ease;
-}
-
-.modern-footer:hover .modern-footer__monogram-img {
-  opacity: 0.85;
-}
-
-/* --------------------------------------------------------------------------
-   5. Bottom Legal Bar
-   -------------------------------------------------------------------------- */
-.modern-footer__bottom-wrapper {
-  width: 100%;
-  padding: 24px 0 32px;
-  border-top: 1px solid #f0f0f0;
-  background-color: #ffffff;
-}
-
-.modern-footer__bottom-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  text-align: center;
-}
-
-.modern-footer__bottom-left,
-.modern-footer__bottom-right {
-  display: flex;
-  align-items: center;
-  flex: 1;
-}
-
-.modern-footer__bottom-left {
-  justify-content: flex-start;
-}
-
-.modern-footer__bottom-right {
-  justify-content: flex-end;
-}
-
-.modern-footer__bottom-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 2;
-  text-align: center;
-}
-
-.modern-footer__bottom-link {
-  font-size: 12px;
-  color: #52525b;
-  text-decoration: none;
-  letter-spacing: 0.02em;
-  transition: color 0.18s ease;
-  white-space: nowrap;
-}
-
-.modern-footer__bottom-link:hover {
-  color: #000000;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.modern-footer__copyright {
-  margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: #52525b;
-  text-align: center;
-}
-
-/* --------------------------------------------------------------------------
-   Responsive Adaptations
-   -------------------------------------------------------------------------- */
-@media screen and (max-width: 1024px) {
-  .modern-footer__features-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
+@media screen and (max-width: 960px) {
+  .modern-footer__main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
   }
 
-  .modern-footer__newsletter-box {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 24px;
-  }
-
-  .modern-footer__newsletter-form-container {
-    max-width: 100%;
+  .modern-footer__links-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+    gap: 16px 28px;
+    padding-top: 0;
   }
 }
 
 @media screen and (max-width: 768px) {
   .modern-footer__container {
-    padding: 0 16px;
+    padding: 0 20px;
   }
 
-  .modern-footer__nav-wrapper {
-    padding: 4px 0 8px;
+  .modern-footer__surface {
+    padding: 36px 0 32px;
+    gap: 32px;
   }
 
-  .modern-footer__features-wrapper {
-    padding: 28px 0;
+  .modern-footer__logo-link {
+    margin-bottom: 20px;
   }
 
-  .modern-footer__features-grid {
-    grid-template-columns: 1fr;
+  .modern-footer__logo-img {
+    height: 18px;
+  }
+
+  .modern-footer__heading {
+    font-size: 21px;
+  }
+
+  .modern-footer__subtext {
+    font-size: 13.5px;
+    margin-bottom: 18px;
+  }
+
+  .modern-footer__main {
+    gap: 32px;
+  }
+
+  .modern-footer__link-col {
     gap: 14px;
   }
 
-  .modern-footer__newsletter-wrapper {
-    padding: 36px 0;
-  }
-
-  .modern-footer__newsletter-heading {
-    font-size: 20px;
-  }
-
-  .modern-footer__newsletter-form {
+  .modern-footer__bottom {
     flex-direction: column;
-    border-radius: 4px;
-    box-shadow: none;
+    align-items: flex-start;
+    padding-top: 22px;
+    gap: 16px;
+  }
+}
+
+@media screen and (max-width: 380px) {
+  .modern-footer__form {
+    gap: 8px;
   }
 
-  .modern-footer__newsletter-input {
-    border-radius: 4px;
-    border-right: 1px solid #d4d4d8;
-    margin-bottom: 8px;
-  }
-
-  .modern-footer__newsletter-button {
-    border-radius: 4px;
-    width: 100%;
-    justify-content: center;
-  }
-
-  .modern-footer__banner-wrapper {
-    padding: 16px 0;
-  }
-
-  .modern-footer__bottom-inner {
-    justify-content: center;
-    text-align: center;
+  .modern-footer__submit {
+    padding: 0 16px;
+    font-size: 13px;
   }
 }
