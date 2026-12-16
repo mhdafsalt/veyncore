@@ -481,21 +481,6 @@ export default function ObjectsNewArrivals({
         <div className="new-arrivals__footer">
           <Link href="/collections/objects-drops" prefetch={false} className="new-arrivals__view-all-button" aria-label="View all">
             <span className="new-arrivals__view-all-text">VIEW ALL</span>
-            <svg
-              className="new-arrivals__view-all-arrow"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <polyline points="14 5 21 12 14 19" />
-            </svg>
           </Link>
         </div>
       </div>

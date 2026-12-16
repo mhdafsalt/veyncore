@@ -51,11 +51,7 @@ export default function SelectsHome({
         onDataReady={onNewArrivalsReady}
       />
 
-      {/* Stage 3: Below-the-fold Editorial Banner & Category Fits (lazy IntersectionObserver) */}
-      <ImageBanner
-        targetSection="VEYN-SELECTS"
-        canFetch={false}
-      />
+
 
       <CategoryFits
         activeSizeCardKey={activeSizeCardKey}
@@ -63,6 +59,15 @@ export default function SelectsHome({
         initialProducts={initialSelectsProducts}
         canFetch={false}
       />
+
+      {/* Stage 3: Below-the-fold Editorial Banner & Category Fits (lazy IntersectionObserver) */}
+      <ImageBanner
+        targetSection="VEYN-SELECTS"
+        canFetch={false}
+      />
+
     </>
+
+
   );
 }

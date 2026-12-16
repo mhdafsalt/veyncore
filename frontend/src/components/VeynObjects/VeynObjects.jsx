@@ -45,17 +45,21 @@ export default function VeynObjects({
         canFetch={heroPrimaryReady}
       />
 
-      {/* Stage 3: Below-the-fold Campaign Image Banner & Category Drops */}
-      <ImageBanner
-        targetSection="VEYN-OBJECTS"
-        canFetch={false}
-      />
+     
 
       <ObjectsCategoryDrops
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
         canFetch={false}
       />
+
+       {/* Stage 3: Below-the-fold Campaign Image Banner & Category Drops */}
+      <ImageBanner
+        targetSection="VEYN-OBJECTS"
+        canFetch={false}
+      />
+
+      
     </div>
   );
 }
