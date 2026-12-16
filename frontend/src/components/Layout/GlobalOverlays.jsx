@@ -57,33 +57,51 @@ export default function GlobalOverlays() {
 
     let mounted = false;
     let fallbackTimer = null;
+    let deferTimer = null;
+    let idleId = null;
 
-    const mount = () => {
+    const commitMount = () => {
       if (mounted) return;
       mounted = true;
       if (fallbackTimer) clearTimeout(fallbackTimer);
-      window.removeEventListener('scroll', mount);
-      window.removeEventListener('pointerdown', mount);
-      window.removeEventListener('touchstart', mount);
-      window.removeEventListener('keydown', mount);
+      if (deferTimer) clearTimeout(deferTimer);
       setCanMountOffer(true);
     };
 
-    // Wait for first real user interaction (scroll/tap/key) or post-LCP idle settle
-    // so initial render and Lighthouse network window carry zero non-critical offer fetches.
-    window.addEventListener('scroll', mount, { passive: true, once: true });
-    window.addEventListener('pointerdown', mount, { passive: true, once: true });
-    window.addEventListener('touchstart', mount, { passive: true, once: true });
-    window.addEventListener('keydown', mount, { passive: true, once: true });
-    fallbackTimer = setTimeout(mount, 5500);
+    const scheduleAfterGesture = () => {
+      if (mounted) return;
+      window.removeEventListener('scroll', scheduleAfterGesture);
+      window.removeEventListener('pointerdown', scheduleAfterGesture);
+      window.removeEventListener('touchstart', scheduleAfterGesture);
+      window.removeEventListener('keydown', scheduleAfterGesture);
+
+      // Defer chunk load + mount briefly so active mobile touch scroll completes unblocked
+      deferTimer = setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(commitMount, { timeout: 1200 });
+        } else {
+          commitMount();
+        }
+      }, 450);
+    };
+
+    window.addEventListener('scroll', scheduleAfterGesture, { passive: true, once: true });
+    window.addEventListener('pointerdown', scheduleAfterGesture, { passive: true, once: true });
+    window.addEventListener('touchstart', scheduleAfterGesture, { passive: true, once: true });
+    window.addEventListener('keydown', scheduleAfterGesture, { passive: true, once: true });
+    fallbackTimer = setTimeout(commitMount, 5500);
 
     return () => {
       mounted = true;
       if (fallbackTimer) clearTimeout(fallbackTimer);
-      window.removeEventListener('scroll', mount);
-      window.removeEventListener('pointerdown', mount);
-      window.removeEventListener('touchstart', mount);
-      window.removeEventListener('keydown', mount);
+      if (deferTimer) clearTimeout(deferTimer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      window.removeEventListener('scroll', scheduleAfterGesture);
+      window.removeEventListener('pointerdown', scheduleAfterGesture);
+      window.removeEventListener('touchstart', scheduleAfterGesture);
+      window.removeEventListener('keydown', scheduleAfterGesture);
     };
   }, [isAdminRoute, canMountOffer]);
 

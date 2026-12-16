@@ -382,26 +382,40 @@ function FitSwipeRow({
   const scrollLeftStartRef = useRef(0);
 
   const checkScroll = useCallback(() => {
-    if (!trackRef.current) return;
+    if (!trackRef.current || (typeof window !== 'undefined' && window.innerWidth <= 1024)) return;
     const { scrollLeft, scrollWidth, clientWidth } = trackRef.current;
-    setCanScrollLeft(scrollLeft > 10);
-    setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 10);
+    const nextLeft = scrollLeft > 10;
+    const nextRight = scrollLeft < scrollWidth - clientWidth - 10;
+    setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
 
+  const productCount = safeProducts.length;
+
   useEffect(() => {
-    checkScroll();
+    let rafId = 0;
+    const scheduleCheck = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        checkScroll();
+      });
+    };
+
+    scheduleCheck();
     const track = trackRef.current;
     if (track) {
-      track.addEventListener('scroll', checkScroll, { passive: true });
-      window.addEventListener('resize', checkScroll);
+      track.addEventListener('scroll', scheduleCheck, { passive: true });
+      window.addEventListener('resize', scheduleCheck);
     }
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       if (track) {
-        track.removeEventListener('scroll', checkScroll);
+        track.removeEventListener('scroll', scheduleCheck);
       }
-      window.removeEventListener('resize', checkScroll);
+      window.removeEventListener('resize', scheduleCheck);
     };
-  }, [checkScroll, safeProducts]);
+  }, [checkScroll, productCount]);
 
   // Hook rules strictly respected: Early return ONLY AFTER ALL HOOKS
   if (!isLoading && safeProducts.length === 0) {

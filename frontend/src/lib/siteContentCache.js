@@ -434,9 +434,13 @@ export function scheduleOtherHeroWarmup(activeSection = 'VEYN-SELECTS') {
       .catch(() => {});
   };
 
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(runWarmup, { timeout: 1500 });
-  } else {
-    window.setTimeout(runWarmup, 200);
-  }
+  const scheduleIdleWarmup = () => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runWarmup, { timeout: 3000 });
+    } else {
+      window.setTimeout(runWarmup, 600);
+    }
+  };
+
+  window.setTimeout(scheduleIdleWarmup, 2000);
 }

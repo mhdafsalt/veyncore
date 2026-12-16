@@ -102,7 +102,7 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
       } else if (res.status === 409 || data.code === 'DUPLICATE_SUBSCRIBER') {
         setSubscribeState({
           status: 'duplicate',
-          message: 'This number is already subscribed.',
+          message: 'This number is already joined.',
         });
       } else if (res.status === 400 && data.message) {
         setSubscribeState({

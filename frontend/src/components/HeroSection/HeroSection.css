@@ -9,6 +9,7 @@
   background-color: #ffffff;
   padding: 0;
   overflow: hidden;
+  touch-action: pan-y;
   user-select: none;
   box-sizing: border-box;
 }
@@ -50,14 +51,14 @@
   display: flex;
   align-items: stretch;
   gap: 0;
-  will-change: transform;
   transform: translateZ(0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  perspective: 1000px;
+  touch-action: pan-y;
 }
 
 .hero-carousel__track--animated {
+  will-change: transform;
   transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -87,6 +88,7 @@
   box-shadow: none;
   background-color: #f3f3f5;
   cursor: pointer;
+  touch-action: pan-y;
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, Suspense, startTransition } from 'react';
 import HeroSection from '@/components/HeroSection/HeroSection';
 import NewArrivals from '@/components/NewArrivals/NewArrivals';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
@@ -23,12 +23,14 @@ export default function SelectsHome({
   // Safety release if hero image fails or takes unusually long over poor network
   useEffect(() => {
     if (heroPrimaryReady) return undefined;
-    const safetyTimer = window.setTimeout(() => setHeroPrimaryReady(true), 650);
+    const safetyTimer = window.setTimeout(() => {
+      startTransition(() => setHeroPrimaryReady(true));
+    }, 650);
     return () => window.clearTimeout(safetyTimer);
   }, [heroPrimaryReady]);
 
   const handleHeroPrimaryReady = useCallback(() => {
-    setHeroPrimaryReady(true);
+    startTransition(() => setHeroPrimaryReady(true));
     if (typeof onHeroPrimaryImageReady === 'function') {
       onHeroPrimaryImageReady();
     }
@@ -36,38 +38,36 @@ export default function SelectsHome({
 
   return (
     <>
-      {/* Stage 1: Hero Section (highest priority) */}
-      <HeroSection
-        initialHeroSlides={initialHeroSlides}
-        onHeroPrimaryImageReady={handleHeroPrimaryReady}
-      />
+      {/* Stage 1: Hero Section in an isolated Suspense boundary so touch/scroll never triggers below-the-fold synchronous hydration */}
+      <Suspense fallback={null}>
+        <HeroSection
+          initialHeroSlides={initialHeroSlides}
+          onHeroPrimaryImageReady={handleHeroPrimaryReady}
+        />
+      </Suspense>
 
-      {/* Stage 2: New Arrivals (hydrated cleanly from SSR/shared cache; network fetch starts once Hero is ready) */}
-      <NewArrivals
-        activeSizeCardKey={activeSizeCardKey}
-        onSizeCardChange={onSizeCardChange}
-        initialProducts={initialSelectsProducts}
-        canFetch={heroPrimaryReady}
-        onDataReady={onNewArrivalsReady}
-      />
+      {/* Stage 2 & 3: Below-the-fold sections hydrate independently */}
+      <Suspense fallback={null}>
+        <NewArrivals
+          activeSizeCardKey={activeSizeCardKey}
+          onSizeCardChange={onSizeCardChange}
+          initialProducts={initialSelectsProducts}
+          canFetch={heroPrimaryReady}
+          onDataReady={onNewArrivalsReady}
+        />
 
+        <CategoryFits
+          activeSizeCardKey={activeSizeCardKey}
+          onSizeCardChange={onSizeCardChange}
+          initialProducts={initialSelectsProducts}
+          canFetch={false}
+        />
 
-
-      <CategoryFits
-        activeSizeCardKey={activeSizeCardKey}
-        onSizeCardChange={onSizeCardChange}
-        initialProducts={initialSelectsProducts}
-        canFetch={false}
-      />
-
-      {/* Stage 3: Below-the-fold Editorial Banner & Category Fits (lazy IntersectionObserver) */}
-      <ImageBanner
-        targetSection="VEYN-SELECTS"
-        canFetch={false}
-      />
-
+        <ImageBanner
+          targetSection="VEYN-SELECTS"
+          canFetch={false}
+        />
+      </Suspense>
     </>
-
-
   );
 }

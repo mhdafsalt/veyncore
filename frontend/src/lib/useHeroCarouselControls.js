@@ -18,10 +18,10 @@ export function useHeroCarouselControls({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [enableTransition, setEnableTransition] = useState(true);
   const [itemsPerView, setItemsPerView] = useState(3);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isTouching, setIsTouching] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
 
+  const isHoveredRef = useRef(false);
+  const isTouchingRef = useRef(false);
   const isTransitioningRef = useRef(false);
   const isNavigatingRef = useRef(false);
   const touchStartXRef = useRef(0);
@@ -36,10 +36,10 @@ export function useHeroCarouselControls({
   const resetInteractionState = useCallback(() => {
     isNavigatingRef.current = false;
     isTransitioningRef.current = false;
+    isTouchingRef.current = false;
     didTouchMoveRef.current = false;
     suppressNextClickRef.current = false;
     setIsNavigating(false);
-    setIsTouching(false);
     setEnableTransition(true);
   }, []);
 
@@ -65,19 +65,18 @@ export function useHeroCarouselControls({
   useEffect(() => {
     const handleResize = () => {
       if (typeof window !== 'undefined') {
-        if (window.innerWidth < 768) {
-          setItemsPerView(1);
-        } else if (window.innerWidth < 1024) {
-          setItemsPerView(2);
-        } else {
-          setItemsPerView(3);
-        }
+        const nextCount = window.innerWidth < 768 ? 1 : window.innerWidth < 1024 ? 2 : 3;
+        setItemsPerView((prev) => (prev === nextCount ? prev : nextCount));
       }
     };
 
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const setIsHovered = useCallback((hovered) => {
+    isHoveredRef.current = Boolean(hovered);
   }, []);
 
   const handleNext = useCallback(() => {
@@ -94,13 +93,15 @@ export function useHeroCarouselControls({
     setCurrentIndex((prev) => (prev <= 0 ? baseCount - 1 : prev - 1));
   }, [baseCount]);
 
-  // Auto-play timer with generous initial delay; paused on hover, touch, or active navigation
+  // Auto-play timer with generous initial delay; reads refs so touch/hover cause zero re-renders
   useEffect(() => {
-    if (isHovered || isTouching || isNavigating || baseCount <= 1) return undefined;
+    if (isNavigating || baseCount <= 1) return undefined;
     let interval = null;
     const initialTimer = setTimeout(() => {
       interval = setInterval(() => {
-        handleNext();
+        if (!isHoveredRef.current && !isTouchingRef.current && !isNavigatingRef.current) {
+          handleNext();
+        }
       }, autoPlayInterval);
     }, 12000);
 
@@ -108,7 +109,7 @@ export function useHeroCarouselControls({
       clearTimeout(initialTimer);
       if (interval) clearInterval(interval);
     };
-  }, [isHovered, isTouching, isNavigating, autoPlayInterval, handleNext, baseCount]);
+  }, [isNavigating, autoPlayInterval, handleNext, baseCount]);
 
   // Infinite loop teleport reset once CSS transform completes
   const handleTransitionEnd = useCallback(
@@ -128,7 +129,7 @@ export function useHeroCarouselControls({
     [baseCount, currentIndex]
   );
 
-  // Touch swipe handlers — a tap never initiates a horizontal slide
+  // Touch swipe handlers — zero React state updates during touch gestures to keep vertical scroll smooth
   const handleTouchStart = useCallback((e) => {
     if (!e.touches || e.touches.length !== 1) return;
     const touch = e.touches[0];
@@ -138,7 +139,7 @@ export function useHeroCarouselControls({
     touchEndYRef.current = touch.clientY;
     didTouchMoveRef.current = false;
     suppressNextClickRef.current = false;
-    setIsTouching(true);
+    isTouchingRef.current = true;
   }, []);
 
   const handleTouchMove = useCallback((e) => {
@@ -155,7 +156,7 @@ export function useHeroCarouselControls({
     touchEndXRef.current = 0;
     touchEndYRef.current = 0;
     didTouchMoveRef.current = false;
-    setIsTouching(false);
+    isTouchingRef.current = false;
   }, []);
 
   const handleTouchEnd = useCallback(() => {

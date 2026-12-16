@@ -307,7 +307,7 @@ export default function HeroSection({
                           ? 'auto'
                           : 'low'
                       }
-                      decoding={isLCP ? 'sync' : 'async'}
+                      decoding="async"
                       onLoad={
                         isInitialVisibleSlot
                           ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
