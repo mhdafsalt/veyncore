@@ -87,7 +87,6 @@
 .category-fits__row-header-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   font-size: 13.5px;
   font-weight: 500;
@@ -99,14 +98,6 @@
 .category-fits__row-header-link:hover {
   color: #000000;
   opacity: 0.65;
-}
-
-.category-fits__row-header-link svg {
-  transition: transform 0.2s ease;
-}
-
-.category-fits__row-header-link:hover svg {
-  transform: translateX(3px);
 }
 
 /* --------------------------------------------------------------------------

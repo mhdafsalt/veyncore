@@ -449,20 +449,6 @@ function CategorySwipeRow({
         {safeProducts.length > 0 && (
           <Link href={collectionPath} prefetch={false} className="objects-cat-drops__row-header-link" aria-label={`View all ${categoryLabel}`}>
             <span>View all</span>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <polyline points="13 5 20 12 13 19" />
-            </svg>
           </Link>
         )}
       </header>
