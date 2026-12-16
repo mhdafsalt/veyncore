@@ -12,6 +12,26 @@ const shippingSenderSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const bannerGalleryItemSchema = new mongoose.Schema(
+  {
+    image: { type: String, required: true, trim: true },
+    order: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const bottomBannerSchema = new mongoose.Schema(
+  {
+    galleryImages: { type: [bannerGalleryItemSchema], default: [] },
+    imageDesktop: { type: String, default: '' },
+    imageMobile: { type: String, default: '' },
+    altText: { type: String, default: '' },
+    buttonLink: { type: String, default: '' },
+    active: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
 const contentSchema = new mongoose.Schema(
   {
     key: {
@@ -79,18 +99,26 @@ const contentSchema = new mongoose.Schema(
       },
     ],
     bottomBanner: {
-      imageDesktop: { type: String, default: '' },
-      imageMobile: { type: String, default: '' },
-      altText: { type: String, default: '' },
-      buttonLink: { type: String, default: '' },
-      active: { type: Boolean, default: false },
+      type: bottomBannerSchema,
+      default: () => ({
+        galleryImages: [],
+        imageDesktop: '',
+        imageMobile: '',
+        altText: '',
+        buttonLink: '',
+        active: false,
+      }),
     },
     bottomBannerObjects: {
-      imageDesktop: { type: String, default: '' },
-      imageMobile: { type: String, default: '' },
-      altText: { type: String, default: '' },
-      buttonLink: { type: String, default: '' },
-      active: { type: Boolean, default: false },
+      type: bottomBannerSchema,
+      default: () => ({
+        galleryImages: [],
+        imageDesktop: '',
+        imageMobile: '',
+        altText: '',
+        buttonLink: '',
+        active: false,
+      }),
     },
     shippingSender: {
       type: shippingSenderSchema,

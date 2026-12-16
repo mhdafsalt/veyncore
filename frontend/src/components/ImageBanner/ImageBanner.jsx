@@ -11,26 +11,72 @@ import {
 } from '@/lib/imageUtils';
 import './ImageBanner.css';
 
-function normalizeBannerPayload(b, { customImageDesktop, customImageMobile, customAltText, customButtonLink, isObjects, fallbackBannerImg }) {
+const MAX_BANNER_GALLERY_IMAGES = 5;
+
+function normalizeBannerPayload(
+  b,
+  { customImageDesktop, customImageMobile, customAltText, customButtonLink, isObjects }
+) {
   if (!b || typeof b !== 'object') return null;
-  const rawDesk = sanitizeBannerImageUrl(b.imageDesktop) || sanitizeBannerImageUrl(customImageDesktop);
-  const rawMob = sanitizeBannerImageUrl(b.imageMobile) || sanitizeBannerImageUrl(customImageMobile);
-  const hadConfiguredImage = Boolean(
-    (typeof b.imageDesktop === 'string' && b.imageDesktop.trim()) ||
-      (typeof b.imageMobile === 'string' && b.imageMobile.trim()) ||
-      customImageDesktop ||
-      customImageMobile
-  );
-  const imgDesk = rawDesk || rawMob || (hadConfiguredImage ? fallbackBannerImg : '');
-  const imgMob = rawMob || imgDesk;
-  const hasImage = Boolean(imgDesk || imgMob);
+
+  const normalizedGallery = [];
+  const seen = new Set();
+
+  if (Array.isArray(b.galleryImages) && b.galleryImages.length > 0) {
+    const sorted = [...b.galleryImages]
+      .map((entry, idx) => ({
+        url: sanitizeBannerImageUrl(typeof entry === 'string' ? entry : entry?.image),
+        order:
+          typeof entry === 'object' && entry !== null && Number.isFinite(Number(entry.order))
+            ? Number(entry.order)
+            : idx,
+        idx,
+      }))
+      .filter((entry) => entry.url)
+      .sort((a, bItem) => (a.order !== bItem.order ? a.order - bItem.order : a.idx - bItem.idx));
+
+    for (const entry of sorted) {
+      if (seen.has(entry.url) || normalizedGallery.length >= MAX_BANNER_GALLERY_IMAGES) continue;
+      seen.add(entry.url);
+      normalizedGallery.push({
+        image: entry.url,
+        order: normalizedGallery.length,
+      });
+    }
+  } else {
+    // Backward compatibility fallback for legacy single desktop/mobile records
+    const legacyCandidates = [
+      sanitizeBannerImageUrl(b.imageDesktop),
+      sanitizeBannerImageUrl(b.imageMobile),
+      sanitizeBannerImageUrl(customImageDesktop),
+      sanitizeBannerImageUrl(customImageMobile),
+    ];
+    for (const url of legacyCandidates) {
+      if (url && !seen.has(url) && normalizedGallery.length < MAX_BANNER_GALLERY_IMAGES) {
+        seen.add(url);
+        normalizedGallery.push({
+          image: url,
+          order: normalizedGallery.length,
+        });
+      }
+    }
+  }
+
   return {
-    imageDesktop: imgDesk,
-    imageMobile: imgMob,
+    galleryImages: normalizedGallery,
     altText: b.altText || customAltText || (isObjects ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign'),
-    buttonLink: b.buttonLink || customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
-    active: b.active !== false && hasImage,
+    buttonLink:
+      b.buttonLink || customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
+    active: b.active !== false && normalizedGallery.length > 0,
   };
+}
+
+function buildResponsiveBannerSrcSet(url) {
+  if (!url || !url.includes('res.cloudinary.com')) return undefined;
+  const w600 = optimizeImageUrl(url, 600);
+  const w900 = optimizeImageUrl(url, 900);
+  const w1200 = optimizeImageUrl(url, 1200);
+  return `${w600} 600w, ${w900} 900w, ${w1200} 1200w`;
 }
 
 export default function ImageBanner({
@@ -44,18 +90,15 @@ export default function ImageBanner({
   const isObjects = targetSection === 'VEYN-OBJECTS';
   const fallbackBannerImg = getBannerFallbackImage(isObjects);
   const sectionRef = useRef(null);
-  const imgRef = useRef(null);
   const [inView, setInView] = useState(false);
-  const [hasImageError, setHasImageError] = useState(false);
-  const [isDesktopTall, setIsDesktopTall] = useState(false);
 
   const [banner, setBanner] = useState(() => {
     const cleanDesk = sanitizeBannerImageUrl(customImageDesktop);
     const cleanMob = sanitizeBannerImageUrl(customImageMobile);
-    if (cleanDesk || cleanMob) {
+    const seedList = [cleanDesk, cleanMob].filter(Boolean);
+    if (seedList.length > 0) {
       return {
-        imageDesktop: cleanDesk || cleanMob,
-        imageMobile: cleanMob || cleanDesk,
+        galleryImages: [...new Set(seedList)].map((url, idx) => ({ image: url, order: idx })),
         altText: customAltText || 'Campaign Banner',
         buttonLink: customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
         active: true,
@@ -86,7 +129,6 @@ export default function ImageBanner({
 
   const shouldFetch = canFetch || inView;
 
-  // Fetch dynamic bottom banner settings from backend only when not freshly SSR-seeded
   useEffect(() => {
     if (!shouldFetch) return undefined;
     const cachedRaw = getCachedBottomBanner(targetSection);
@@ -97,11 +139,8 @@ export default function ImageBanner({
         customAltText,
         customButtonLink,
         isObjects,
-        fallbackBannerImg,
       });
       if (normalized) {
-        setHasImageError(false);
-        setIsDesktopTall(false);
         setBanner(normalized);
         return undefined;
       }
@@ -129,16 +168,13 @@ export default function ImageBanner({
             customAltText,
             customButtonLink,
             isObjects,
-            fallbackBannerImg,
           });
 
           if (isMounted) {
-            setHasImageError(false);
-            setIsDesktopTall(false);
             setBanner(bannerObj);
           }
         }
-      } catch (err) {
+      } catch {
         // Silently preserve current state
       }
     };
@@ -148,52 +184,55 @@ export default function ImageBanner({
       isMounted = false;
       controller.abort();
     };
-  }, [shouldFetch, targetSection, isObjects, fallbackBannerImg, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+  }, [shouldFetch, targetSection, isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
 
-  // Evaluate natural aspect ratio once loaded (for desktop portrait/square framing)
-  const syncImageOrientation = (imgEl) => {
-    if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
-    setIsDesktopTall(imgEl.naturalWidth / imgEl.naturalHeight < 1.5);
-  };
-
-  useEffect(() => {
-    const imgEl = imgRef.current;
-    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-      syncImageOrientation(imgEl);
-    }
-  }, [banner?.imageDesktop, banner?.imageMobile, hasImageError]);
-
-  // If no dynamic banner image is configured or banner is disabled, render lightweight sentinel container for IntersectionObserver until resolved
-  if (!banner || !banner.active || (!banner.imageDesktop && !banner.imageMobile)) {
+  if (!banner || !banner.active || !Array.isArray(banner.galleryImages) || banner.galleryImages.length === 0) {
     return <div ref={sectionRef} style={{ height: 1, overflow: 'hidden' }} aria-hidden="true" />;
   }
 
+  const galleryItems = banner.galleryImages;
+  const count = galleryItems.length;
+  const targetHref = banner.buttonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops');
+  const desktopSizes = count >= 5 ? '20vw' : count === 4 ? '25vw' : `${Math.round(100 / count)}vw`;
+  const responsiveSizes = count === 1 ? '100vw' : `(max-width: 768px) 70vw, ${desktopSizes}`;
+
   return (
-    <section ref={sectionRef} className="image-banner" aria-label={banner.altText || 'VEYNCORE Campaign Banner'}>
-      <Link
-        href={banner.buttonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops')}
-        className="image-banner__link"
-        aria-label={banner.altText || 'View campaign collection'}
+    <section
+      ref={sectionRef}
+      className="image-banner"
+      aria-label={banner.altText || 'VEYNCORE Campaign Gallery'}
+    >
+      <div
+        className={`image-banner__track ${count === 1 ? 'image-banner__track--single' : ''}`}
+        style={{ '--banner-count': count }}
       >
-        <picture className="image-banner__picture">
-          {!hasImageError && banner.imageMobile && (
-            <source media="(max-width: 768px)" srcSet={optimizeImageUrl(banner.imageMobile, 800)} />
-          )}
-          <img
-            ref={imgRef}
-            src={hasImageError ? fallbackBannerImg : optimizeImageUrl(banner.imageDesktop || banner.imageMobile, 1600)}
-            alt={banner.altText || 'Campaign Banner'}
-            className={`image-banner__img${isDesktopTall ? ' image-banner__img--tall' : ''}`}
-            loading="lazy"
-            decoding="async"
-            onLoad={(e) => syncImageOrientation(e.currentTarget)}
-            onError={() => {
-              setIsDesktopTall(false);
-              setHasImageError(true);
-            }}
-          />
-        </picture>
-      </Link>
+        {galleryItems.map((item, idx) => {
+          const srcSet = buildResponsiveBannerSrcSet(item.image);
+          return (
+            <Link
+              key={`${item.image}-${idx}`}
+              href={targetHref}
+              prefetch={false}
+              className="image-banner__item"
+              aria-label={`${banner.altText || 'Campaign Gallery'} — Image ${idx + 1} of ${count}`}
+            >
+              <img
+                src={optimizeImageUrl(item.image, 900)}
+                srcSet={srcSet}
+                sizes={srcSet ? responsiveSizes : undefined}
+                alt={`${banner.altText || 'VEYNCORE Campaign'} ${idx + 1}`}
+                className="image-banner__img"
+                loading="lazy"
+                decoding="async"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = fallbackBannerImg;
+                }}
+              />
+            </Link>
+          );
+        })}
+      </div>
     </section>
   );
 }

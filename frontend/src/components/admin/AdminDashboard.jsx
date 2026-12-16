@@ -1677,11 +1677,15 @@ export default function AdminDashboard() {
           'success'
         );
         fetchContent({ silent: true });
+        return { ok: true, data: savedBanner };
       } else {
-        showToast(data.message || 'Save failed', 'error');
+        const msg = data.message || 'Save failed';
+        showToast(msg, 'error');
+        return { ok: false, message: msg };
       }
     } catch (err) {
       showToast('Error saving banner', 'error');
+      return { ok: false, message: err?.message || 'Error saving banner' };
     } finally {
       setIsSaving(false);
     }

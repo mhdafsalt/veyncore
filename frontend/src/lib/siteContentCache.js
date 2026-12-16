@@ -18,8 +18,11 @@ let heroSlidesInFlightPromise = null;
 export function seedBottomBannerCache(targetSection = 'VEYN-SELECTS', bannerObj = null) {
   if (typeof window === 'undefined' || !bannerObj || typeof bannerObj !== 'object') return;
   const existing = bottomBannerCacheBySection.get(targetSection)?.data;
+  const existingGalleryKey = JSON.stringify(Array.isArray(existing?.galleryImages) ? existing.galleryImages : []);
+  const nextGalleryKey = JSON.stringify(Array.isArray(bannerObj?.galleryImages) ? bannerObj.galleryImages : []);
   const changed =
     !existing ||
+    existingGalleryKey !== nextGalleryKey ||
     existing.imageDesktop !== bannerObj.imageDesktop ||
     existing.imageMobile !== bannerObj.imageMobile ||
     existing.altText !== bannerObj.altText ||

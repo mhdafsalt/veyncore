@@ -15,6 +15,7 @@ const DEFAULT_CONTENT = {
   heroSlides: [],
   swipeCategories: [],
   bottomBanner: {
+    galleryImages: [],
     imageDesktop: '',
     imageMobile: '',
     altText: '',
@@ -22,6 +23,7 @@ const DEFAULT_CONTENT = {
     active: false,
   },
   bottomBannerObjects: {
+    galleryImages: [],
     imageDesktop: '',
     imageMobile: '',
     altText: '',
@@ -410,9 +412,75 @@ export const updateSectionContent = async (req, res) => {
       const fallbackLink = section === 'bottomBannerObjects' ? '/collections/objects-drops' : '/collections/all-drops';
       const fallbackAlt = section === 'bottomBannerObjects' ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign';
       const obj = sectionData && typeof sectionData === 'object' ? sectionData : {};
+
+      const isValidBannerUrl = (raw) => {
+        const val = String(raw || '').trim();
+        if (!val) return false;
+        return /^(\/(?!\/)|https?:\/\/|data:image\/)/i.test(val);
+      };
+
+      const hasGalleryPayload = Array.isArray(obj.galleryImages);
+      let normalizedGallery = [];
+
+      if (hasGalleryPayload) {
+        const sortedInput = [...obj.galleryImages]
+          .map((item, idx) => ({
+            rawImage: typeof item === 'string' ? item : item?.image,
+            order:
+              typeof item === 'object' && item !== null && Number.isFinite(Number(item.order))
+                ? Number(item.order)
+                : idx,
+            idx,
+          }))
+          .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.idx - b.idx));
+
+        const seenUrls = new Set();
+        for (const entry of sortedInput) {
+          const url = String(entry.rawImage || '').trim();
+          if (!url) continue;
+          if (!isValidBannerUrl(url)) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid gallery image URL: "${url}". Please upload or enter a valid image URL.`,
+            });
+          }
+          if (seenUrls.has(url)) {
+            return res.status(400).json({
+              success: false,
+              message: 'Duplicate gallery images are not allowed. Each image in the gallery must be unique.',
+            });
+          }
+          seenUrls.add(url);
+          normalizedGallery.push({
+            image: url,
+            order: normalizedGallery.length,
+          });
+        }
+
+        if (normalizedGallery.length < 4) {
+          return res.status(400).json({
+            success: false,
+            message: `Minimum 4 gallery images are required (currently ${normalizedGallery.length}). Please upload ${4 - normalizedGallery.length} more image(s).`,
+          });
+        }
+
+        if (normalizedGallery.length > 5) {
+          return res.status(400).json({
+            success: false,
+            message: 'Maximum 5 gallery images are allowed.',
+          });
+        }
+      } else if (Array.isArray(content?.[section]?.galleryImages)) {
+        normalizedGallery = content[section].galleryImages;
+      }
+
+      const existingDesktop = String(content?.[section]?.imageDesktop || '').trim();
+      const existingMobile = String(content?.[section]?.imageMobile || '').trim();
+
       sectionData = {
-        imageDesktop: String(obj.imageDesktop || '').trim(),
-        imageMobile: String(obj.imageMobile || '').trim(),
+        galleryImages: normalizedGallery,
+        imageDesktop: obj.imageDesktop !== undefined ? String(obj.imageDesktop || '').trim() : existingDesktop,
+        imageMobile: obj.imageMobile !== undefined ? String(obj.imageMobile || '').trim() : existingMobile,
         altText: String(obj.altText || fallbackAlt).trim(),
         buttonLink: String(obj.buttonLink || fallbackLink).trim() || fallbackLink,
         active: obj.active !== false,
