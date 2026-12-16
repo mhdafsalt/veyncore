@@ -13,6 +13,7 @@ import {
   scheduleOtherHeroWarmup,
 } from '@/lib/siteContentCache';
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
+import { useHeroCarouselControls } from '@/lib/useHeroCarouselControls';
 import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
 import './HeroSection.css';
 
@@ -171,14 +172,22 @@ export default function HeroSection({
   }, [slides]);
 
   // Start at index 0 so slide 0 paints immediately at x: 0 without negative offscreen shifts
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [enableTransition, setEnableTransition] = useState(true);
-  const [itemsPerView, setItemsPerView] = useState(3);
-  const [isHovered, setIsHovered] = useState(false);
-
-  const isTransitioningRef = useRef(false);
-  const touchStartXRef = useRef(0);
-  const touchEndXRef = useRef(0);
+  const {
+    currentIndex,
+    enableTransition,
+    itemsPerView,
+    setIsHovered,
+    handleTransitionEnd,
+    handleTouchStart,
+    handleTouchMove,
+    handleTouchEnd,
+    handleTouchCancel,
+    handleCardClick,
+  } = useHeroCarouselControls({
+    baseCount,
+    autoPlayInterval,
+    pathname,
+  });
 
   const activeTransition = useHeroTransitionController({
     section: 'VEYN-SELECTS',
@@ -189,96 +198,6 @@ export default function HeroSection({
     itemsPerView,
     trackRef,
   });
-
-  // Responsive items-per-view
-  useEffect(() => {
-    const handleResize = () => {
-      if (typeof window !== 'undefined') {
-        if (window.innerWidth < 768) {
-          setItemsPerView(1); // Mobile: 1 box
-        } else if (window.innerWidth < 1024) {
-          setItemsPerView(2); // Tablet: 2 boxes
-        } else {
-          setItemsPerView(3); // Desktop/Laptop: 3 boxes
-        }
-      }
-    };
-
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  // Advance forward continuously (never rewind backwards)
-  const handleNext = useCallback(() => {
-    if (isTransitioningRef.current) return;
-    isTransitioningRef.current = true;
-    setEnableTransition(true);
-    setCurrentIndex((prev) => prev + 1);
-  }, []);
-
-  // Move backward
-  const handlePrev = useCallback(() => {
-    if (isTransitioningRef.current) return;
-    isTransitioningRef.current = true;
-    setEnableTransition(true);
-    setCurrentIndex((prev) => (prev <= 0 ? baseCount - 1 : prev - 1));
-  }, [baseCount]);
-
-  // Auto-play timer with generous initial delay to lock and stabilize LCP
-  useEffect(() => {
-    if (isHovered || baseCount === 0) return;
-    let interval = null;
-    const initialTimer = setTimeout(() => {
-      interval = setInterval(() => {
-        handleNext();
-      }, autoPlayInterval);
-    }, 12000);
-
-    return () => {
-      clearTimeout(initialTimer);
-      if (interval) clearInterval(interval);
-    };
-  }, [isHovered, autoPlayInterval, handleNext, baseCount]);
-
-  // Infinite Teleport Reset (seamless jump with transition disabled)
-  const handleTransitionEnd = () => {
-    isTransitioningRef.current = false;
-    if (baseCount === 0) return;
-
-    // Scrolled past the end of the middle set into the right copy
-    if (currentIndex >= baseCount * 2) {
-      setEnableTransition(false);
-      setCurrentIndex(currentIndex - baseCount);
-    }
-    // Scrolled behind the beginning of the middle set into the left copy
-    else if (currentIndex < baseCount) {
-      setEnableTransition(false);
-      setCurrentIndex(currentIndex + baseCount);
-    }
-  };
-
-  // Touch Swipe Handlers for Mobile
-  const handleTouchStart = (e) => {
-    touchStartXRef.current = e.touches[0].clientX;
-  };
-
-  const handleTouchMove = (e) => {
-    touchEndXRef.current = e.touches[0].clientX;
-  };
-
-  const handleTouchEnd = () => {
-    const diff = touchStartXRef.current - touchEndXRef.current;
-    if (Math.abs(diff) > 40) {
-      if (diff > 0) {
-        handleNext(); // Swiped left -> next
-      } else {
-        handlePrev(); // Swiped right -> prev
-      }
-    }
-    touchStartXRef.current = 0;
-    touchEndXRef.current = 0;
-  };
 
   if (isLoading) {
     return (
@@ -323,6 +242,7 @@ export default function HeroSection({
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
         >
           <div
             ref={trackRef}
@@ -358,6 +278,8 @@ export default function HeroSection({
                   <Link
                     href={slide.href || '/collections/all-drops'}
                     prefetch={false}
+                    draggable={false}
+                    onClick={(e) => handleCardClick(e, slide.href || '/collections/all-drops')}
                     className="hero-carousel__card-link"
                     aria-label={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                   >
@@ -374,6 +296,7 @@ export default function HeroSection({
                       sizes={sizes}
                       alt={[slide.title || 'VEYN-SELECTS', slide.subtitle].filter(Boolean).join(' – ')}
                       className="hero-carousel__card-image"
+                      draggable={false}
                       width={341}
                       height={405}
                       loading={shouldEagerLoad ? 'eager' : 'lazy'}

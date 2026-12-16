@@ -43,6 +43,7 @@
   position: relative;
   border-radius: 0;
   border: none;
+  touch-action: pan-y;
 }
 
 .hero-carousel__track {
@@ -86,6 +87,8 @@
   box-shadow: none;
   background-color: #f3f3f5;
   cursor: pointer;
+  -webkit-user-drag: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .hero-carousel__card-image {
@@ -99,6 +102,8 @@
   box-shadow: none;
   background-color: #f3f3f5;
   transition: opacity 0.2s ease;
+  -webkit-user-drag: none;
+  pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
