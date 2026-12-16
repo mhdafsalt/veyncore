@@ -3,7 +3,20 @@ import dotenv from 'dotenv';
 import path from 'node:path';
 import mongoose from 'mongoose';
 
-// Keep fallback DNS helper available if primary SRV lookup fails (avoid overriding local DNS upfront)
+// Keep fallback DNS helper available if primary SRV lookup fails or Node c-ares defaulted to loopback
+const hasLoopbackOnlyDns = () => {
+  try {
+    const servers = dns.getServers();
+    return (
+      !Array.isArray(servers) ||
+      servers.length === 0 ||
+      servers.every((s) => s === '127.0.0.1' || s === '::1')
+    );
+  } catch {
+    return false;
+  }
+};
+
 const applyFallbackDNS = () => {
   try {
     dns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -72,11 +85,18 @@ export const connectDB = async () => {
   };
 
   const executeConnect = async () => {
+    let usedFallbackDns = false;
+    if (!isServerless && uri.startsWith('mongodb+srv://') && hasLoopbackOnlyDns()) {
+      applyFallbackDNS();
+      usedFallbackDns = true;
+    }
+
     try {
       return await mongoose.connect(uri, opts);
     } catch (error) {
       // If querySrv fails due to environment DNS (ECONNREFUSED / ENOTFOUND), retry once with fallback DNS
       if (
+        !usedFallbackDns &&
         error.message &&
         (error.message.includes('querySrv') || error.message.includes('ECONNREFUSED')) &&
         uri.startsWith('mongodb+srv://')
