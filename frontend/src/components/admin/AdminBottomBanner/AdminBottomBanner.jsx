@@ -1,18 +1,38 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { uploadMediaFilesBatch } from '@/lib/mediaUploadUtils';
 import { getBannerFallbackImage, optimizeImageUrl, sanitizeBannerImageUrl } from '@/lib/imageUtils';
+import {
+  buildDestinationCatalog,
+  formatDestinationSummary,
+  isValidInternalDestinationPath,
+  normalizeDestinationType,
+  resolveDestinationSelectValue,
+  sanitizeBannerDestinationPath,
+} from '@/lib/bannerDestinationUtils';
 import './AdminBottomBanner.css';
 
 const MIN_GALLERY_IMAGES = 4;
 const MAX_GALLERY_IMAGES = 5;
 
-const createGalleryItem = (image, order = 0) => ({
-  id: `bgi-${Date.now()}-${order}-${Math.random().toString(36).slice(2, 7)}`,
+const createGalleryItem = (
   image,
-  order,
-});
+  order = 0,
+  { destinationType = 'none', destinationPath = '', destinationLabel = '' } = {}
+) => {
+  const normalizedType = normalizeDestinationType(destinationType);
+  const cleanPath = sanitizeBannerDestinationPath(destinationPath);
+  const hasDest = normalizedType !== 'none' && (cleanPath || normalizedType === 'custom');
+  return {
+    id: `bgi-${Date.now()}-${order}-${Math.random().toString(36).slice(2, 7)}`,
+    image,
+    order,
+    destinationType: hasDest ? normalizedType : 'none',
+    destinationPath: hasDest ? (cleanPath || String(destinationPath || '').trim()) : '',
+    destinationLabel: hasDest ? String(destinationLabel || '').trim() : '',
+  };
+};
 
 const isValidImageUrlInput = (rawUrl) => {
   const val = String(rawUrl || '').trim();
@@ -22,14 +42,13 @@ const isValidImageUrlInput = (rawUrl) => {
 
 function buildInitialSectionForm(data, isObjects) {
   const fallbackAlt = isObjects ? 'VEYN-OBJECTS Artifacts Campaign' : 'VEYNCORE Denim Campaign';
-  const fallbackLink = isObjects ? '/collections/objects-drops' : '/collections/all-drops';
 
   if (!data || typeof data !== 'object') {
     return {
       galleryImages: [],
       isLegacyImported: false,
       altText: fallbackAlt,
-      buttonLink: fallbackLink,
+      buttonLink: '',
       active: true,
     };
   }
@@ -41,6 +60,7 @@ function buildInitialSectionForm(data, isObjects) {
     const seen = new Set();
     const sorted = [...data.galleryImages]
       .map((entry, idx) => ({
+        raw: entry,
         url: sanitizeBannerImageUrl(typeof entry === 'string' ? entry : entry?.image),
         order:
           typeof entry === 'object' && entry !== null && Number.isFinite(Number(entry.order))
@@ -54,7 +74,14 @@ function buildInitialSectionForm(data, isObjects) {
     for (const entry of sorted) {
       if (seen.has(entry.url) || items.length >= MAX_GALLERY_IMAGES) continue;
       seen.add(entry.url);
-      items.push(createGalleryItem(entry.url, items.length));
+      const rawObj = typeof entry.raw === 'object' && entry.raw !== null ? entry.raw : {};
+      items.push(
+        createGalleryItem(entry.url, items.length, {
+          destinationType: rawObj.destinationType,
+          destinationPath: rawObj.destinationPath,
+          destinationLabel: rawObj.destinationLabel,
+        })
+      );
     }
   } else {
     // Backward-compatible prefill from legacy single desktop/mobile fields without modifying DB until admin saves
@@ -74,7 +101,7 @@ function buildInitialSectionForm(data, isObjects) {
     galleryImages: items,
     isLegacyImported,
     altText: data.altText || fallbackAlt,
-    buttonLink: data.buttonLink || fallbackLink,
+    buttonLink: data.buttonLink || '',
     active: data.active !== false,
   };
 }
@@ -83,6 +110,8 @@ export default function AdminBottomBanner({
   initialSection = 'VEYN-SELECTS',
   bannerData,
   bannerDataObjects,
+  subcategories = [],
+  products = [],
   onSaveBanner,
   isSaving = false,
 }) {
@@ -124,6 +153,11 @@ export default function AdminBottomBanner({
     setFeedbackSuccess('');
     setUrlInput('');
   }, [activeSection]);
+
+  const destinationCatalog = useMemo(
+    () => buildDestinationCatalog({ subcategories, products }),
+    [subcategories, products]
+  );
 
   const isObjects = activeSection === 'VEYN-OBJECTS';
   const currentForm = isObjects ? objectsForm : selectsForm;
@@ -207,7 +241,13 @@ export default function AdminBottomBanner({
           } else {
             updateGalleryList((prev) =>
               prev.map((item, idx) =>
-                idx === replaceSlotIndex ? createGalleryItem(newUrl, idx) : item
+                idx === replaceSlotIndex
+                  ? {
+                      ...item,
+                      image: newUrl,
+                      order: idx,
+                    }
+                  : item
               )
             );
             setFeedbackSuccess(`Replaced gallery image #${replaceSlotIndex + 1}. Click Save to publish.`);
@@ -307,6 +347,67 @@ export default function AdminBottomBanner({
     setDragOverIdx(null);
   };
 
+  const handleDestinationDropdownChange = (targetIdx, selectedValue) => {
+    setFeedbackError('');
+    setFeedbackSuccess('');
+
+    updateGalleryList((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== targetIdx) return item;
+
+        if (!selectedValue || selectedValue === 'none') {
+          return {
+            ...item,
+            destinationType: 'none',
+            destinationPath: '',
+            destinationLabel: '',
+          };
+        }
+
+        if (selectedValue === 'custom') {
+          const existingCustom =
+            item.destinationType === 'custom' ? item.destinationPath : '';
+          return {
+            ...item,
+            destinationType: 'custom',
+            destinationPath: existingCustom,
+            destinationLabel: existingCustom ? `Custom → ${existingCustom}` : '',
+          };
+        }
+
+        const sepIdx = selectedValue.indexOf('::');
+        const typePart = sepIdx !== -1 ? selectedValue.slice(0, sepIdx) : 'selects';
+        const pathPart = sepIdx !== -1 ? selectedValue.slice(sepIdx + 2) : selectedValue;
+        const matched = destinationCatalog.byPath.get(pathPart);
+
+        return {
+          ...item,
+          destinationType: normalizeDestinationType(typePart),
+          destinationPath: pathPart,
+          destinationLabel: matched?.displayLabel || pathPart,
+        };
+      })
+    );
+  };
+
+  const handleCustomDestinationChange = (targetIdx, rawCustomPath) => {
+    setFeedbackError('');
+    setFeedbackSuccess('');
+    const nextPath = String(rawCustomPath || '');
+    updateGalleryList((prev) =>
+      prev.map((item, idx) =>
+        idx === targetIdx
+          ? {
+              ...item,
+              destinationType: 'custom',
+              destinationPath: nextPath,
+              destinationLabel: nextPath.trim() ? `Custom → ${nextPath.trim()}` : '',
+            }
+          : item
+      )
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFeedbackError('');
@@ -327,13 +428,34 @@ export default function AdminBottomBanner({
       return;
     }
 
+    for (let idx = 0; idx < galleryImages.length; idx += 1) {
+      const slot = galleryImages[idx];
+      if (slot.destinationType !== 'none' && !isValidInternalDestinationPath(slot.destinationPath)) {
+        setFeedbackError(
+          `Image #${idx + 1}: Please enter a valid internal destination route starting with "/" (for example /collections/all-drops or /products/item-handle), or select "No Link (Default)".`
+        );
+        return;
+      }
+    }
+
     const payload = {
-      galleryImages: galleryImages.map((item, idx) => ({
-        image: item.image,
-        order: idx,
-      })),
+      galleryImages: galleryImages.map((item, idx) => {
+        const destType = normalizeDestinationType(item.destinationType);
+        const destPath =
+          destType === 'none' ? '' : sanitizeBannerDestinationPath(item.destinationPath);
+        const isAssigned = destType !== 'none' && Boolean(destPath);
+        return {
+          image: item.image,
+          order: idx,
+          destinationType: isAssigned ? destType : 'none',
+          destinationPath: isAssigned ? destPath : '',
+          destinationLabel: isAssigned
+            ? String(item.destinationLabel || '').trim()
+            : '',
+        };
+      }),
       altText: currentForm.altText,
-      buttonLink: currentForm.buttonLink,
+      buttonLink: currentForm.buttonLink || '',
       active: currentForm.active,
     };
 
@@ -629,6 +751,87 @@ export default function AdminBottomBanner({
                         Remove
                       </button>
                     </div>
+
+                    {/* Per-Image Independent Destination Mapping */}
+                    {(() => {
+                      const selectId = `banner-dest-${activeSection}-${idx}`;
+                      const selectVal = resolveDestinationSelectValue(item, destinationCatalog);
+                      const isCustom = item.destinationType === 'custom';
+                      const isCustomInvalid =
+                        isCustom && !isValidInternalDestinationPath(item.destinationPath);
+                      const destSummary = formatDestinationSummary(item, destinationCatalog);
+
+                      return (
+                        <div className="admin-banner-slot__dest">
+                          <label htmlFor={selectId} className="admin-banner-slot__dest-label">
+                            IMAGE DESTINATION
+                          </label>
+                          <select
+                            id={selectId}
+                            className="admin-banner-slot__dest-select"
+                            value={selectVal}
+                            disabled={isUploading}
+                            onChange={(e) => handleDestinationDropdownChange(idx, e.target.value)}
+                          >
+                            <optgroup label="No Destination">
+                              <option value="none">No Link (Default)</option>
+                            </optgroup>
+                            {destinationCatalog.selectsOptions.length > 0 && (
+                              <optgroup label="VEYN-SELECTS">
+                                {destinationCatalog.selectsOptions.map((opt) => (
+                                  <option key={`sel-${opt.path}`} value={`selects::${opt.path}`}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {destinationCatalog.objectsOptions.length > 0 && (
+                              <optgroup label="VEYN-OBJECTS">
+                                {destinationCatalog.objectsOptions.map((opt) => (
+                                  <option key={`obj-${opt.path}`} value={`objects::${opt.path}`}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            <optgroup label="Custom Route">
+                              <option value="custom">Custom Destination...</option>
+                            </optgroup>
+                          </select>
+
+                          {isCustom && (
+                            <input
+                              type="text"
+                              className={`admin-banner-slot__dest-custom ${
+                                isCustomInvalid && String(item.destinationPath || '').trim()
+                                  ? 'admin-banner-slot__dest-custom--invalid'
+                                  : ''
+                              }`}
+                              list="admin-banner-custom-routes"
+                              value={item.destinationPath || ''}
+                              disabled={isUploading}
+                              onChange={(e) => handleCustomDestinationChange(idx, e.target.value)}
+                              placeholder="/products/handle or /collections/..."
+                              aria-label={`Custom route for gallery image ${idx + 1}`}
+                            />
+                          )}
+
+                          <span
+                            className={`admin-banner-slot__dest-status ${
+                              item.destinationType === 'none'
+                                ? 'admin-banner-slot__dest-status--none'
+                                : isCustomInvalid
+                                ? 'admin-banner-slot__dest-status--error'
+                                : 'admin-banner-slot__dest-status--active'
+                            }`}
+                          >
+                            {isCustom && isCustomInvalid && String(item.destinationPath || '').trim()
+                              ? 'Must start with "/" (internal route)'
+                              : destSummary}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -636,6 +839,15 @@ export default function AdminBottomBanner({
               <div className="admin-banner-empty">
                 No gallery images selected yet. Upload 4 to 5 images above.
               </div>
+            )}
+            {destinationCatalog.productSuggestions.length > 0 && (
+              <datalist id="admin-banner-custom-routes">
+                {destinationCatalog.productSuggestions.map((p) => (
+                  <option key={p.path} value={p.path}>
+                    {p.title}
+                  </option>
+                ))}
+              </datalist>
             )}
           </div>
 
@@ -656,16 +868,11 @@ export default function AdminBottomBanner({
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">TARGET CLICK LINK / ROUTE</label>
-              <input
-                type="text"
-                className="admin-form-input"
-                value={currentForm.buttonLink}
-                onChange={(e) =>
-                  setCurrentForm((prev) => ({ ...prev, buttonLink: e.target.value }))
-                }
-                placeholder={isObjects ? '/collections/objects-drops' : '/collections/all-drops'}
-              />
+              <label className="admin-form-label">IMAGE CLICK DESTINATIONS</label>
+              <div className="admin-banner-dest-note">
+                Destinations are set independently per image above. Images left on{' '}
+                <strong>No Link (Default)</strong> stay non-clickable on desktop and mobile.
+              </div>
             </div>
           </div>
 

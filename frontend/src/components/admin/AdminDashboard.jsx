@@ -1959,6 +1959,8 @@ export default function AdminDashboard() {
               initialSection="VEYN-SELECTS"
               bannerData={siteContent?.bottomBanner}
               bannerDataObjects={siteContent?.bottomBannerObjects}
+              subcategories={siteContent?.subcategories || []}
+              products={products || []}
               onSaveBanner={handleSaveBottomBanner}
               isSaving={isSaving}
             />
@@ -1969,6 +1971,8 @@ export default function AdminDashboard() {
               initialSection="VEYN-OBJECTS"
               bannerData={siteContent?.bottomBanner}
               bannerDataObjects={siteContent?.bottomBannerObjects}
+              subcategories={siteContent?.subcategories || []}
+              products={products || []}
               onSaveBanner={handleSaveBottomBanner}
               isSaving={isSaving}
             />

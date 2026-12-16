@@ -9,6 +9,10 @@ import {
   getBannerFallbackImage,
   sanitizeBannerImageUrl,
 } from '@/lib/imageUtils';
+import {
+  normalizeDestinationType,
+  sanitizeBannerDestinationPath,
+} from '@/lib/bannerDestinationUtils';
 import './ImageBanner.css';
 
 const MAX_BANNER_GALLERY_IMAGES = 5;
@@ -25,6 +29,7 @@ function normalizeBannerPayload(
   if (Array.isArray(b.galleryImages) && b.galleryImages.length > 0) {
     const sorted = [...b.galleryImages]
       .map((entry, idx) => ({
+        raw: entry,
         url: sanitizeBannerImageUrl(typeof entry === 'string' ? entry : entry?.image),
         order:
           typeof entry === 'object' && entry !== null && Number.isFinite(Number(entry.order))
@@ -38,9 +43,16 @@ function normalizeBannerPayload(
     for (const entry of sorted) {
       if (seen.has(entry.url) || normalizedGallery.length >= MAX_BANNER_GALLERY_IMAGES) continue;
       seen.add(entry.url);
+      const rawObj = typeof entry.raw === 'object' && entry.raw !== null ? entry.raw : null;
+      const rawType = rawObj ? normalizeDestinationType(rawObj.destinationType) : 'none';
+      const cleanPath = rawObj ? sanitizeBannerDestinationPath(rawObj.destinationPath) : '';
+      const destinationPath = rawType !== 'none' && cleanPath ? cleanPath : '';
+      const destinationType = destinationPath ? rawType : 'none';
       normalizedGallery.push({
         image: entry.url,
         order: normalizedGallery.length,
+        destinationType,
+        destinationPath,
       });
     }
   } else {
@@ -57,6 +69,8 @@ function normalizeBannerPayload(
         normalizedGallery.push({
           image: url,
           order: normalizedGallery.length,
+          destinationType: 'none',
+          destinationPath: '',
         });
       }
     }
@@ -65,8 +79,6 @@ function normalizeBannerPayload(
   return {
     galleryImages: normalizedGallery,
     altText: b.altText || customAltText || (isObjects ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign'),
-    buttonLink:
-      b.buttonLink || customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
     active: b.active !== false && normalizedGallery.length > 0,
   };
 }
@@ -192,7 +204,6 @@ export default function ImageBanner({
 
   const galleryItems = banner.galleryImages;
   const count = galleryItems.length;
-  const targetHref = banner.buttonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops');
   const desktopSizes = count >= 5 ? '20vw' : count === 4 ? '25vw' : `${Math.round(100 / count)}vw`;
   const responsiveSizes = count === 1 ? '100vw' : `(max-width: 768px) 70vw, ${desktopSizes}`;
 
@@ -208,27 +219,47 @@ export default function ImageBanner({
       >
         {galleryItems.map((item, idx) => {
           const srcSet = buildResponsiveBannerSrcSet(item.image);
+          const itemHref =
+            item.destinationType !== 'none'
+              ? sanitizeBannerDestinationPath(item.destinationPath)
+              : '';
+
+          const imgElement = (
+            <img
+              src={optimizeImageUrl(item.image, 900)}
+              srcSet={srcSet}
+              sizes={srcSet ? responsiveSizes : undefined}
+              alt={`${banner.altText || 'VEYNCORE Campaign'} ${idx + 1}`}
+              className="image-banner__img"
+              loading="lazy"
+              decoding="async"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = fallbackBannerImg;
+              }}
+            />
+          );
+
+          if (!itemHref) {
+            return (
+              <div
+                key={`${item.image}-${idx}`}
+                className="image-banner__item image-banner__item--static"
+              >
+                {imgElement}
+              </div>
+            );
+          }
+
           return (
             <Link
               key={`${item.image}-${idx}`}
-              href={targetHref}
+              href={itemHref}
               prefetch={false}
               className="image-banner__item"
               aria-label={`${banner.altText || 'Campaign Gallery'} — Image ${idx + 1} of ${count}`}
             >
-              <img
-                src={optimizeImageUrl(item.image, 900)}
-                srcSet={srcSet}
-                sizes={srcSet ? responsiveSizes : undefined}
-                alt={`${banner.altText || 'VEYNCORE Campaign'} ${idx + 1}`}
-                className="image-banner__img"
-                loading="lazy"
-                decoding="async"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = fallbackBannerImg;
-                }}
-              />
+              {imgElement}
             </Link>
           );
         })}

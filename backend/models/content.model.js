@@ -16,6 +16,13 @@ const bannerGalleryItemSchema = new mongoose.Schema(
   {
     image: { type: String, required: true, trim: true },
     order: { type: Number, default: 0 },
+    destinationType: {
+      type: String,
+      enum: ['none', 'selects', 'objects', 'custom'],
+      default: 'none',
+    },
+    destinationPath: { type: String, trim: true, default: '' },
+    destinationLabel: { type: String, trim: true, default: '' },
   },
   { _id: false }
 );

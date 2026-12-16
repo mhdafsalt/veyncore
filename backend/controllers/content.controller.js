@@ -409,14 +409,20 @@ export const updateSectionContent = async (req, res) => {
           active: item.active !== false,
         }));
     } else if (section === 'bottomBanner' || section === 'bottomBannerObjects') {
-      const fallbackLink = section === 'bottomBannerObjects' ? '/collections/objects-drops' : '/collections/all-drops';
       const fallbackAlt = section === 'bottomBannerObjects' ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign';
       const obj = sectionData && typeof sectionData === 'object' ? sectionData : {};
 
+      const ALLOWED_DEST_TYPES = new Set(['none', 'selects', 'objects', 'custom']);
       const isValidBannerUrl = (raw) => {
         const val = String(raw || '').trim();
         if (!val) return false;
         return /^(\/(?!\/)|https?:\/\/|data:image\/)/i.test(val);
+      };
+      const isValidInternalDestPath = (raw) => {
+        const val = String(raw || '').trim();
+        if (!val || val.length > 300) return false;
+        if (/\s/.test(val) || /[<>"'`\\]/.test(val)) return false;
+        return /^\/(?!\/)/.test(val);
       };
 
       const hasGalleryPayload = Array.isArray(obj.galleryImages);
@@ -426,6 +432,9 @@ export const updateSectionContent = async (req, res) => {
         const sortedInput = [...obj.galleryImages]
           .map((item, idx) => ({
             rawImage: typeof item === 'string' ? item : item?.image,
+            rawDestType: typeof item === 'object' && item !== null ? item.destinationType : 'none',
+            rawDestPath: typeof item === 'object' && item !== null ? item.destinationPath : '',
+            rawDestLabel: typeof item === 'object' && item !== null ? item.destinationLabel : '',
             order:
               typeof item === 'object' && item !== null && Number.isFinite(Number(item.order))
                 ? Number(item.order)
@@ -451,9 +460,27 @@ export const updateSectionContent = async (req, res) => {
             });
           }
           seenUrls.add(url);
+
+          const rawType = String(entry.rawDestType || 'none').trim().toLowerCase();
+          const destType = ALLOWED_DEST_TYPES.has(rawType) ? rawType : 'none';
+          const destPath = String(entry.rawDestPath || '').trim();
+          const destLabel = String(entry.rawDestLabel || '').trim();
+
+          if (destType !== 'none') {
+            if (!isValidInternalDestPath(destPath)) {
+              return res.status(400).json({
+                success: false,
+                message: `Invalid destination route for gallery image #${normalizedGallery.length + 1}. Destinations must be a valid internal route starting with "/".`,
+              });
+            }
+          }
+
           normalizedGallery.push({
             image: url,
             order: normalizedGallery.length,
+            destinationType: destType === 'none' || !destPath ? 'none' : destType,
+            destinationPath: destType === 'none' ? '' : destPath,
+            destinationLabel: destType === 'none' ? '' : destLabel,
           });
         }
 
@@ -476,13 +503,14 @@ export const updateSectionContent = async (req, res) => {
 
       const existingDesktop = String(content?.[section]?.imageDesktop || '').trim();
       const existingMobile = String(content?.[section]?.imageMobile || '').trim();
+      const existingButtonLink = String(content?.[section]?.buttonLink || '').trim();
 
       sectionData = {
         galleryImages: normalizedGallery,
         imageDesktop: obj.imageDesktop !== undefined ? String(obj.imageDesktop || '').trim() : existingDesktop,
         imageMobile: obj.imageMobile !== undefined ? String(obj.imageMobile || '').trim() : existingMobile,
         altText: String(obj.altText || fallbackAlt).trim(),
-        buttonLink: String(obj.buttonLink || fallbackLink).trim() || fallbackLink,
+        buttonLink: obj.buttonLink !== undefined ? String(obj.buttonLink || '').trim() : existingButtonLink,
         active: obj.active !== false,
       };
     }
