@@ -97,26 +97,65 @@
 }
 
 .modern-footer__form {
+  width: 100%;
+}
+
+.modern-footer__form-row {
   display: flex;
   align-items: stretch;
   gap: 10px;
   width: 100%;
 }
 
-.modern-footer__input {
+.modern-footer__phone-box {
   flex: 1 1 auto;
   min-width: 0;
   height: 46px;
-  padding: 0 14px;
+  display: flex;
+  align-items: center;
   background-color: #ffffff;
   border: 1px solid #e4e4e7;
   border-radius: 8px;
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.modern-footer__phone-box:focus-within {
+  border-color: #111111;
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.06);
+}
+
+.modern-footer__phone-box--error {
+  border-color: #dc2626;
+}
+
+.modern-footer__country-code {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 12px 0 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111111;
+  border-right: 1px solid #e4e4e7;
+  background-color: #fafafa;
+  user-select: none;
+}
+
+.modern-footer__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 14px;
+  background-color: transparent;
+  border: none;
   font-family: inherit;
   font-size: 14px;
   font-weight: 400;
   color: #09090b;
   outline: none;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
   -webkit-appearance: none;
   appearance: none;
 }
@@ -125,38 +164,46 @@
   color: #71717a;
 }
 
-.modern-footer__input:focus {
-  border-color: #111111;
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.06);
-}
-
-.modern-footer__input--error {
-  border-color: #dc2626;
-}
-
 .modern-footer__submit {
   flex: 0 0 auto;
+  min-width: 112px;
   height: 46px;
   padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background-color: #111111;
   color: #ffffff;
   border: 1px solid #111111;
   border-radius: 8px;
   font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.18s ease, transform 0.16s ease;
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.16s ease, opacity 0.16s ease;
 }
 
-.modern-footer__submit:hover {
+.modern-footer__submit:hover:not(:disabled):not(.modern-footer__submit--success) {
   background-color: #000000;
 }
 
-.modern-footer__submit:active {
+.modern-footer__submit:active:not(:disabled):not(.modern-footer__submit--success) {
   transform: translateY(1px);
+}
+
+.modern-footer__submit--success,
+.modern-footer__submit--success:hover {
+  background-color: #15803d;
+  border-color: #15803d;
+  color: #ffffff;
+  cursor: default;
+}
+
+.modern-footer__submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .modern-footer__feedback {
@@ -169,19 +216,26 @@
   color: #dc2626;
 }
 
-.modern-footer__feedback--success {
-  color: #166534;
+.modern-footer__feedback--duplicate {
+  color: #92400e;
 }
 
 /* --------------------------------------------------------------------------
-   2-Column Minimalist Policy & Care Links
+   2-Column Minimalist Policy & Care Links + Right-Aligned Social Row
    -------------------------------------------------------------------------- */
+.modern-footer__nav-col {
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 28px;
+  padding-top: 44px;
+}
+
 .modern-footer__links-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(140px, 210px));
-  justify-content: end;
   gap: 14px 48px;
-  padding-top: 44px;
 }
 
 .modern-footer__link-col {
@@ -295,11 +349,16 @@
     gap: 36px;
   }
 
-  .modern-footer__links-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    justify-content: stretch;
-    gap: 16px 28px;
+  .modern-footer__nav-col {
+    justify-self: stretch;
     padding-top: 0;
+    gap: 28px;
+  }
+
+  .modern-footer__links-grid {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 28px;
   }
 }
 
@@ -357,12 +416,17 @@
 }
 
 @media screen and (max-width: 380px) {
-  .modern-footer__form {
+  .modern-footer__form-row {
     gap: 8px;
   }
 
-  .modern-footer__submit {
-    padding: 0 16px;
+  .modern-footer__country-code {
+    padding: 0 10px 0 11px;
     font-size: 13px;
+  }
+
+  .modern-footer__submit {
+    padding: 0 14px;
+    font-size: 12.5px;
   }
 }

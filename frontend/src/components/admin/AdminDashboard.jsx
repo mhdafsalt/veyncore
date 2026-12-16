@@ -17,6 +17,7 @@ import AdminHeroSlides from './AdminHeroSlides/AdminHeroSlides';
 import AdminAnnouncements from './AdminAnnouncements/AdminAnnouncements';
 import AdminBottomBanner from './AdminBottomBanner/AdminBottomBanner';
 import AdminUsers from './AdminUsers/AdminUsers';
+import AdminSubscribers from './AdminSubscribers/AdminSubscribers';
 import AdminWhatsAppOrders from './AdminWhatsAppOrders/AdminWhatsAppOrders';
 import AdminLaunchSale from './AdminLaunchSale/AdminLaunchSale';
 import AdminCoupons from './AdminCoupons/AdminCoupons';
@@ -1983,6 +1984,13 @@ export default function AdminDashboard() {
               users={usersList}
               loading={loadingUsers}
               onRefresh={fetchUsers}
+            />
+          )}
+
+          {activeTab === 'subscribers' && (
+            <AdminSubscribers
+              token={token}
+              showToast={showToast}
             />
           )}
         </main>

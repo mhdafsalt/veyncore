@@ -169,7 +169,7 @@ try {
 app.use((req, res, next) => {
   const url = String(req.originalUrl || req.url || '');
   const isPrivatePath =
-    /^\/(?:api\/)?(?:orders|admin|auth|users|user|webhooks|whatsapp|media\/upload)/i.test(url) ||
+    /^\/(?:api\/)?(?:orders|admin|auth|users|user|webhooks|whatsapp|subscribers|media\/upload)/i.test(url) ||
     Boolean(req.headers.authorization || req.headers.cookie);
 
   if (isPrivatePath) {
