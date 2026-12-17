@@ -1775,9 +1775,9 @@
 
 .product-related-card__title {
   margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   line-height: 1.3;
 }
@@ -1799,15 +1799,30 @@
 }
 
 .product-related-card__price {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   color: #000000;
 }
 
 .product-related-card__compare {
-  font-size: 12px;
+  font-size: 10px;
   color: #888888;
   text-decoration: line-through;
+}
+
+@media (max-width: 768px) {
+  .product-related-card__title {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .product-related-card__price {
+    font-size: 10px;
+  }
+
+  .product-related-card__compare {
+    font-size: 9px;
+  }
 }
 
 /* ==========================================================================

@@ -933,10 +933,10 @@
 
 .all-drops-card__title {
   margin: 0;
-  font-size: 0.92rem;
-  font-weight: 600;
-  letter-spacing: 1px;
-  line-height: 1.35;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
   text-transform: uppercase;
 }
 
@@ -955,14 +955,15 @@
   align-items: baseline;
   flex-wrap: nowrap;
   gap: 6px;
-  font-size: 0.9rem;
+  font-size: 11px;
   white-space: nowrap !important;
 }
 
 .all-drops-card__sale-price {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.01em;
   color: #b11e1e;
   white-space: nowrap !important;
   flex-shrink: 0;
@@ -970,10 +971,10 @@
 
 .all-drops-card__compare-price {
   font-weight: 400;
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
   color: #595959;
   text-decoration: line-through;
-  font-size: 0.82rem;
+  font-size: 10px;
   white-space: nowrap !important;
   flex-shrink: 0;
 }
@@ -1369,16 +1370,17 @@
   }
 
   .all-drops__grid--m1col .all-drops-card__title {
-    font-size: 0.98rem;
-    letter-spacing: 1px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
   }
 
   .all-drops__grid--m1col .all-drops-card__sale-price {
-    font-size: 0.95rem;
+    font-size: 11.5px;
   }
 
   .all-drops__grid--m1col .all-drops-card__compare-price {
-    font-size: 0.85rem;
+    font-size: 10.5px;
   }
 
   .all-drops__grid--m1col .all-drops-card__quick-actions {
@@ -1485,8 +1487,9 @@
   }
 
   .all-drops-card__title {
-    font-size: 0.85rem;
-    letter-spacing: 0.8px;
+    font-size: 10.5px;
+    line-height: 1.25;
+    letter-spacing: 0.02em;
   }
 
   .all-drops-card__price-row {
@@ -1498,13 +1501,13 @@
   }
 
   .all-drops-card__sale-price {
-    font-size: 0.82rem;
+    font-size: 10px;
     white-space: nowrap !important;
     flex-shrink: 0;
   }
 
   .all-drops-card__compare-price {
-    font-size: 0.74rem;
+    font-size: 9px;
     white-space: nowrap !important;
     flex-shrink: 0;
   }
@@ -1516,12 +1519,24 @@
   }
 
   .all-drops-card__title {
-    font-size: 0.82rem;
-    letter-spacing: 0.6px;
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
   }
 }
 
 @media (max-width: 360px) {
+  .all-drops-card__title {
+    font-size: 10px;
+  }
+
+  .all-drops-card__sale-price {
+    font-size: 9.5px;
+  }
+
+  .all-drops-card__compare-price {
+    font-size: 9px;
+  }
+
   .all-drops-card__badge {
     top: 5px;
     left: 5px;
