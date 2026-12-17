@@ -263,10 +263,33 @@ export default function CouponModal({
     const initKey = isEdit && couponData ? `edit:${couponData._id}` : 'create:new';
     const isFirstInit = lastInitKeyRef.current !== initKey;
     if (!isFirstInit) {
-      // Handle deferred dynamicCategories load cleanly
-      if (isEdit && couponData && selectedCategories.length === 0 && dynamicCategories.length > 0 && couponData.targetCategorySlug) {
-        const match = dynamicCategories.find((c) => c.categorySlug === toSlug(couponData.targetCategorySlug));
-        if (match) setSelectedCategories([match]);
+      // Handle deferred dynamicCategories load cleanly across single and multi-category coupons
+      if (isEdit && couponData && selectedCategories.length === 0 && dynamicCategories.length > 0) {
+        const rawTargets =
+          Array.isArray(couponData.targetCategories) && couponData.targetCategories.length > 0
+            ? couponData.targetCategories
+            : couponData.targetCategorySlug
+            ? [
+                {
+                  mainCategory: couponData.targetMainCategory || 'VEYN-SELECTS',
+                  categorySlug: couponData.targetCategorySlug,
+                },
+              ]
+            : [];
+        if (rawTargets.length > 0) {
+          const restored = rawTargets
+            .map((tc) => {
+              const slug = toSlug(tc.categorySlug || tc.categoryName || '');
+              const main = String(tc.mainCategory || '').toUpperCase().trim();
+              return (
+                dynamicCategories.find(
+                  (c) => c.categorySlug === slug && (!main || c.mainCategory === main)
+                ) || dynamicCategories.find((c) => c.categorySlug === slug)
+              );
+            })
+            .filter(Boolean);
+          if (restored.length > 0) setSelectedCategories(restored);
+        }
       }
       return;
     }
@@ -319,20 +342,24 @@ export default function CouponModal({
 
       // Targets
       const initCats = Array.isArray(couponData.targetCategories) && couponData.targetCategories.length > 0
-        ? couponData.targetCategories.map((tc) => ({
-            key: `${tc.mainCategory || 'VEYN-SELECTS'}::${tc.categorySlug}`,
-            categoryId: tc.categoryId || tc.categorySlug,
-            mainCategory: tc.mainCategory || couponData.targetMainCategory || 'VEYN-SELECTS',
-            categorySlug: tc.categorySlug,
-            categoryName: tc.categoryName || tc.categorySlug,
-          }))
+        ? couponData.targetCategories.map((tc) => {
+            const normalizedSlug = toSlug(tc.categorySlug || tc.categoryName || '');
+            const mainCat = tc.mainCategory || couponData.targetMainCategory || 'VEYN-SELECTS';
+            return {
+              key: `${mainCat}::${normalizedSlug}`,
+              categoryId: tc.categoryId || normalizedSlug,
+              mainCategory: mainCat,
+              categorySlug: normalizedSlug,
+              categoryName: tc.categoryName || normalizedSlug.toUpperCase(),
+            };
+          })
         : couponData.targetCategorySlug
         ? [
             {
-              key: `${couponData.targetMainCategory || 'VEYN-SELECTS'}::${couponData.targetCategorySlug}`,
-              categoryId: couponData.targetCategoryId || couponData.targetCategorySlug,
+              key: `${couponData.targetMainCategory || 'VEYN-SELECTS'}::${toSlug(couponData.targetCategorySlug)}`,
+              categoryId: couponData.targetCategoryId || toSlug(couponData.targetCategorySlug),
               mainCategory: couponData.targetMainCategory || 'VEYN-SELECTS',
-              categorySlug: couponData.targetCategorySlug,
+              categorySlug: toSlug(couponData.targetCategorySlug),
               categoryName: couponData.targetCategoryName || couponData.targetCategorySlug,
             },
           ]
@@ -698,7 +725,8 @@ export default function CouponModal({
     return {
       code: (code || 'VEYN20').toUpperCase(),
       couponType,
-      targetCategories: couponType === 'category' ? selectedCategories : [],
+      targetCategories: showCategorySection ? selectedCategories : [],
+      targetProductIds: showProductSection ? selectedProducts.map((p) => p._id) : [],
       applicationMode,
       marketingEyebrow,
       eligibleCollectionLabel,

@@ -228,6 +228,34 @@ export function doesProductMatchCategoryDescriptor(product, target = {}, liveSub
   return false;
 }
 
+const buildCategoryTargetLookupKey = (target = {}) => {
+  const main = String(target?.mainCategory || target?.targetMainCategory || '')
+    .toUpperCase()
+    .trim();
+  const slug = toCategorySlug(
+    target?.categorySlug || target?.targetCategorySlug || target?.categoryName || target?.targetCategoryName || target?.categoryId || ''
+  );
+  return `${main}::${slug}`;
+};
+
+const resolveLiveSubForCategoryTarget = (target, liveSubcategoryContext) => {
+  if (!liveSubcategoryContext) return liveSubcategoryContext; // preserves null or undefined
+  if (liveSubcategoryContext._isCategoryTargetContext) {
+    const key = buildCategoryTargetLookupKey(target);
+    if (liveSubcategoryContext.statusByKey instanceof Map && liveSubcategoryContext.statusByKey.has(key)) {
+      return liveSubcategoryContext.statusByKey.get(key);
+    }
+    const slugOnly = toCategorySlug(target?.categorySlug || target?.categoryName || '');
+    if (slugOnly && Array.isArray(liveSubcategoryContext.matchedSubs)) {
+      return (
+        liveSubcategoryContext.matchedSubs.find((s) => extractSubcategorySlug(s) === slugOnly) || null
+      );
+    }
+    return undefined;
+  }
+  return liveSubcategoryContext;
+};
+
 export function doesProductMatchCategoryTarget(product, couponDoc, liveSubcategory = null) {
   if (!product || !couponDoc) return false;
 
@@ -243,25 +271,50 @@ export function doesProductMatchCategoryTarget(product, couponDoc, liveSubcatego
           },
         ];
 
-  return targets.some((target) =>
-    doesProductMatchCategoryDescriptor(product, target, liveSubcategory)
-  );
+  return targets.some((target) => {
+    const resolvedSub = resolveLiveSubForCategoryTarget(target, liveSubcategory);
+    if (resolvedSub === null || resolvedSub?.active === false) {
+      return false;
+    }
+    return doesProductMatchCategoryDescriptor(product, target, resolvedSub);
+  });
 }
 
-export function doesProductMatchProductList(product, productIds = [], singleId = null, singleHandle = '') {
+export function doesProductMatchProductList(
+  product,
+  productIds = [],
+  singleId = null,
+  singleHandle = '',
+  extraHandles = []
+) {
   if (!product) return false;
   const itemIdStr = product._id ? String(product._id) : '';
   const itemHandleLower = String(product.handle || '').trim().toLowerCase();
 
   if (Array.isArray(productIds) && productIds.length > 0) {
-    const idSet = new Set(productIds.map((id) => String(id?._id || id || '')));
+    const idSet = new Set();
+    const populatedHandles = new Set();
+    for (const entry of productIds) {
+      if (!entry) continue;
+      if (typeof entry === 'object' && entry.handle) {
+        populatedHandles.add(String(entry.handle).trim().toLowerCase());
+      }
+      const idVal = String(entry?._id || entry || '').trim();
+      if (idVal) idSet.add(idVal);
+    }
     if (itemIdStr && idSet.has(itemIdStr)) return true;
+    if (itemHandleLower && populatedHandles.has(itemHandleLower)) return true;
   }
 
-  const targetIdStr = singleId ? String(singleId?._id || singleId) : '';
+  const targetIdStr = singleId ? String(singleId?._id || singleId).trim() : '';
   const targetHandleLower = String(singleHandle || '').trim().toLowerCase();
   if (targetIdStr && itemIdStr && targetIdStr === itemIdStr) return true;
   if (targetHandleLower && itemHandleLower && targetHandleLower === itemHandleLower) return true;
+  if (Array.isArray(extraHandles) && extraHandles.length > 0 && itemHandleLower) {
+    for (const h of extraHandles) {
+      if (String(h || '').trim().toLowerCase() === itemHandleLower) return true;
+    }
+  }
   return false;
 }
 
@@ -307,7 +360,14 @@ function doesEntryMatchScope(
         ? customCategories
         : null;
     if (catList) {
-      return catList.some((c) => doesProductMatchCategoryDescriptor(entry.product, c, liveSubcategory));
+      return catList.some((c) => {
+        const subForTarget = resolveLiveSubForCategoryTarget(
+          c,
+          liveSubcategory?._isCategoryTargetContext ? liveSubcategory : null
+        );
+        if (subForTarget === null || subForTarget?.active === false) return false;
+        return doesProductMatchCategoryDescriptor(entry.product, c, subForTarget);
+      });
     }
     return doesProductMatchCategoryTarget(entry.product, couponDoc, liveSubcategory);
   }
@@ -844,7 +904,26 @@ export function evaluateCouponAgainstVerifiedItems(
     couponDoc.targetCategories?.[0]?.categoryName ||
     couponDoc.targetCategorySlug ||
     '';
-  let targetProductTitle = couponDoc.targetProductTitle || '';
+  if (Array.isArray(couponDoc.targetCategories) && couponDoc.targetCategories.length > 1) {
+    const catNames = couponDoc.targetCategories
+      .map((tc) => String(tc?.categoryName || tc?.categorySlug || '').replace(/⚡|⚡️/g, '').trim())
+      .filter(Boolean);
+    if (catNames.length > 1) {
+      targetCategoryName = catNames.slice(0, 3).join(', ') + (catNames.length > 3 ? ' & more' : '');
+    }
+  }
+  const targetProductHandles = Array.from(
+    new Set([
+      ...(Array.isArray(liveTargetProducts) ? liveTargetProducts.map((p) => String(p?.handle || '').trim().toLowerCase()) : []),
+      ...(liveTargetProduct?.handle ? [String(liveTargetProduct.handle).trim().toLowerCase()] : []),
+      ...(couponDoc.targetProductHandle ? [String(couponDoc.targetProductHandle).trim().toLowerCase()] : []),
+    ].filter(Boolean))
+  );
+  let targetProductTitle =
+    (Array.isArray(liveTargetProducts) && liveTargetProducts.length > 1
+      ? liveTargetProducts.map((p) => p?.title).filter(Boolean).slice(0, 2).join(', ') +
+        (liveTargetProducts.length > 2 ? ` (+${liveTargetProducts.length - 2} more)` : '')
+      : liveTargetProduct?.title || couponDoc.targetProductTitle || '');
   const customOfferTitle = String(couponDoc.customOfferTitle || '').trim();
   const customOfferDescription = String(couponDoc.customOfferDescription || '').trim();
 
@@ -973,15 +1052,24 @@ export function evaluateCouponAgainstVerifiedItems(
   let eligibleSubtotal = 0;
   let matchedEntries = [];
 
+  const primaryLiveSub = liveSubcategory?._isCategoryTargetContext
+    ? liveSubcategory.primarySub
+    : liveSubcategory;
+  const isCategoryTargetUnavailable = liveSubcategory?._isCategoryTargetContext
+    ? !liveSubcategory.anyActive
+    : liveSubcategory === null || liveSubcategory?.active === false;
+
   if (couponType === 'category') {
-    if (liveSubcategory === null || liveSubcategory?.active === false) {
+    if (isCategoryTargetUnavailable) {
       return buildFail(
         'target_unavailable',
         `Target category "${targetCategoryName || 'selected'}" for coupon "${code}" is currently unavailable.`
       );
     }
-    if (liveSubcategory?.label) {
-      targetCategoryName = String(liveSubcategory.label).replace(/⚡|⚡️/g, '').trim();
+    if (!Array.isArray(couponDoc.targetCategories) || couponDoc.targetCategories.length <= 1) {
+      if (primaryLiveSub?.label) {
+        targetCategoryName = String(primaryLiveSub.label).replace(/⚡|⚡️/g, '').trim();
+      }
     }
     if (!Array.isArray(resolvedItems) || resolvedItems.length === 0) {
       return buildFail(
@@ -1045,10 +1133,6 @@ export function evaluateCouponAgainstVerifiedItems(
       );
     }
 
-    if (liveTargetProduct?.title) {
-      targetProductTitle = liveTargetProduct.title;
-    }
-
     if (!Array.isArray(resolvedItems) || resolvedItems.length === 0) {
       return buildFail(
         'missing_items',
@@ -1061,7 +1145,8 @@ export function evaluateCouponAgainstVerifiedItems(
         entry?.product,
         productTargets,
         couponDoc.targetProductId,
-        couponDoc.targetProductHandle
+        couponDoc.targetProductHandle,
+        targetProductHandles
       )
     );
     eligibleSubtotal = Math.round(
@@ -1102,7 +1187,19 @@ export function evaluateCouponAgainstVerifiedItems(
       (Array.isArray(couponDoc.targetProductIds) && couponDoc.targetProductIds.length > 0) ||
       Boolean(couponDoc.targetProductId || couponDoc.targetProductHandle);
 
-    if (Array.isArray(resolvedItems) && resolvedItems.length > 0 && (hasScopedCategory || hasScopedProduct)) {
+    if (hasScopedCategory || hasScopedProduct) {
+      if (hasScopedCategory && !hasScopedProduct && isCategoryTargetUnavailable) {
+        return buildFail(
+          'target_unavailable',
+          `Target category "${targetCategoryName || 'selected'}" for coupon "${code}" is currently unavailable.`
+        );
+      }
+      if (!Array.isArray(resolvedItems) || resolvedItems.length === 0) {
+        return buildFail(
+          'missing_items',
+          'Cart product details are required to validate this coupon.'
+        );
+      }
       matchedEntries = resolvedItems.filter((entry) => {
         if (!entry?.product) return false;
         const catOk = hasScopedCategory
@@ -1113,7 +1210,8 @@ export function evaluateCouponAgainstVerifiedItems(
               entry.product,
               couponDoc.targetProductIds,
               couponDoc.targetProductId,
-              couponDoc.targetProductHandle
+              couponDoc.targetProductHandle,
+              targetProductHandles
             )
           : false;
         return catOk || prodOk;
@@ -1124,7 +1222,8 @@ export function evaluateCouponAgainstVerifiedItems(
       if (eligibleSubtotal <= 0) {
         return buildFail(
           'no_matching_eligible',
-          `Coupon "${code}" applies only to selected eligible products or collections.`
+          `Coupon "${code}" applies only to selected eligible products or collections.`,
+          { targetCategoryName, targetProductTitle }
         );
       }
     } else {
@@ -1135,7 +1234,9 @@ export function evaluateCouponAgainstVerifiedItems(
     if (minOrderValue > 0 && eligibleSubtotal < minOrderValue) {
       return buildFail(
         'min_order',
-        `Minimum eligible subtotal of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${code}".`,
+        (hasScopedCategory || hasScopedProduct)
+          ? `Minimum eligible subtotal of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${code}" (currently ₹${eligibleSubtotal.toLocaleString('en-IN')}).`
+          : `Minimum eligible subtotal of ₹${minOrderValue.toLocaleString('en-IN')} is required for "${code}".`,
         { minOrderValue, eligibleSubtotal, customOfferTitle }
       );
     }
@@ -1198,7 +1299,7 @@ export function evaluateCouponAgainstVerifiedItems(
     targetMainCategory: couponDoc.targetMainCategory || '',
     targetCategoryId: couponDoc.targetCategoryId || '',
     targetCategorySlug:
-      liveSubcategory ? extractSubcategorySlug(liveSubcategory) : couponDoc.targetCategorySlug || '',
+      primaryLiveSub ? extractSubcategorySlug(primaryLiveSub) : couponDoc.targetCategorySlug || '',
     targetCategoryName,
     targetCategories: Array.isArray(couponDoc.targetCategories) ? couponDoc.targetCategories : [],
     targetProductId: couponDoc.targetProductId ? String(couponDoc.targetProductId) : '',
@@ -1206,6 +1307,7 @@ export function evaluateCouponAgainstVerifiedItems(
       ? couponDoc.targetProductIds.map((id) => String(id?._id || id))
       : [],
     targetProductHandle: liveTargetProduct?.handle || couponDoc.targetProductHandle || '',
+    targetProductHandles,
     targetProductTitle,
     firstOrderOnly: Boolean(couponDoc.firstOrderOnly || couponType === 'first_order'),
     allowStacking: Boolean(couponDoc.allowStacking),

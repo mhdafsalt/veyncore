@@ -363,7 +363,9 @@ export default function WhatsAppCheckoutModal() {
     lastValidatedCheckoutKeyRef.current = key;
 
     const isDirect = ['product_detail', 'quick_buy'].includes(checkoutSource);
-    if (isDirect || !appliedDiscount || appliedDiscount._evaluatedSignature !== itemsSig) {
+    const sigMismatch =
+      appliedDiscount && appliedDiscount._evaluatedSignature !== itemsSig;
+    if ((isDirect && !appliedDiscount) || !appliedDiscount || sigMismatch) {
       revalidateCoupon(checkoutSub, checkoutItems);
     }
   }, [isCheckoutOpen, checkoutSource, checkoutItems, appliedDiscount, revalidateCoupon]);

@@ -10,6 +10,7 @@ import {
   VALID_PROMOTION_CATEGORIES,
   computeHonestOfferSummary,
   doesProductMatchCategoryTarget,
+  doesProductMatchProductList,
   hasMisleadingNumericClaim,
   inferPromotionCategory,
   normalizePhoneDigits,
@@ -283,32 +284,130 @@ const matchSubcategoryInList = (subs, { targetId = '', targetMain = '', targetSl
   return null;
 };
 
-const findLiveSubcategoryForCoupon = async (coupon) => {
-  if (!coupon) return undefined;
-  const needsSub =
-    coupon.couponType === 'category' ||
-    (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
-    Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
-  if (!needsSub) return undefined;
-
-  const allSubs = await loadAllSubcategoriesMerged();
-  if (allSubs.length === 0) return undefined;
-
-  const primary =
+const getCouponCategoryDescriptors = (coupon) => {
+  if (!coupon) return [];
+  const mainTargets =
     Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
-      ? coupon.targetCategories[0]
-      : coupon;
+      ? coupon.targetCategories
+      : coupon.targetCategorySlug || coupon.targetCategoryId
+      ? [
+          {
+            mainCategory: coupon.targetMainCategory,
+            categoryId: coupon.targetCategoryId,
+            categorySlug: coupon.targetCategorySlug,
+            categoryName: coupon.targetCategoryName,
+          },
+        ]
+      : [];
+  const rewardTargets = Array.isArray(coupon.bogoConfig?.rewardCategories)
+    ? coupon.bogoConfig.rewardCategories
+    : [];
+  return [...mainTargets, ...rewardTargets];
+};
 
-  return matchSubcategoryInList(allSubs, {
-    targetId: primary.categoryId || coupon.targetCategoryId,
-    targetMain: primary.mainCategory || coupon.targetMainCategory,
-    targetSlug:
-      primary.categorySlug ||
-      primary.categoryName ||
-      coupon.targetCategorySlug ||
-      coupon.targetCategoryName ||
-      '',
+const buildLiveSubcategoryContextFromList = (coupon, allSubs = []) => {
+  if (!coupon) return undefined;
+  const descriptors = getCouponCategoryDescriptors(coupon);
+  if (descriptors.length === 0) return undefined;
+  if (!Array.isArray(allSubs) || allSubs.length === 0) return undefined;
+
+  const statusByKey = new Map();
+  const matchedSubs = [];
+  let anyActive = false;
+  let primarySub = null;
+
+  const mainCount =
+    Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
+      ? coupon.targetCategories.length
+      : coupon.targetCategorySlug || coupon.targetCategoryId
+      ? 1
+      : 0;
+
+  descriptors.forEach((desc, idx) => {
+    const main = String(desc?.mainCategory || coupon.targetMainCategory || '').toUpperCase().trim();
+    const slug = toCategorySlug(
+      desc?.categorySlug || desc?.categoryName || desc?.categoryId || coupon.targetCategorySlug || ''
+    );
+    const key = `${main}::${slug}`;
+    const sub = matchSubcategoryInList(allSubs, {
+      targetId: desc?.categoryId || coupon.targetCategoryId,
+      targetMain: main,
+      targetSlug: desc?.categorySlug || desc?.categoryName || coupon.targetCategorySlug || '',
+    });
+    statusByKey.set(key, sub);
+    if (sub && sub.active !== false) {
+      matchedSubs.push(sub);
+      if (idx < mainCount) {
+        anyActive = true;
+        if (!primarySub) primarySub = sub;
+      }
+    }
   });
+
+  if (!primarySub && mainCount > 0) {
+    const firstKey = Array.from(statusByKey.keys())[0];
+    primarySub = statusByKey.get(firstKey) ?? null;
+  }
+
+  return {
+    _isCategoryTargetContext: true,
+    statusByKey,
+    matchedSubs,
+    primarySub,
+    anyActive,
+  };
+};
+
+const findLiveSubcategoryContextForCoupon = async (coupon) => {
+  if (!coupon) return undefined;
+  const descriptors = getCouponCategoryDescriptors(coupon);
+  if (descriptors.length === 0) return undefined;
+  const allSubs = await loadAllSubcategoriesMerged();
+  return buildLiveSubcategoryContextFromList(coupon, allSubs);
+};
+
+const findLiveSubcategoryForCoupon = async (coupon) => {
+  const ctx = await findLiveSubcategoryContextForCoupon(coupon);
+  if (!ctx) return undefined;
+  return ctx.primarySub ?? null;
+};
+
+const extractItemCandidateIdentifiers = (item = {}) => {
+  const rawPrimaryId = String(item?.productId || item?._id || '').trim();
+  const rawLineId = String(item?.id || '').trim();
+  const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
+
+  let cleanObjectId = '';
+  let candidateHandle = rawHandle;
+
+  const inspectStringId = (candidateStr) => {
+    if (!candidateStr) return;
+    if (mongoose.Types.ObjectId.isValid(candidateStr)) {
+      if (!cleanObjectId) cleanObjectId = candidateStr;
+      return;
+    }
+    const basePart = candidateStr.split('::')[0];
+    if (mongoose.Types.ObjectId.isValid(basePart)) {
+      if (!cleanObjectId) cleanObjectId = basePart;
+      return;
+    }
+    const oidDashMatch = basePart.match(/^([a-f0-9]{24})-/i);
+    if (oidDashMatch && mongoose.Types.ObjectId.isValid(oidDashMatch[1])) {
+      if (!cleanObjectId) cleanObjectId = oidDashMatch[1];
+      return;
+    }
+    if (!candidateHandle && !rawPrimaryId) {
+      candidateHandle = basePart.toLowerCase();
+    }
+  };
+
+  inspectStringId(rawPrimaryId);
+  if (!cleanObjectId) inspectStringId(rawLineId);
+  if (!candidateHandle && rawPrimaryId && !mongoose.Types.ObjectId.isValid(rawPrimaryId)) {
+    candidateHandle = rawPrimaryId.split('::')[0].toLowerCase();
+  }
+
+  return { cleanObjectId, candidateHandle };
 };
 
 /**
@@ -323,17 +422,16 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
 
   const objectIds = [];
   const handles = [];
-  for (const item of rawItems) {
-    const rawId = String(item?.productId || item?._id || '').trim();
-    const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
-    if (rawId && mongoose.Types.ObjectId.isValid(rawId)) objectIds.push(rawId);
-    if (rawHandle) handles.push(rawHandle);
-    else if (rawId && !mongoose.Types.ObjectId.isValid(rawId)) handles.push(rawId.toLowerCase());
-  }
+  const extractedList = rawItems.map((item) => {
+    const ids = extractItemCandidateIdentifiers(item);
+    if (ids.cleanObjectId) objectIds.push(ids.cleanObjectId);
+    if (ids.candidateHandle) handles.push(ids.candidateHandle);
+    return ids;
+  });
 
   const orConditions = [];
-  if (objectIds.length > 0) orConditions.push({ _id: { $in: objectIds } });
-  if (handles.length > 0) orConditions.push({ handle: { $in: handles } });
+  if (objectIds.length > 0) orConditions.push({ _id: { $in: Array.from(new Set(objectIds)) } });
+  if (handles.length > 0) orConditions.push({ handle: { $in: Array.from(new Set(handles)) } });
   if (orConditions.length === 0) return [];
 
   const dbProducts = await Product.find({
@@ -370,14 +468,13 @@ export const resolveCartItemsFromDB = async (rawItems = []) => {
   }
 
   const resolved = [];
-  for (const item of rawItems) {
+  for (let i = 0; i < rawItems.length; i += 1) {
+    const item = rawItems[i];
+    const { cleanObjectId, candidateHandle } = extractedList[i];
     const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
-    const rawId = String(item?.productId || item?._id || '').trim();
-    const rawHandle = String(item?.handle || item?.productHandle || '').trim().toLowerCase();
     const product =
-      (rawId && productById.get(rawId)) ||
-      (rawHandle && productByHandle.get(rawHandle)) ||
-      (rawId && productByHandle.get(rawId.toLowerCase())) ||
+      (cleanObjectId && productById.get(cleanObjectId)) ||
+      (candidateHandle && productByHandle.get(candidateHandle)) ||
       null;
 
     if (!product) continue;
@@ -960,10 +1057,12 @@ async function hydrateEvaluationContext(coupon, resolvedItems, { customerPhone =
   const needsCategoryLookup =
     coupon.couponType === 'category' ||
     (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
+    (Array.isArray(coupon.bogoConfig?.rewardCategories) &&
+      coupon.bogoConfig.rewardCategories.length > 0) ||
     Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
 
   if (needsCategoryLookup) {
-    liveSubcategory = await findLiveSubcategoryForCoupon(coupon);
+    liveSubcategory = await findLiveSubcategoryContextForCoupon(coupon);
   }
 
   const prodIds = Array.from(
@@ -1263,6 +1362,7 @@ const formatPublicPromoSummary = (evalResult) => {
     targetProductId: evalResult.targetProductId || '',
     targetProductIds: evalResult.targetProductIds || [],
     targetProductHandle: evalResult.targetProductHandle || '',
+    targetProductHandles: evalResult.targetProductHandles || [],
     targetProductTitle: evalResult.targetProductTitle || '',
     eligibleSubtotal: evalResult.eligibleSubtotal,
     cartSubtotal: evalResult.cartSubtotal,
@@ -1459,7 +1559,7 @@ async function resolveEligibleProductsForMarketing(coupon, now = new Date()) {
 
   const hasProductList =
     (Array.isArray(coupon.targetProductIds) && coupon.targetProductIds.length > 0) ||
-    Boolean(coupon.targetProductId);
+    Boolean(coupon.targetProductId || coupon.targetProductHandle);
   const hasCategoryList =
     (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
     Boolean(coupon.targetCategorySlug || coupon.targetCategoryId);
@@ -1494,9 +1594,20 @@ async function resolveEligibleProductsForMarketing(coupon, now = new Date()) {
   const available = candidates.filter((p) => isProductMarketingEligible(p, now));
 
   if (couponType === 'category' || hasCategoryList) {
-    const liveSub = await findLiveSubcategoryForCoupon(coupon);
-    if (liveSub === null || liveSub?.active === false) return [];
-    return available.filter((p) => doesProductMatchCategoryTarget(p, coupon, liveSub));
+    const liveSubCtx = await findLiveSubcategoryContextForCoupon(coupon);
+    if (liveSubCtx && !liveSubCtx.anyActive && !hasProductList) return [];
+    return available.filter((p) => {
+      const catOk = doesProductMatchCategoryTarget(p, coupon, liveSubCtx);
+      const prodOk = hasProductList
+        ? doesProductMatchProductList(
+            p,
+            coupon.targetProductIds,
+            coupon.targetProductId,
+            coupon.targetProductHandle
+          )
+        : false;
+      return catOk || prodOk;
+    });
   }
 
   return available;
@@ -1654,8 +1765,8 @@ export const getFloatingOfferCoupon = async (req, res) => {
         url: `/products/${targetProd.handle}`,
       };
     } else if (couponType === 'category') {
-      const liveSub = await findLiveSubcategoryForCoupon(coupon);
-      if (liveSub === null || liveSub?.active === false) {
+      const liveSubCtx = await findLiveSubcategoryContextForCoupon(coupon);
+      if (liveSubCtx && !liveSubCtx.anyActive) {
         return sendFloatingOfferResponse(
           req,
           res,
@@ -1663,6 +1774,7 @@ export const getFloatingOfferCoupon = async (req, res) => {
           nowMs
         );
       }
+      const liveSub = liveSubCtx?.primarySub || null;
       const cleanName = String(liveSub?.label || coupon.targetCategoryName || coupon.targetCategorySlug || '')
         .replace(/⚡|⚡️/g, '')
         .trim();
@@ -1806,25 +1918,32 @@ export const getAllCoupons = async (req, res) => {
         : [];
       const combinedProdTargets = popProds.length > 0 ? popProds : popProd ? [popProd] : [];
 
-      let eligibleForSummary = availableCatalog;
-      let matchedCategoryName = c.targetCategoryName || '';
-      if (c.couponType === 'product' || combinedProdTargets.length > 0) {
-        eligibleForSummary = combinedProdTargets.filter((p) => isProductMarketingEligible(p, now));
-      } else if (
+      const hasCatTarget =
         c.couponType === 'category' ||
         (Array.isArray(c.targetCategories) && c.targetCategories.length > 0) ||
-        Boolean(c.targetCategorySlug || c.targetCategoryId)
-      ) {
-        const liveSub = matchSubcategoryInList(allSubs, {
-          targetId: c.targetCategoryId || '',
-          targetMain: c.targetMainCategory || '',
-          targetSlug: c.targetCategorySlug || '',
-        });
-        if (liveSub && liveSub.label) matchedCategoryName = liveSub.label;
-        eligibleForSummary =
-          liveSub === null || liveSub?.active === false
+        Boolean(c.targetCategorySlug || c.targetCategoryId);
+      const hasProdTarget = c.couponType === 'product' || combinedProdTargets.length > 0;
+
+      let eligibleForSummary = availableCatalog;
+      let matchedCategoryName = c.targetCategoryName || '';
+      if (hasProdTarget && !hasCatTarget) {
+        eligibleForSummary = combinedProdTargets.filter((p) => isProductMarketingEligible(p, now));
+      } else if (hasCatTarget) {
+        const liveSubCtx = buildLiveSubcategoryContextFromList(c, allSubs);
+        if (liveSubCtx?.primarySub?.label) matchedCategoryName = liveSubCtx.primarySub.label;
+        const catMatches =
+          liveSubCtx && !liveSubCtx.anyActive
             ? []
-            : availableCatalog.filter((p) => doesProductMatchCategoryTarget(p, c, liveSub));
+            : availableCatalog.filter((p) => doesProductMatchCategoryTarget(p, c, liveSubCtx));
+        if (hasProdTarget) {
+          const seenIds = new Set(catMatches.map((p) => String(p._id)));
+          const extraProds = combinedProdTargets.filter(
+            (p) => !seenIds.has(String(p._id)) && isProductMarketingEligible(p, now)
+          );
+          eligibleForSummary = [...catMatches, ...extraProds];
+        } else {
+          eligibleForSummary = catMatches;
+        }
       }
 
       return {

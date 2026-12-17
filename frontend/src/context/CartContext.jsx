@@ -35,14 +35,31 @@ export function buildCouponItemsSignature(items = []) {
     .join('|');
 }
 
+function extractCleanProductRef(item = {}) {
+  const rawProdId = String(item.productId || item._id || '').trim();
+  const rawHandle = String(item.handle || item.productHandle || '').trim();
+  if (rawProdId) {
+    const cleanId = rawProdId.split('::')[0].trim();
+    return { productId: cleanId, handle: rawHandle || '' };
+  }
+  const rawLineId = String(item.id || '').trim();
+  const baseLine = rawLineId.split('::')[0].trim();
+  const oidMatch = baseLine.match(/^([a-f0-9]{24})(?:-|$)/i);
+  if (oidMatch) {
+    return { productId: oidMatch[1], handle: rawHandle || '' };
+  }
+  return { productId: baseLine, handle: rawHandle || baseLine };
+}
+
 function formatCouponValidationItems(items = []) {
   if (!Array.isArray(items)) return [];
   return items.map((item) => {
     const pricing = getCartItemLinePricing(item, parseNumericPrice);
+    const cleanRef = extractCleanProductRef(item);
     return {
-      productId: item.productId || item.id || '',
+      productId: cleanRef.productId || item.id || '',
       id: item.id || '',
-      handle: item.handle || item.productId || '',
+      handle: cleanRef.handle || item.productId || '',
       title: item.title || '',
       category: item.category || '',
       subCategory: item.subCategory || '',
@@ -163,58 +180,115 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
   }
 
   let baseEligibleSubtotal = numericSubtotal;
+  const hasCategoryTargets = Boolean(
+    couponType === 'category' ||
+      (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) ||
+      coupon.targetCategorySlug ||
+      coupon.targetCategoryId
+  );
+  const hasProductTargets = Boolean(
+    couponType === 'product' ||
+      (Array.isArray(coupon.targetProductIds) && coupon.targetProductIds.length > 0) ||
+      coupon.targetProductId ||
+      coupon.targetProductHandle ||
+      (Array.isArray(coupon.targetProductHandles) && coupon.targetProductHandles.length > 0)
+  );
 
-  if (couponType === 'category' || couponType === 'product' || (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0) || (Array.isArray(coupon.targetProductIds) && coupon.targetProductIds.length > 0)) {
+  if (hasCategoryTargets || hasProductTargets) {
     if (signatureMatches && typeof coupon.eligibleSubtotal === 'number') {
       baseEligibleSubtotal = Math.min(
         numericSubtotal,
         Math.max(0, Math.round(coupon.eligibleSubtotal))
       );
-    } else if (couponType === 'product' && Array.isArray(items)) {
+    } else if (Array.isArray(items)) {
       const productIdList = new Set(
         [
           ...(Array.isArray(coupon.targetProductIds) ? coupon.targetProductIds : []),
           coupon.targetProductId,
         ]
           .filter(Boolean)
-          .map(String)
+          .map((v) => String(v?._id || v))
       );
-      const targetHandle = String(coupon.targetProductHandle || '').trim().toLowerCase();
-      baseEligibleSubtotal = items.reduce((sum, item) => {
-        const itemHandle = String(item.handle || item.productId || '').trim().toLowerCase();
-        const itemId = String(item.productId || item.id || '').trim();
-        const matches =
-          (itemId && productIdList.has(itemId)) ||
-          (targetHandle && (itemHandle === targetHandle || itemId.toLowerCase() === targetHandle));
-        if (!matches) return sum;
-        return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
-      }, 0);
-    } else if (Array.isArray(items)) {
+      const productHandleList = new Set(
+        [
+          coupon.targetProductHandle,
+          ...(Array.isArray(coupon.targetProductHandles) ? coupon.targetProductHandles : []),
+        ]
+          .filter(Boolean)
+          .map((h) => String(h).trim().toLowerCase())
+      );
+
       const targetCats =
         Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
           ? coupon.targetCategories
-          : [
+          : coupon.targetCategorySlug || coupon.targetCategoryName
+          ? [
               {
-                mainCategory: coupon.targetMainCategory || 'VEYN-SELECTS',
+                mainCategory: coupon.targetMainCategory || '',
                 categorySlug: coupon.targetCategorySlug || coupon.targetCategoryName || '',
               },
-            ];
+            ]
+          : [];
       const hasAnyCategoryMeta = items.some((item) => item.subCategory || item.fit || item.swipeCategory);
 
-      if (hasAnyCategoryMeta && targetCats.some((c) => c.categorySlug)) {
+      const itemMatchesProduct = (item) => {
+        if (!hasProductTargets) return false;
+        const cleanRef = extractCleanProductRef(item);
+        const itemId = String(cleanRef.productId || item.productId || item._id || '').trim();
+        const itemHandle = String(cleanRef.handle || item.handle || item.productHandle || '')
+          .trim()
+          .toLowerCase();
+        return Boolean(
+          (itemId && productIdList.has(itemId)) ||
+            (itemHandle && productHandleList.has(itemHandle)) ||
+            (itemId && productHandleList.has(itemId.toLowerCase()))
+        );
+      };
+
+      const itemMatchesCategory = (item) => {
+        if (!hasCategoryTargets || !hasAnyCategoryMeta || targetCats.length === 0) return false;
+        return targetCats.some((tc) =>
+          doesClientItemMatchCategory(
+            item,
+            String(tc.mainCategory || '').trim().toUpperCase(),
+            tc.categorySlug || tc.categoryName || ''
+          )
+        );
+      };
+
+      if (couponType === 'product') {
         baseEligibleSubtotal = items.reduce((sum, item) => {
-          const matched = targetCats.some((tc) =>
-            doesClientItemMatchCategory(
-              item,
-              String(tc.mainCategory || '').trim().toUpperCase(),
-              tc.categorySlug || tc.categoryName || ''
-            )
-          );
-          if (!matched) return sum;
+          if (!itemMatchesProduct(item)) return sum;
           return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
         }, 0);
-      } else if (typeof coupon.eligibleSubtotal === 'number' && Math.round(Number(coupon.cartSubtotal) || 0) === numericSubtotal) {
-        baseEligibleSubtotal = Math.min(numericSubtotal, Math.max(0, Math.round(coupon.eligibleSubtotal)));
+      } else if (couponType === 'category') {
+        if (hasAnyCategoryMeta && targetCats.some((c) => c.categorySlug || c.categoryName)) {
+          baseEligibleSubtotal = items.reduce((sum, item) => {
+            if (!itemMatchesCategory(item)) return sum;
+            return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
+          }, 0);
+        } else if (
+          typeof coupon.eligibleSubtotal === 'number' &&
+          Math.round(Number(coupon.cartSubtotal) || 0) === numericSubtotal
+        ) {
+          baseEligibleSubtotal = Math.min(numericSubtotal, Math.max(0, Math.round(coupon.eligibleSubtotal)));
+        }
+      } else {
+        // percentage, fixed, first_order, custom with targetCategories and/or targetProductIds
+        const canEvaluateCatLocally = !hasCategoryTargets || hasAnyCategoryMeta;
+        if (canEvaluateCatLocally) {
+          baseEligibleSubtotal = items.reduce((sum, item) => {
+            if (itemMatchesCategory(item) || itemMatchesProduct(item)) {
+              return sum + getCartItemLinePricing(item, parseNumericPrice).lineTotal;
+            }
+            return sum;
+          }, 0);
+        } else if (
+          typeof coupon.eligibleSubtotal === 'number' &&
+          Math.round(Number(coupon.cartSubtotal) || 0) === numericSubtotal
+        ) {
+          baseEligibleSubtotal = Math.min(numericSubtotal, Math.max(0, Math.round(coupon.eligibleSubtotal)));
+        }
       }
     }
 
@@ -228,7 +302,9 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
         message:
           couponType === 'product'
             ? `Coupon "${coupon.code}" applies only to ${coupon.targetProductTitle || 'the selected product(s)'}.`
-            : `Coupon "${coupon.code}" applies only to ${coupon.targetCategoryName || 'the selected category'} products.`,
+            : couponType === 'category'
+            ? `Coupon "${coupon.code}" applies only to ${coupon.targetCategoryName || 'the selected category'} products.`
+            : `Coupon "${coupon.code}" applies only to selected eligible products or collections.`,
       };
     }
   }
