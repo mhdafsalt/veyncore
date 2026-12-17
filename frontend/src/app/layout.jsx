@@ -43,14 +43,10 @@ export const metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: SITE_URL,
-  },
   openGraph: {
     title: 'VEYNCORE – Curated Fashion & Contemporary Styles',
     description:
       'Discover VEYNCORE – a curated collection of distinctive fashion, denim and accessories. Explore VEYN-SELECTS and VEYN-OBJECTS. IDENTITY RUNS DEEP.',
-    url: SITE_URL,
     siteName: BRAND_NAME,
     locale: 'en_IN',
     type: 'website',
@@ -117,7 +113,7 @@ export default function RootLayout({ children }) {
               '@context': 'https://schema.org',
               '@graph': [
                 {
-                  '@type': 'Organization',
+                  '@type': ['Organization', 'OnlineStore'],
                   '@id': ORGANIZATION_ID,
                   name: BRAND_NAME,
                   alternateName: BRAND_ALTERNATE_NAME,

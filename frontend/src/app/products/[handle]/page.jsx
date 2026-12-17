@@ -34,6 +34,33 @@ function toNumericRupeePrice(raw) {
   return 0;
 }
 
+function buildProductSeoText(product, isObject) {
+  const collectionName = isObject ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
+  const subLabel = String(
+    product?.subCategory || (isObject ? 'Lifestyle Accessory' : product?.fit || 'Contemporary Fashion')
+  ).trim();
+  const rawDesc = String(product?.description || '')
+    .replace(/[•⁠]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (rawDesc && rawDesc.length >= 40 && !/^HANDPICKED BY VEYNCORE/i.test(rawDesc)) {
+    return rawDesc.length > 260 ? `${rawDesc.slice(0, 257).trim()}...` : rawDesc;
+  }
+
+  const sizeList = Array.isArray(product?.availableSizes)
+    ? product.availableSizes.filter(Boolean)
+    : [];
+  const sizeText =
+    sizeList.length > 0 && !(sizeList.length === 1 && sizeList[0] === 'ONE SIZE')
+      ? ` Available sizes: ${sizeList.join(', ')}.`
+      : '';
+
+  return isObject
+    ? `${product.title} (${subLabel}) from VEYNCORE ${collectionName}. Curated watches, shades, and lifestyle accessories in India.${sizeText} Shop online via UPI or Cash on Delivery.`
+    : `${product.title} (${subLabel}) from VEYNCORE ${collectionName}. Curated contemporary denim and streetwear in India.${sizeText} Shop online via UPI or Cash on Delivery.`;
+}
+
 export const dynamic = 'force-dynamic';
 export const dynamicParams = true;
 
@@ -130,7 +157,9 @@ export async function generateMetadata({ params }) {
 
   if (!product) {
     return {
-      title: 'Product Details | VEYNCORE',
+      title: {
+        absolute: 'Product Not Found | VEYNCORE',
+      },
       description:
         'Explore curated fashion pieces, denim styles, watches, shades, and accessories at VEYNCORE. IDENTITY RUNS DEEP.',
       robots: {
@@ -151,10 +180,7 @@ export async function generateMetadata({ params }) {
     : null;
   const activePrice =
     toNumericRupeePrice(validMetaSale?.discountedPrice ?? product.price ?? product.salePrice) || 0;
-  const subLabel = product.subCategory || (isObject ? 'Lifestyle Accessory' : product.fit || 'Contemporary Fit');
-  const description = isObject
-    ? `${product.title} — ${subLabel} from the VEYN-OBJECTS collection by VEYNCORE. Curated watches, shades, and lifestyle accessories. Order via WhatsApp with UPI or Cash on Delivery.`
-    : `${product.title} — ${subLabel} from the VEYN-SELECTS collection by VEYNCORE. Curated contemporary fashion and denim. Order via WhatsApp with UPI or Cash on Delivery.`;
+  const description = buildProductSeoText(product, isObject);
 
   return {
     title: product.title,
@@ -335,6 +361,20 @@ export default async function ProductDetailPage({ params }) {
   const inStock = computeInventorySummary(product).inStock;
   const categoryPath = product.subCategory ? `${initialCat} > ${product.subCategory}` : initialCat;
   const collectionUrl = initialCat === 'VEYN-OBJECTS' ? `${SITE_URL}/veyn-objects` : `${SITE_URL}/`;
+  const schemaDescription = buildProductSeoText(product, initialCat === 'VEYN-OBJECTS');
+  const activeColorNames =
+    product.hasColorVariants && Array.isArray(product.colorVariants)
+      ? product.colorVariants
+          .filter((c) => c && c.isActive !== false && String(c.name || '').trim())
+          .map((c) => String(c.name).trim())
+      : [];
+  const availableSizeList = Array.isArray(product.availableSizes)
+    ? product.availableSizes.filter(Boolean).map(String)
+    : [];
+  const saleEndDate =
+    activeLaunchSale?.endDateTime && !isNaN(new Date(activeLaunchSale.endDateTime).getTime())
+      ? new Date(activeLaunchSale.endDateTime).toISOString().split('T')[0]
+      : null;
 
   const productJsonLd = {
     '@context': 'https://schema.org',
@@ -345,10 +385,15 @@ export default async function ProductDetailPage({ params }) {
         name: product.title,
         url: canonicalUrl,
         image: schemaImages,
-        description:
-          product.description || `${product.title} — curated ${initialCat} piece by VEYNCORE.`,
+        description: schemaDescription,
         sku: product.sku || String(product._id || ''),
         category: categoryPath,
+        ...(activeColorNames.length > 0
+          ? { color: activeColorNames.length === 1 ? activeColorNames[0] : activeColorNames.join(', ') }
+          : {}),
+        ...(availableSizeList.length > 0
+          ? { size: availableSizeList.length === 1 ? availableSizeList[0] : availableSizeList.join(', ') }
+          : {}),
         brand: {
           '@type': 'Brand',
           name: 'VEYNCORE',
@@ -358,6 +403,7 @@ export default async function ProductDetailPage({ params }) {
           url: canonicalUrl,
           priceCurrency: 'INR',
           price: priceValue,
+          ...(saleEndDate ? { priceValidUntil: saleEndDate } : {}),
           itemCondition: 'https://schema.org/NewCondition',
           availability: inStock
             ? 'https://schema.org/InStock'

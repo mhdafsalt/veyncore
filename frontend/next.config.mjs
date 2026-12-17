@@ -80,6 +80,11 @@ const nextConfig = {
         permanent: true,
       },
       {
+        source: '/products',
+        destination: '/collections/all-drops',
+        permanent: true,
+      },
+      {
         source: '/terms',
         destination: '/pages/terms-of-service',
         permanent: true,
