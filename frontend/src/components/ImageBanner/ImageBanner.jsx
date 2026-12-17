@@ -93,6 +93,7 @@ function buildResponsiveBannerSrcSet(url) {
 
 export default function ImageBanner({
   targetSection = 'VEYN-SELECTS',
+  heading = 'THE VEYN EDIT.',
   buttonLink: customButtonLink,
   imageDesktop: customImageDesktop,
   imageMobile: customImageMobile,
@@ -211,8 +212,14 @@ export default function ImageBanner({
     <section
       ref={sectionRef}
       className="image-banner"
-      aria-label={banner.altText || 'VEYNCORE Campaign Gallery'}
+      aria-label={heading || banner.altText || 'VEYNCORE Campaign Gallery'}
     >
+      {heading ? (
+        <div className="image-banner__header">
+          <h2 className="image-banner__heading">{heading}</h2>
+        </div>
+      ) : null}
+
       <div
         className={`image-banner__track ${count === 1 ? 'image-banner__track--single' : ''}`}
         style={{ '--banner-count': count }}
