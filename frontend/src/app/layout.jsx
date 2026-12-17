@@ -67,7 +67,10 @@ export const metadata = {
     images: [OG_IMAGE_URL],
   },
   verification: {
-    google: 'BhaLA6agNWrriT4Re4FIkZY6jezpgh7nvSBFeedo7-8',
+    google: [
+      'BhaLA6agNWrriT4Re4FIkZY6jezpgh7nvSBFeedo7-8',
+      'a-tzhh9lt4FyNDQdFqev4BEQ7UnjAY3qM29yzIhXsCg',
+    ],
   },
   icons: {
     icon: [
