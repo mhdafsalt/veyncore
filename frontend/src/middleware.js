@@ -40,11 +40,33 @@ function buildProductNotFoundHtml() {
 }
 
 function isRscNavigationRequest(request) {
+  // Next.js 14 strips RSC/Next-Router-Prefetch/Next-Router-State-Tree and ?_rsc before
+  // invoking middleware in Node runtime, while preserving Next-Url on client transitions.
   return (
+    request.headers.has('next-url') ||
     request.headers.get('rsc') === '1' ||
     request.headers.has('next-router-prefetch') ||
     request.headers.has('next-router-state-tree') ||
     request.nextUrl.searchParams.has('_rsc')
+  );
+}
+
+const SECURITY_RESPONSE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'X-Robots-Tag': 'noindex, follow',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
+function isInvalidProductHandle(handle = '') {
+  const clean = String(handle || '').trim();
+  return (
+    !clean ||
+    clean === '.' ||
+    clean === '..' ||
+    clean.includes('/') ||
+    clean.includes('\\')
   );
 }
 
@@ -55,6 +77,10 @@ function isRscNavigationRequest(request) {
  *   before loading.jsx Suspense streaming begins (preserving loading.jsx for client clicks)
  */
 export async function middleware(request) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return NextResponse.next();
+  }
+
   const { pathname } = request.nextUrl;
   if (!pathname.startsWith('/products/')) {
     return NextResponse.next();
@@ -82,8 +108,7 @@ export async function middleware(request) {
     return new NextResponse(buildProductGoneHtml(), {
       status: 410,
       headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'X-Robots-Tag': 'noindex, follow',
+        ...SECURITY_RESPONSE_HEADERS,
         'Cache-Control': 'public, max-age=3600, s-maxage=86400',
       },
     });
@@ -94,44 +119,45 @@ export async function middleware(request) {
     return NextResponse.next();
   }
 
-  // Nested bogus paths under /products/<handle>/... do not exist -> HTTP 404
-  if (segments.length > 1) {
+  const cleanHandle = decodedHandle.trim();
+
+  // Nested bogus paths or unsafe/empty handle segments (e.g. '.', '..', '%20') -> HTTP 404
+  if (segments.length > 1 || isInvalidProductHandle(cleanHandle)) {
     return new NextResponse(buildProductNotFoundHtml(), {
       status: 404,
       headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'X-Robots-Tag': 'noindex, follow',
+        ...SECURITY_RESPONSE_HEADERS,
         'Cache-Control': 'private, no-store, no-cache, must-revalidate',
       },
     });
   }
 
   // 2. Direct SSR / crawler request: verify handle existence before loading.jsx streams HTTP 200
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 1800);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1800);
     const checkRes = await fetch(
-      `${API_BASE_URL}/api/products/${encodeURIComponent(decodedHandle.trim())}`,
+      `${API_BASE_URL}/api/products/${encodeURIComponent(cleanHandle)}`,
       {
         method: 'HEAD',
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       }
     );
-    clearTimeout(timeoutId);
 
     if (checkRes.status === 404) {
       return new NextResponse(buildProductNotFoundHtml(), {
         status: 404,
         headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'X-Robots-Tag': 'noindex, follow',
+          ...SECURITY_RESPONSE_HEADERS,
           'Cache-Control': 'private, no-store, no-cache, must-revalidate',
         },
       });
     }
   } catch {
     // Fail open on transient network/cold-start delays so genuine products are never falsely marked 404
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   return NextResponse.next();
