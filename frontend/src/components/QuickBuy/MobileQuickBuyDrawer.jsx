@@ -37,6 +37,21 @@ function formatPriceText(val) {
   return String(val).replace(/Rs\.\s*/g, 'Rs.\u00A0');
 }
 
+/**
+ * Formats remaining Launch Sale duration as "X DAYS Y HOURS Z MINUTES"
+ */
+function formatModalLaunchSaleCountdown(remainingMs) {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return null;
+  const totalMinutes = Math.max(1, Math.floor(remainingMs / 60000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const dayLabel = days === 1 ? 'DAY' : 'DAYS';
+  const hourLabel = hours === 1 ? 'HOUR' : 'HOURS';
+  const minuteLabel = minutes === 1 ? 'MINUTE' : 'MINUTES';
+  return `${days} ${dayLabel} ${hours} ${hourLabel} ${minutes} ${minuteLabel}`;
+}
+
 export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const { addItem, openCart, openCheckout } = useCart();
   const [mounted, setMounted] = useState(false);
@@ -49,9 +64,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const [quantity, setQuantity] = useState(1);
   const [accessoryQuantities, setAccessoryQuantities] = useState({});
   const [stockFeedback, setStockFeedback] = useState('');
+  const [modalNowMs, setModalNowMs] = useState(() => Date.now());
 
   const closeTimerRef = useRef(null);
   const rafRef = useRef({ raf1: null, raf2: null });
+  const productRef = useRef(product);
+  productRef.current = product;
+  const productIdentity = product ? String(product._id || product.id || product.handle || '') : '';
 
   // SSR portal mount check
   useEffect(() => {
@@ -66,7 +85,8 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   // Synchronously prepare product data before first paint when opening so
   // frame 1 of the slide-up animation already has pills, prices, and image ready.
   useLayoutEffect(() => {
-    if (isOpen && product) {
+    const openingProduct = productRef.current;
+    if (isOpen && openingProduct) {
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -74,11 +94,11 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       if (rafRef.current.raf1) cancelAnimationFrame(rafRef.current.raf1);
       if (rafRef.current.raf2) cancelAnimationFrame(rafRef.current.raf2);
 
-      const defCol = getFirstAvailableColor(product);
-      setDisplayProduct(product);
+      const defCol = getFirstAvailableColor(openingProduct);
+      setDisplayProduct(openingProduct);
       setLiveProduct(null);
       setSelectedColorId(defCol?.colorId || '');
-      setSelectedSize(getFirstAvailableSize(product, defCol?.colorId || null) || '');
+      setSelectedSize(getFirstAvailableSize(openingProduct, defCol?.colorId || null) || '');
       setQuantity(1);
       setAccessoryQuantities({});
       setStockFeedback('');
@@ -93,7 +113,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     }
 
     setIsVisible(false);
-  }, [isOpen, product]);
+  }, [isOpen, productIdentity]);
 
   // Fallback unmount timer after close transition finishes (handles reduced-motion/hidden tabs)
   useEffect(() => {
@@ -116,11 +136,12 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
   // Silently fetch live inventory when Quick Buy opens so stock counts are always current
   useEffect(() => {
-    if (!isOpen || !product) {
+    const openProduct = productRef.current;
+    if (!isOpen || !openProduct) {
       return undefined;
     }
 
-    const lookup = product.handle || product._id || product.id;
+    const lookup = openProduct.handle || openProduct._id || openProduct.id;
     if (!lookup) {
       return undefined;
     }
@@ -128,13 +149,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     const cached = getCachedProduct(lookup);
     if (cached && cached.sizeVariants) {
       setLiveProduct({
-        ...product,
+        ...openProduct,
         ...cached,
-        id: cached._id || cached.id || product?.id,
-        price: product.discountPercentage ? product.price : (cached.price ?? product.price),
-        comparePrice: product.discountPercentage
-          ? product.comparePrice
-          : (cached.comparePrice ?? product.comparePrice),
+        id: cached._id || cached.id || openProduct?.id,
+        price: openProduct.discountPercentage ? openProduct.price : (cached.price ?? openProduct.price),
+        comparePrice: openProduct.discountPercentage
+          ? openProduct.comparePrice
+          : (cached.comparePrice ?? openProduct.comparePrice),
       });
     }
 
@@ -151,14 +172,14 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         const fresh = json.data;
         setCachedProduct(lookup, fresh);
         setLiveProduct({
-          ...product,
+          ...openProduct,
           ...fresh,
-          id: fresh._id || fresh.id || product?.id,
+          id: fresh._id || fresh.id || openProduct?.id,
           // Keep sale discount price if drawer was launched from LaunchSale card
-          price: product.discountPercentage ? product.price : (fresh.price ?? product.price),
-          comparePrice: product.discountPercentage
-            ? product.comparePrice
-            : (fresh.comparePrice ?? product.comparePrice),
+          price: openProduct.discountPercentage ? openProduct.price : (fresh.price ?? openProduct.price),
+          comparePrice: openProduct.discountPercentage
+            ? openProduct.comparePrice
+            : (fresh.comparePrice ?? openProduct.comparePrice),
         });
       })
       .catch(() => {});
@@ -167,9 +188,60 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       isMounted = false;
       controller.abort();
     };
-  }, [isOpen, product]);
+  }, [isOpen, productIdentity]);
 
   const activeProduct = liveProduct || displayProduct || (isOpen ? product : null);
+
+  // Resolve active Launch Sale timing when Quick Buy is opened for a Launch Sale item
+  const activeLaunchSaleTiming = useMemo(() => {
+    if (!product?.activeLaunchSale?.endDateTime || !activeProduct) return null;
+    const candidate = Object.prototype.hasOwnProperty.call(activeProduct, 'activeLaunchSale')
+      ? activeProduct.activeLaunchSale
+      : product.activeLaunchSale;
+    if (!candidate || typeof candidate !== 'object') return null;
+    if (candidate.status && candidate.status !== 'active') return null;
+    if (!candidate.endDateTime) return null;
+    const endMs = Date.parse(candidate.endDateTime);
+    if (!Number.isFinite(endMs)) return null;
+    const startMs = candidate.startDateTime ? Date.parse(candidate.startDateTime) : null;
+    return {
+      startMs: Number.isFinite(startMs) ? startMs : null,
+      endMs,
+    };
+  }, [product, activeProduct]);
+
+  useEffect(() => {
+    if (!isOpen || !activeLaunchSaleTiming?.endMs) return undefined;
+    const now = Date.now();
+    setModalNowMs(now);
+    const remaining = activeLaunchSaleTiming.endMs - now;
+    if (remaining <= 0) return undefined;
+
+    const minuteInterval = setInterval(() => {
+      setModalNowMs(Date.now());
+    }, 60000);
+
+    let expiryTimeout = null;
+    if (remaining < 60000) {
+      expiryTimeout = setTimeout(() => {
+        setModalNowMs(Date.now());
+      }, remaining + 50);
+    }
+
+    return () => {
+      clearInterval(minuteInterval);
+      if (expiryTimeout) clearTimeout(expiryTimeout);
+    };
+  }, [isOpen, activeLaunchSaleTiming]);
+
+  const launchSaleCountdownText = useMemo(() => {
+    if (!activeLaunchSaleTiming) return null;
+    if (activeLaunchSaleTiming.startMs && modalNowMs < activeLaunchSaleTiming.startMs) {
+      return null;
+    }
+    const remainingMs = activeLaunchSaleTiming.endMs - modalNowMs;
+    return formatModalLaunchSaleCountdown(remainingMs);
+  }, [activeLaunchSaleTiming, modalNowMs]);
 
   const activeColors = useMemo(
     () => (activeProduct ? getColorVariants(activeProduct, { includeInactive: false }) : []),
@@ -511,6 +583,17 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
             </svg>
           </button>
         </div>
+
+        {/* Launch Sale Countdown Notice (Active Launch Sale products only) */}
+        {launchSaleCountdownText && (
+          <div className="mobile-quick-buy__sale-countdown" aria-live="polite">
+            <span className="mobile-quick-buy__sale-countdown-dot" aria-hidden="true" />
+            <div className="mobile-quick-buy__sale-countdown-content">
+              <span className="mobile-quick-buy__sale-countdown-label">LAUNCH SALE ENDS IN</span>
+              <span className="mobile-quick-buy__sale-countdown-value">{launchSaleCountdownText}</span>
+            </div>
+          </div>
+        )}
 
         {/* Color Selection Section (when colorVariants configured) */}
         {hasColorVariants && (

@@ -75,14 +75,16 @@
   flex-shrink: 0;
 }
 
-/* Quick buy timer icon with Red Color */
-.all-drops-card__choose-icon--timer,
-.all-drops-card .all-drops-card__choose-btn .all-drops-card__choose-icon--timer {
-  color: #dc2626 !important;
-  stroke: #dc2626 !important;
+/* Quick buy progress ring wrapper (transparent on desktop pill, circular halo on mobile) */
+.launch-card__choose-ring-wrap {
+  display: contents;
 }
 
-/* 3. Responsive Breakpoints: Remove black bar timer in Mobile responsive, size red timer button */
+.launch-card__progress-ring {
+  display: none;
+}
+
+/* 3. Responsive Breakpoints: Remove black bar timer in Mobile responsive, show circular progress ring */
 @media (max-width: 768px) {
   .all-drops-card__badge--launch-sale {
     font-weight: 600 !important;
@@ -94,17 +96,56 @@
     display: none !important;
   }
 
-  .all-drops-card__choose-icon--timer,
-  .all-drops-card .all-drops-card__choose-btn .all-drops-card__choose-icon--timer {
-    color: #dc2626 !important;
-    stroke: #dc2626 !important;
-    width: 18px !important;
-    height: 18px !important;
+  .launch-card__quick-actions {
+    right: 5px !important;
+    bottom: 5px !important;
+  }
+
+  .launch-card__choose-ring-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .launch-card__progress-ring {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 44px;
+    height: 44px;
+    transform: rotate(-90deg);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .launch-card__progress-ring-track {
+    stroke: rgba(220, 38, 38, 0.16);
+  }
+
+  .launch-card__progress-ring-fill {
+    stroke: #dc2626;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.35s linear;
+  }
+
+  .launch-card__choose-ring-wrap .all-drops-card__choose-btn {
+    position: relative;
+    z-index: 2;
   }
 }
 
 @media (max-width: 380px) {
   .launch-card__timer-bar {
     display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-card__progress-ring-fill {
+    transition: none;
   }
 }

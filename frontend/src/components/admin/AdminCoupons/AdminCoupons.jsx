@@ -20,6 +20,8 @@ const formatCouponDate = (dateStr) => {
   });
 };
 
+
+
 const COUPON_TYPE_LABELS = {
   category: 'Category-Based',
   product: 'Product-Based',

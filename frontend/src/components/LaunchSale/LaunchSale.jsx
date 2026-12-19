@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -23,53 +23,51 @@ import './LaunchSale.css';
  */
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 
+const RING_SIZE = 44;
+const RING_CENTER = 22;
+const RING_RADIUS = 19.75;
+const RING_STROKE = 2;
+const RING_CIRCUMFERENCE = Number((2 * Math.PI * RING_RADIUS).toFixed(3));
+
 /**
- * Individual Product Countdown Component
- * Formats time compactly on a single line with zero wrap
+ * Formats remaining time compactly on a single line for desktop cards
  */
-function ProductCountdown({ endDateTime, onExpire }) {
-  const [timeLeft, setTimeLeft] = useState(() => {
-    return Math.max(0, new Date(endDateTime).getTime() - Date.now());
-  });
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const remaining = Math.max(0, new Date(endDateTime).getTime() - Date.now());
-      setTimeLeft(remaining);
-      if (remaining <= 0) {
-        clearInterval(timer);
-        if (onExpire) onExpire();
-      }
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [endDateTime, onExpire]);
-
-  if (timeLeft <= 0) {
-    return <span className="launch-card__timer-text">SALE ENDED</span>;
+function formatDesktopCountdown(remainingMs) {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return 'SALE ENDED';
   }
-
-  const totalSeconds = Math.floor(timeLeft / 1000);
+  const totalSeconds = Math.floor(remainingMs / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-
   const pad = (n) => String(n).padStart(2, '0');
 
-  return (
-    <span className="launch-card__timer-text">
-      {days > 0 ? `${days}d : ` : ''}
-      {pad(hours)}h : {pad(minutes)}m : {pad(seconds)}s
-    </span>
-  );
+  return `${days > 0 ? `${days}d : ` : ''}${pad(hours)}h : ${pad(minutes)}m : ${pad(seconds)}s`;
+}
+
+/**
+ * Computes real remaining progress (0..1) from actual campaign start and end timestamps
+ */
+function computeLaunchSaleRingMetrics(startDateTime, endDateTime, nowMs) {
+  const startMs = startDateTime ? Date.parse(startDateTime) : NaN;
+  const endMs = endDateTime ? Date.parse(endDateTime) : NaN;
+  const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
+
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return { hasWindow: false, remainingMs, progress: 0 };
+  }
+
+  const totalMs = endMs - startMs;
+  const progress = remainingMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+  return { hasWindow: true, remainingMs, progress };
 }
 
 /**
  * Individual Launch Sale Product Card
  * Strict 100% visual, layout & functional parity with DropsProductCard in AllDrops
  */
-function LaunchSaleCard({ saleItem, onExpire }) {
+function LaunchSaleCard({ saleItem, nowMs }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
@@ -129,32 +127,53 @@ function LaunchSaleCard({ saleItem, onExpire }) {
     setTimeout(() => setAddedStatus(false), 2200);
   };
 
-  // Mobile adapter for drawer
-  const mobileProductAdapter = {
-    _id: saleItem.productId || saleItem._id,
-    id: saleItem.productId || saleItem.handle || saleItem._id,
-    title: saleItem.title,
-    handle: saleItem.handle,
-    category: saleItem.category || 'VEYN-SELECTS',
-    subCategory: saleItem.subCategory || '',
-    fit: saleItem.fit || '',
-    isObject: Boolean(saleItem.isObject),
-    discountPercentage: saleItem.discountPercentage,
-    price: salePriceNum,
-    comparePrice: originalPriceNum,
-    thumbnail: mainImage,
-    images: images,
-    availableSizes: displaySizes,
-    inventoryMode: saleItem.inventoryMode || 'legacy',
-    hasColorVariants: Boolean(saleItem.hasColorVariants),
-    colorVariants: Array.isArray(saleItem.colorVariants) ? saleItem.colorVariants : [],
-    sizeVariants: Array.isArray(saleItem.sizeVariants) ? saleItem.sizeVariants : [],
-    stock: saleItem.stock,
-    reservedStock: saleItem.reservedStock,
-    availableStock: saleItem.availableStock,
-    inStock: invSummary.inStock,
-  };
+  // Mobile adapter for drawer (memoized so 1s parent clock tick never destabilizes modal props)
+  const mobileProductAdapter = useMemo(
+    () => ({
+      _id: saleItem.productId || saleItem._id,
+      id: saleItem.productId || saleItem.handle || saleItem._id,
+      title: saleItem.title,
+      handle: saleItem.handle,
+      category: saleItem.category || 'VEYN-SELECTS',
+      subCategory: saleItem.subCategory || '',
+      fit: saleItem.fit || '',
+      isObject: Boolean(saleItem.isObject),
+      discountPercentage: saleItem.discountPercentage,
+      price: salePriceNum,
+      comparePrice: originalPriceNum,
+      thumbnail: mainImage,
+      images: images,
+      availableSizes: displaySizes,
+      inventoryMode: saleItem.inventoryMode || 'legacy',
+      hasColorVariants: Boolean(saleItem.hasColorVariants),
+      colorVariants: Array.isArray(saleItem.colorVariants) ? saleItem.colorVariants : [],
+      sizeVariants: Array.isArray(saleItem.sizeVariants) ? saleItem.sizeVariants : [],
+      stock: saleItem.stock,
+      reservedStock: saleItem.reservedStock,
+      availableStock: saleItem.availableStock,
+      inStock: invSummary.inStock,
+      activeLaunchSale: saleItem.endDateTime
+        ? {
+            _id: saleItem._id,
+            productId: saleItem.productId || saleItem._id,
+            discountPercentage: saleItem.discountPercentage,
+            startDateTime: saleItem.startDateTime || null,
+            endDateTime: saleItem.endDateTime,
+            status: saleItem.status || 'active',
+          }
+        : null,
+    }),
+    [saleItem, salePriceNum, originalPriceNum, mainImage, images, displaySizes, invSummary.inStock]
+  );
 
+  const ringMetrics = computeLaunchSaleRingMetrics(
+    saleItem.startDateTime,
+    saleItem.endDateTime,
+    nowMs
+  );
+  const ringDashOffset = Number(
+    (RING_CIRCUMFERENCE * (1 - ringMetrics.progress)).toFixed(3)
+  );
   const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
 
   return (
@@ -220,60 +239,99 @@ function LaunchSaleCard({ saleItem, onExpire }) {
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
             </svg>
-            <ProductCountdown
-              endDateTime={saleItem.endDateTime}
-              onExpire={() => onExpire(saleItem._id)}
-            />
+            <span className="launch-card__timer-text">
+              {formatDesktopCountdown(ringMetrics.remainingMs)}
+            </span>
           </div>
         )}
 
         {/* Quick Actions / Choose Button Overlay matching AllDrops */}
-        <div className={`all-drops-card__quick-actions ${showSizes ? 'all-drops-card__quick-actions--open' : ''}`}>
+        <div
+          className={`all-drops-card__quick-actions launch-card__quick-actions ${
+            showSizes ? 'all-drops-card__quick-actions--open' : ''
+          }`}
+        >
           {!showSizes ? (
-            <button
-              type="button"
-              className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''}`}
-              onClick={handleQuickAddClick}
-              aria-label="Choose size"
-            >
-              {addedStatus ? (
-                <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="all-drops-card__choose-icon"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <svg
-                    className="all-drops-card__choose-icon all-drops-card__choose-icon--timer"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#dc2626"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="9.5" />
-                    <polyline points="12 6.5 12 12 15.5 14" />
-                  </svg>
-                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                </>
+            <div className="launch-card__choose-ring-wrap">
+              {ringMetrics.hasWindow && ringMetrics.remainingMs > 0 && (
+                <svg
+                  className="launch-card__progress-ring"
+                  width={RING_SIZE}
+                  height={RING_SIZE}
+                  viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    className="launch-card__progress-ring-track"
+                    cx={RING_CENTER}
+                    cy={RING_CENTER}
+                    r={RING_RADIUS}
+                    strokeWidth={RING_STROKE}
+                  />
+                  <circle
+                    className="launch-card__progress-ring-fill"
+                    cx={RING_CENTER}
+                    cy={RING_CENTER}
+                    r={RING_RADIUS}
+                    strokeWidth={RING_STROKE}
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={ringDashOffset}
+                  />
+                </svg>
               )}
-            </button>
+              <button
+                type="button"
+                className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''}`}
+                onClick={handleQuickAddClick}
+                aria-label="Choose size"
+              >
+                {addedStatus ? (
+                  <>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="all-drops-card__choose-icon"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      className="all-drops-card__choose-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.2"
+                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
+                      />
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.2"
+                        d="M14.608 12.563v5m2.5-2.5h-5"
+                      />
+                    </svg>
+                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           ) : (
             <div className="all-drops-card__sizes-overlay">
               <div className="all-drops-card__sizes-header">
@@ -392,6 +450,7 @@ export default function LaunchSale() {
     return memoryLaunchSales.length === 0;
   });
   const [loadError, setLoadError] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const abortControllerRef = useRef(null);
 
   const fetchActiveSales = useCallback(async (isManualRefresh = false) => {
@@ -483,13 +542,28 @@ export default function LaunchSale() {
     };
   }, [fetchActiveSales]);
 
-  const handleProductExpire = useCallback((saleId) => {
-    setSaleProducts((prev) => {
-      const updated = prev.filter((item) => String(item._id) !== String(saleId));
-      memoryLaunchSales = updated;
-      return updated;
-    });
-  }, []);
+  useEffect(() => {
+    if (loading || saleProducts.length === 0) return undefined;
+    const syncClock = () => {
+      const currentNow = Date.now();
+      setNowMs(currentNow);
+      setSaleProducts((prev) => {
+        const activeOnly = prev.filter((item) => {
+          if (!item?.endDateTime) return true;
+          const endMs = Date.parse(item.endDateTime);
+          return !Number.isFinite(endMs) || endMs > currentNow;
+        });
+        if (activeOnly.length !== prev.length) {
+          memoryLaunchSales = activeOnly;
+          return activeOnly;
+        }
+        return prev;
+      });
+    };
+    syncClock();
+    const timer = setInterval(syncClock, 1000);
+    return () => clearInterval(timer);
+  }, [loading, saleProducts.length]);
 
   return (
     <section className="all-drops">
@@ -542,7 +616,7 @@ export default function LaunchSale() {
               <LaunchSaleCard
                 key={saleItem._id || saleItem.productId}
                 saleItem={saleItem}
-                onExpire={handleProductExpire}
+                nowMs={nowMs}
               />
             ))}
           </div>
