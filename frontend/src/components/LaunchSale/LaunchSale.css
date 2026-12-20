@@ -64,8 +64,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.all-drops-card:hover .launch-card__timer-bar {
-  opacity: 0.2;
+@media (hover: hover) and (pointer: fine) {
+  .all-drops-card:hover .launch-card__timer-bar {
+    opacity: 0.2;
+  }
 }
 
 .launch-card__timer-icon {

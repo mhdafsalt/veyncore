@@ -11,8 +11,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
@@ -33,39 +32,26 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 function DropsProductCard({ product }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
-  const [currentImageIdx, setCurrentImageIdx] = useState(0);
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
 
   const images = product.images && product.images.length > 0
     ? product.images
     : ['/images/products/artic-blue-wide.jpg'];
 
-  const touchStartXRef = useRef(null);
-  const touchStartYRef = useRef(null);
-
-  const handleTouchStart = (e) => {
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-  };
-
-  const handleTouchEnd = (e) => {
-    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
-    const deltaX = e.changedTouches[0].clientX - touchStartXRef.current;
-    const deltaY = e.changedTouches[0].clientY - touchStartYRef.current;
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-
-    if (Math.abs(deltaX) > 35 && Math.abs(deltaX) > Math.abs(deltaY)) {
-      if (deltaX < 0) {
-        setCurrentImageIdx((prev) => (prev === images.length - 1 ? 0 : prev + 1));
-      } else {
-        setCurrentImageIdx((prev) => (prev === 0 ? images.length - 1 : prev - 1));
-      }
-    }
-  };
+  const {
+    currentImageIdx,
+    setCurrentImageIdx,
+    isHovered,
+    handleArticleTouchStart,
+    handleArticleMouseEnter,
+    handleArticleMouseLeave,
+    handleMediaTouchStart,
+    handleMediaTouchEnd,
+    handleMediaTouchCancel,
+    handleImageLinkClick,
+  } = useTouchSafeCardGallery({ imagesCount: images.length, enableSwipe: true });
 
   const handleQuickAdd = (e, size) => {
     e.preventDefault();
@@ -94,38 +80,38 @@ function DropsProductCard({ product }) {
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
   const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
-  // On hover desktop: show second image if available
-  const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
+  const showHoverSecondImage = isHovered && images.length > 1 && currentImageIdx === 0;
+  const activeDotIndex = showHoverSecondImage ? 1 : currentImageIdx;
 
   return (
     <article
       className="all-drops-card"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onTouchStart={handleArticleTouchStart}
+      onMouseEnter={handleArticleMouseEnter}
+      onMouseLeave={handleArticleMouseLeave}
     >
       <div
         className="all-drops-card__media"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
+        onTouchStart={handleMediaTouchStart}
+        onTouchEnd={handleMediaTouchEnd}
+        onTouchCancel={handleMediaTouchCancel}
       >
         <Link
           href={`/products/${product.handle}`}
           prefetch={false}
           className="all-drops-card__image-link"
           aria-label={product.title}
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
+          onClick={handleImageLinkClick}
+          onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
+          onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
         >
           <div className="all-drops-card__image-wrapper">
             <img
-              src={optimizeImageUrl(images[displayImageIndex], 500)}
+              src={optimizeImageUrl(images[currentImageIdx], 500)}
               alt={product.title}
               width={300}
               height={400}
-              className="all-drops-card__image"
+              className="all-drops-card__image all-drops-card__image--primary"
               loading="lazy"
               decoding="async"
               onError={(e) => {
@@ -133,6 +119,18 @@ function DropsProductCard({ product }) {
                 e.target.src = '/images/products/artic-blue-wide.jpg';
               }}
             />
+            {showHoverSecondImage && (
+              <img
+                src={optimizeImageUrl(images[1], 500)}
+                alt=""
+                aria-hidden="true"
+                width={300}
+                height={400}
+                className="all-drops-card__image all-drops-card__image--hover"
+                loading="eager"
+                decoding="async"
+              />
+            )}
           </div>
         </Link>
 
@@ -158,7 +156,7 @@ function DropsProductCard({ product }) {
               <button
                 key={idx}
                 type="button"
-                className={`all-drops-card__dot ${idx === displayImageIndex ? 'all-drops-card__dot--active' : ''
+                className={`all-drops-card__dot ${idx === activeDotIndex ? 'all-drops-card__dot--active' : ''
                   }`}
                 onClick={(e) => {
                   e.preventDefault();
@@ -289,11 +287,8 @@ function DropsProductCard({ product }) {
             href={`/products/${product.handle}`}
             prefetch={false}
             className="all-drops-card__title-link"
-            onMouseEnter={() => {
-              setCachedProduct(product.handle, product);
-              prefetchProductOnHover(router, `/products/${product.handle}`);
-              preloadProductImage(optimizeImageUrl(images[0], 1200));
-            }}
+            onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
+            onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
           >
             {product.title}
           </Link>

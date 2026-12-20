@@ -1725,6 +1725,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   useEffect(() => {
     const lookupKey = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
     if (!lookupKey) return undefined;
+
+    // Seed client cache immediately from SSR initialProduct while keeping non-blocking
+    // background SWR revalidation active so real-time stock/price/policy edits stay fresh.
+    if (initialProduct?._id) {
+      setCachedProduct(lookupKey, initialProduct);
+    }
+
     let active = true;
     const controller = new AbortController();
 
@@ -3114,7 +3121,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     }}
                     onMouseEnter={() => {
                       setCachedProduct(rel.handle, rel);
-                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 960));
                     }}
                   >
                     <img

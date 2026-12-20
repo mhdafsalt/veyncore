@@ -19,8 +19,43 @@
 }
 
 .pdp-skeleton {
-  min-height: 80vh;
+  width: 100%;
+  min-height: 85vh;
+  background-color: #ffffff;
   padding-bottom: 60px;
+}
+
+.pdp-skeleton .product-page__container {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.pdp-skeleton .product-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 56px;
+  align-items: start;
+  padding-top: 24px;
+}
+
+.pdp-skeleton .product-layout__media,
+.pdp-skeleton .product-layout__info {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 991px) {
+  .pdp-skeleton .product-layout {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pdp-skeleton .product-page__container {
+    padding: 0 16px;
+  }
 }
 
 .pdp-skeleton__gallery {

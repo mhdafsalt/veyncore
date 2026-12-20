@@ -10,8 +10,7 @@ import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
@@ -42,15 +41,22 @@ const SORT_OPTIONS = [
 function ObjectCardItem({ product }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
-  const [currentImageIdx, setCurrentImageIdx] = useState(0);
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
 
   const images = product.images && product.images.length > 0
     ? product.images
     : ['/images/hero/hero-card-3.jpg'];
+
+  const {
+    currentImageIdx,
+    setCurrentImageIdx,
+    isHovered,
+    handleArticleTouchStart,
+    handleArticleMouseEnter,
+    handleArticleMouseLeave,
+  } = useTouchSafeCardGallery({ imagesCount: images.length, enableSwipe: false });
 
   const handleQuickAdd = (e, size) => {
     e.preventDefault();
@@ -81,13 +87,15 @@ function ObjectCardItem({ product }) {
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
   const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
-  const displayImageIndex = isHovered && images.length > 1 ? 1 : currentImageIdx;
+  const showHoverSecondImage = isHovered && images.length > 1 && currentImageIdx === 0;
+  const activeDotIndex = showHoverSecondImage ? 1 : currentImageIdx;
 
   return (
     <article
       className="obj-all-card"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onTouchStart={handleArticleTouchStart}
+      onMouseEnter={handleArticleMouseEnter}
+      onMouseLeave={handleArticleMouseLeave}
     >
       <div className="obj-all-card__media">
         <Link
@@ -95,25 +103,34 @@ function ObjectCardItem({ product }) {
           prefetch={false}
           className="obj-all-card__image-link"
           aria-label={product.title}
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
-          }}
+          onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
+          onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
         >
           <div className="obj-all-card__image-wrapper">
             <img
-              src={optimizeImageUrl(images[displayImageIndex], 500)}
+              src={optimizeImageUrl(images[currentImageIdx], 500)}
               alt={product.title}
               width={300}
               height={400}
-              className="obj-all-card__image"
+              className="obj-all-card__image obj-all-card__image--primary"
               loading="lazy"
               decoding="async"
               onError={(e) => {
                 e.currentTarget.src = '/images/hero/hero-card-3.jpg';
               }}
             />
+            {showHoverSecondImage && (
+              <img
+                src={optimizeImageUrl(images[1], 500)}
+                alt=""
+                aria-hidden="true"
+                width={300}
+                height={400}
+                className="obj-all-card__image obj-all-card__image--hover"
+                loading="eager"
+                decoding="async"
+              />
+            )}
           </div>
         </Link>
 
@@ -136,7 +153,7 @@ function ObjectCardItem({ product }) {
                 key={idx}
                 type="button"
                 className={`obj-all-card__dot ${
-                  idx === displayImageIndex ? 'obj-all-card__dot--active' : ''
+                  idx === activeDotIndex ? 'obj-all-card__dot--active' : ''
                 }`}
                 onClick={(e) => {
                   e.preventDefault();
@@ -267,11 +284,8 @@ function ObjectCardItem({ product }) {
             href={`/products/${product.handle}`}
             prefetch={false}
             className="obj-all-card__title-link"
-            onMouseEnter={() => {
-              setCachedProduct(product.handle, product);
-              prefetchProductOnHover(router, `/products/${product.handle}`);
-              preloadProductImage(optimizeImageUrl(images[0], 1200));
-            }}
+            onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
+            onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
           >
             {product.title}
           </Link>
