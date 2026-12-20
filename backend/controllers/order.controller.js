@@ -11,6 +11,7 @@ import {
   evaluateCouponCodeFromDB,
   evaluateCartPromotionsFromDB,
 } from './coupon.controller.js';
+import { doesPromotionGrantFreeShipping } from '../services/promotionEngine.js';
 import {
   reserveCouponUsageAtomic,
   linkCouponUsageToOrder,
@@ -1002,7 +1003,7 @@ export const createOrder = async (req, res) => {
 
     // 5. Calculate Shipping & Authoritative Payment/COD Fee (never trust frontend fees/totals)
     const isKerala = isKeralaPincode(pincode);
-    const shippingFee = isKerala ? 0 : 50;
+    const baseShippingFee = isKerala ? 0 : 50;
     const codFee = resolvedPaymentMethod === 'whatsapp_cod' ? COD_SERVICE_FEE : 0;
     const initialPaymentStatus = resolvedPaymentMethod === 'whatsapp_cod' ? 'cod_pending' : 'unpaid';
 
@@ -1015,6 +1016,8 @@ export const createOrder = async (req, res) => {
       itemsAlreadyResolved: true,
       customerPhone: phone,
       userId,
+      pincode,
+      isKerala,
       replaceAutoWithCode: Boolean(req.body.replaceAutoWithCode),
     });
 
@@ -1031,6 +1034,12 @@ export const createOrder = async (req, res) => {
     const activeManual = promoEval.manualCoupon?.valid ? promoEval.manualCoupon : null;
     const activeAuto = promoEval.automaticPromotion?.valid ? promoEval.automaticPromotion : null;
     const primaryPromo = activeManual || activeAuto || null;
+
+    const freeShippingGranted =
+      doesPromotionGrantFreeShipping(activeManual, { isKerala, pincode }) ||
+      doesPromotionGrantFreeShipping(activeAuto, { isKerala, pincode });
+    const shippingFee = freeShippingGranted ? 0 : baseShippingFee;
+    const shippingDiscount = Math.max(0, baseShippingFee - shippingFee);
 
     const roundedSubtotal = Math.max(0, Math.round(calculatedSubtotal));
     const discountAmount = Math.max(0, Math.round(promoEval.totalDiscountAmount || 0));
@@ -1153,6 +1162,8 @@ export const createOrder = async (req, res) => {
           manualDiscountAmount: activeManual ? activeManual.discountAmount : 0,
           automaticDiscountAmount: activeAuto ? activeAuto.discountAmount : 0,
           discountAmount,
+          freeShipping: freeShippingGranted,
+          shippingDiscount,
           eligibleSubtotal: primaryPromo.eligibleSubtotal || roundedSubtotal,
           freeQuantity:
             (activeManual?.freeQuantity || 0) + (activeAuto?.freeQuantity || 0),

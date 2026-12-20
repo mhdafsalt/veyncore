@@ -22,6 +22,11 @@ import {
   MAX_IMAGE_OR_GIF_BYTES,
   MAX_MP4_BYTES,
 } from '../utils/gifValidation.js';
+import {
+  PROMO_IMAGE_FOLDER,
+  isValidPromoPublicId,
+  inspectPromoImageBuffer,
+} from '../utils/promoImageValidation.js';
 
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
@@ -1023,6 +1028,180 @@ export const deleteUploadedFile = async (req, res) => {
       success: false,
       message: 'Failed to delete file.',
       error: error.message,
+    });
+  }
+};
+
+/**
+ * POST /api/upload/promotion-image
+ * Validates and uploads an optional promotional image into Cloudinary veyncore/promotions.
+ */
+export const handlePromoImageUpload = async (req, res) => {
+  try {
+    if (!isCloudinaryConfigured()) {
+      const missingEnvVars = [
+        !process.env.CLOUDINARY_CLOUD_NAME && 'CLOUDINARY_CLOUD_NAME',
+        !process.env.CLOUDINARY_API_KEY && 'CLOUDINARY_API_KEY',
+        !process.env.CLOUDINARY_API_SECRET && 'CLOUDINARY_API_SECRET',
+      ].filter(Boolean);
+
+      return res.status(503).json({
+        success: false,
+        code: 'CLOUDINARY_NOT_CONFIGURED',
+        message: 'Image upload service is not configured. Missing Cloudinary environment settings.',
+        missingEnvVars,
+      });
+    }
+
+    if (!req.file || !Buffer.isBuffer(req.file.buffer) || req.file.buffer.length === 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'MISSING_PROMO_IMAGE',
+        message: 'Please select a valid promotional image (JPG, JPEG, PNG, or WEBP up to 5 MB).',
+      });
+    }
+
+    const inspection = inspectPromoImageBuffer(req.file);
+    if (!inspection.valid) {
+      return res.status(400).json({
+        success: false,
+        code: inspection.code || 'INVALID_PROMO_IMAGE',
+        message: inspection.message || 'Promotional image failed validation.',
+      });
+    }
+
+    const rawBase = path
+      .basename(req.file.originalname || 'promo-image', path.extname(req.file.originalname || ''))
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'promo-image';
+    const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const safePublicIdBase = `promo-${rawBase}-${uniqueSuffix}`;
+
+    let uploadResult;
+    try {
+      uploadResult = await uploadBufferToCloudinary(req.file.buffer, {
+        folder: PROMO_IMAGE_FOLDER,
+        publicId: safePublicIdBase,
+        resourceType: 'image',
+        overwrite: false,
+      });
+    } catch (uploadErr) {
+      console.error('[Upload Controller] Promotional image Cloudinary error:', uploadErr?.message || uploadErr);
+      return res.status(502).json({
+        success: false,
+        code: 'CLOUDINARY_UPLOAD_FAILED',
+        message: 'Failed to upload promotional image to cloud storage. Please try again.',
+      });
+    }
+
+    if (!uploadResult?.secure_url || !uploadResult?.public_id) {
+      return res.status(502).json({
+        success: false,
+        code: 'CLOUDINARY_UPLOAD_FAILED',
+        message: 'Cloud storage returned an incomplete response for the promotional image.',
+      });
+    }
+
+    const width = Number(uploadResult.width) || inspection.width || 0;
+    const height = Number(uploadResult.height) || inspection.height || 0;
+    const format = String(uploadResult.format || inspection.format || '').toLowerCase();
+    const resolvedFilename = path.basename(req.file.originalname || `${safePublicIdBase}.${format || 'jpg'}`);
+
+    let mediaDoc = null;
+    try {
+      mediaDoc = await Media.create({
+        filename: resolvedFilename,
+        url: uploadResult.secure_url,
+        fullUrl: uploadResult.secure_url,
+        publicId: uploadResult.public_id,
+        size: req.file.size,
+        mimetype: req.file.mimetype || `image/${format || 'jpeg'}`,
+        resourceType: 'image',
+        format,
+        storage: 'cloudinary',
+      });
+    } catch (mediaErr) {
+      console.warn('[Upload Controller] Non-fatal Media record creation warning:', mediaErr?.message || mediaErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        id: mediaDoc?._id ? String(mediaDoc._id) : null,
+        originalName: req.file.originalname || resolvedFilename,
+        filename: resolvedFilename,
+        url: uploadResult.secure_url,
+        fullUrl: uploadResult.secure_url,
+        publicId: uploadResult.public_id,
+        width,
+        height,
+        size: req.file.size,
+        format,
+        mimetype: req.file.mimetype || `image/${format || 'jpeg'}`,
+        folder: PROMO_IMAGE_FOLDER,
+        storage: 'cloudinary',
+      },
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Unexpected promotional upload error:', error);
+    return res.status(500).json({
+      success: false,
+      code: 'PROMO_IMAGE_UPLOAD_ERROR',
+      message: 'Failed to process promotional image upload.',
+    });
+  }
+};
+
+/**
+ * DELETE /api/upload/promotion-image
+ * Safely removes an unused promotional image from Cloudinary veyncore/promotions.
+ */
+export const handleDeletePromoImage = async (req, res) => {
+  try {
+    const publicId = String(req.body?.publicId || req.query?.publicId || '').trim();
+    const couponId = String(req.body?.couponId || req.query?.couponId || '').trim();
+
+    if (!isValidPromoPublicId(publicId)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_PUBLIC_ID',
+        message: 'A valid promotional image publicId is required.',
+      });
+    }
+
+    const query = { 'customOfferDesign.promoImagePublicId': publicId };
+    if (couponId && /^[a-f0-9]{24}$/i.test(couponId)) {
+      query._id = { $ne: couponId };
+    }
+
+    const otherRefs = await Coupon.countDocuments(query);
+    if (otherRefs > 0) {
+      return res.status(200).json({
+        success: true,
+        skipped: true,
+        reason: 'REFERENCED_BY_OTHER_COUPON',
+        deletedPublicId: null,
+      });
+    }
+
+    if (isCloudinaryConfigured()) {
+      await deleteFromCloudinary(publicId, 'image');
+    }
+    await Media.deleteOne({ publicId }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      skipped: false,
+      deletedPublicId: publicId,
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Promotional image delete error:', error);
+    return res.status(500).json({
+      success: false,
+      code: 'PROMO_IMAGE_DELETE_ERROR',
+      message: 'Failed to delete promotional image.',
     });
   }
 };

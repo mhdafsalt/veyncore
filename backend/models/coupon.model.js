@@ -66,8 +66,8 @@ const couponSchema = new mongoose.Schema(
     discountType: {
       type: String,
       enum: {
-        values: ['percentage', 'fixed'],
-        message: 'Discount type must be either percentage or fixed',
+        values: ['percentage', 'fixed', 'free_shipping', 'none'],
+        message: 'Discount type must be percentage, fixed, free_shipping, or none',
       },
       default: 'percentage',
     },
@@ -231,6 +231,38 @@ const couponSchema = new mongoose.Schema(
         default: '',
         maxlength: [1000, 'Promotional image URL cannot exceed 1000 characters'],
       },
+      promoImagePublicId: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [300, 'Promotional image public ID cannot exceed 300 characters'],
+      },
+      promoImageDisplayMode: {
+        type: String,
+        enum: ['', 'template', 'background', 'artwork'],
+        default: '',
+      },
+      promoImageWidth: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+      promoImageHeight: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+      promoImageSize: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+      promoImageFilename: {
+        type: String,
+        trim: true,
+        default: '',
+        maxlength: [180, 'Promotional image filename cannot exceed 180 characters'],
+      },
     },
     // Cart Value threshold (required > 0 for cart_value; optional minimum eligible amount for category/product/custom)
     minOrderValue: {
@@ -290,6 +322,13 @@ const couponSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    shippingConfig: {
+      applicableRegions: {
+        type: String,
+        enum: ['all', 'outside_kerala', 'kerala'],
+        default: 'all',
+      },
+    },
     marketingHeadline: {
       type: String,
       trim: true,
@@ -302,6 +341,12 @@ const couponSchema = new mongoose.Schema(
       default: '',
       maxlength: [60, 'Campaign eyebrow cannot exceed 60 characters'],
     },
+    marketingOffLabel: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [24, 'Offer label cannot exceed 24 characters'],
+    },
     eligibleCollectionLabel: {
       type: String,
       trim: true,
@@ -312,6 +357,42 @@ const couponSchema = new mongoose.Schema(
       type: String,
       enum: ['auto', 'flat', 'upto'],
       default: 'auto',
+    },
+    marketingConfig: {
+      showMainHeading: { type: Boolean, default: true },
+      showSecondaryHeading: { type: Boolean, default: false },
+      secondaryHeading: { type: String, trim: true, default: '', maxlength: 80 },
+      displayMode: {
+        type: String,
+        enum: ['', 'off', 'upto', 'custom'],
+        default: '',
+      },
+      showUpTo: { type: Boolean, default: false },
+      displayFormat: {
+        type: String,
+        enum: [
+          '',
+          'auto',
+          'percent_off',
+          'percent_word',
+          'fixed_off',
+          'save_fixed',
+          'free_shipping',
+          'free_gift',
+          'bogo_custom',
+          'custom_text',
+        ],
+        default: '',
+      },
+      showDiscountValue: { type: Boolean, default: true },
+      customDisplayText: { type: String, trim: true, default: '', maxlength: 80 },
+      showSuffix: { type: Boolean, default: true },
+      showAdditionalText: { type: Boolean, default: true },
+      showDescription: { type: Boolean, default: true },
+      showMaxCap: { type: Boolean, default: false },
+      showConditionPills: { type: Boolean, default: true },
+      showFooterText: { type: Boolean, default: false },
+      footerText: { type: String, trim: true, default: '', maxlength: 140 },
     },
     startDate: {
       type: Date,

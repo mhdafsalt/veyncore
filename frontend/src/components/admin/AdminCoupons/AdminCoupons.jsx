@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { FiTrash2 } from 'react-icons/fi';
+import { FiCheck, FiTrash2 } from 'react-icons/fi';
 import CouponModal from './CouponModal';
+import { PROMOTION_TYPES, ALL_PROMOTION_TYPE_OPTIONS } from './promotionTypes';
 import DeleteConfirmModal from '../AdminCommon/DeleteConfirmModal';
-import { getTemplateById } from '@/lib/couponTemplates';
+import { buildOfferDisplayProps, getTemplateById } from '@/lib/couponTemplates';
 import './AdminCoupons.css';
 
 const formatCouponDate = (dateStr) => {
@@ -23,15 +24,16 @@ const formatCouponDate = (dateStr) => {
 
 
 const COUPON_TYPE_LABELS = {
+  percentage: 'Percentage (%)',
+  fixed: 'Fixed Amount (₹)',
+  free_shipping: 'Free Shipping',
+  bogo: 'Buy X Get Y (BOGO)',
+  tiered: 'Tiered Savings',
+  custom: 'Custom Promotion',
   category: 'Category-Based',
   product: 'Product-Based',
   cart_value: 'Cart Value-Based',
-  percentage: 'Percentage (%)',
-  fixed: 'Fixed Amount (₹)',
   first_order: 'First Order / Welcome',
-  bogo: 'Buy X Get Y (BOGO)',
-  tiered: 'Tiered Quantity / Spend',
-  custom: 'Custom / Campaign',
 };
 
 export default function AdminCoupons({
@@ -50,6 +52,7 @@ export default function AdminCoupons({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
+  const [selectedPromoType, setSelectedPromoType] = useState('percentage');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -106,6 +109,14 @@ export default function AdminCoupons({
           count > 1
             ? `${count} Selected Products`
             : c.targetProduct?.title || c.targetProductTitle || 'Selected Product';
+      } else if (cType === 'free_shipping' || c.discountType === 'free_shipping') {
+        const reg = c.shippingConfig?.applicableRegions || 'all';
+        targetDisplay =
+          reg === 'outside_kerala'
+            ? 'Free Delivery (Outside Kerala)'
+            : reg === 'kerala'
+            ? 'Free Delivery (Kerala)'
+            : 'Free Delivery (All India)';
       } else if (cType === 'bogo') {
         const cfg = c.bogoConfig || {};
         targetDisplay = `Buy ${cfg.buyQuantity || 1} Get ${cfg.getQuantity || 1} (${
@@ -159,7 +170,11 @@ export default function AdminCoupons({
     });
   }, [couponsWithStatus, filterStatus, filterType, searchQuery]);
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = (promoType = selectedPromoType) => {
+    const resolvedType = ALL_PROMOTION_TYPE_OPTIONS.some((t) => t.value === promoType)
+      ? promoType
+      : 'percentage';
+    setSelectedPromoType(resolvedType);
     setEditingCoupon(null);
     setIsModalOpen(true);
   };
@@ -209,7 +224,7 @@ export default function AdminCoupons({
           <button
             type="button"
             className="admin-btn admin-btn--black admin-coupons__add-btn"
-            onClick={handleOpenAdd}
+            onClick={() => handleOpenAdd()}
           >
             + CREATE PROMOTION
           </button>
@@ -243,6 +258,62 @@ export default function AdminCoupons({
           )}
         </div>
       </div>
+
+      {/* SELECT PROMOTION TYPE (8-Card Quick Builder Grid on Coupons Page) */}
+      <section className="admin-coupon-section-card admin-promo-selector-section admin-promo-selector-section--page">
+        <div className="admin-coupon-section-head">
+          <span className="admin-coupon-step-num">1</span>
+          <div>
+            <h2 className="admin-coupon-section-title">SELECT PROMOTION TYPE</h2>
+            <p className="admin-coupon-section-sub">
+              Choose the type of offer you want to create. We&apos;ll open only the settings needed for your promotion.
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="admin-promo-type-grid admin-promo-type-grid--six"
+          role="radiogroup"
+          aria-label="Select Promotion Type"
+        >
+          {PROMOTION_TYPES.map((card) => {
+            const IconComponent = card.Icon;
+            const isSelected = selectedPromoType === card.value;
+            return (
+              <button
+                key={card.value}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                data-testid={`promo-type-card-${card.value}`}
+                className={`admin-promo-type-card ${isSelected ? 'is-selected' : ''}`}
+                onClick={() => handleOpenAdd(card.value)}
+              >
+                <div className="admin-promo-type-card__top">
+                  <span className="admin-promo-type-card__icon" aria-hidden="true">
+                    <IconComponent size={16} />
+                  </span>
+                  <span
+                    className={`admin-promo-type-card__check ${isSelected ? 'is-visible' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <FiCheck size={12} />
+                  </span>
+                </div>
+                <div className="admin-promo-type-card__title">{card.title}</div>
+                <p className="admin-promo-type-card__desc">{card.description}</p>
+                {card.example ? (
+                  <div className="admin-promo-type-card__example">e.g. {card.example}</div>
+                ) : (
+                  <div className="admin-promo-type-card__example admin-promo-type-card__example--muted">
+                    Custom poster &amp; rule
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Filter Pills, Type Filter & Search */}
       <div className="admin-coupons-toolbar">
@@ -307,15 +378,8 @@ export default function AdminCoupons({
               coupon.customOfferDesign?.templateId || coupon.customOfferTemplate
             );
 
-            const benefitLabel =
-              coupon.marketingSummary?.headline ||
-              (coupon.couponType === 'bogo'
-                ? `B${coupon.bogoConfig?.buyQuantity || 1}G${coupon.bogoConfig?.getQuantity || 1}`
-                : coupon.couponType === 'tiered'
-                ? 'Tiered'
-                : coupon.discountType === 'percentage'
-                ? `${coupon.discountValue}% OFF`
-                : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`);
+            const syncedCardProps = buildOfferDisplayProps(coupon, null, coupon.marketingSummary);
+            const benefitLabel = syncedCardProps.fullHeadlineLabel || `${coupon.discountValue}% OFF`;
 
             const capLabel =
               coupon.maxDiscountAmount && Number(coupon.maxDiscountAmount) > 0
@@ -463,7 +527,7 @@ export default function AdminCoupons({
                 ? `No promotions match "${searchQuery}".`
                 : 'Create Standard Coupons, Automatic Offers, BOGO, or Tiered Volume Promotions.'}
             </p>
-            <button type="button" className="admin-btn admin-btn--black" onClick={handleOpenAdd}>
+            <button type="button" className="admin-btn admin-btn--black" onClick={() => handleOpenAdd()}>
               + Create First Promotion
             </button>
           </div>
@@ -478,6 +542,7 @@ export default function AdminCoupons({
         }}
         isEdit={Boolean(editingCoupon)}
         couponData={editingCoupon}
+        initialCouponType={selectedPromoType}
         activeFloatingCoupon={activeFloatingCoupon}
         subcategories={subcategories}
         products={products}

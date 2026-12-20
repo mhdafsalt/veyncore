@@ -8,12 +8,14 @@ import Coupon, {
 import {
   VALID_COUPON_TYPES,
   VALID_PROMOTION_CATEGORIES,
+  VALID_DISPLAY_MODES,
   computeHonestOfferSummary,
   doesProductMatchCategoryTarget,
   doesProductMatchProductList,
   hasMisleadingNumericClaim,
   inferPromotionCategory,
   normalizePhoneDigits,
+  resolveBackendDisplayMode,
 } from '../services/promotionEngine.js';
 import { computeInventorySummary } from '../utils/inventoryUtils.js';
 import { buildUsageContextForCoupon } from '../services/couponUsage.service.js';
@@ -24,6 +26,9 @@ import Product, {
 import Subcategory from '../models/subcategory.model.js';
 import SiteContent from '../models/content.model.js';
 import LaunchSale from '../models/launchSale.model.js';
+import Media from '../models/media.model.js';
+import { deleteFromCloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
+import { isValidPromoPublicId } from '../utils/promoImageValidation.js';
 import { resolveSelectedAccessoriesForProduct } from '../utils/shadesAccessories.js';
 import {
   getCachedResponse,
@@ -78,6 +83,8 @@ const VALID_LAYOUT_STYLES = new Set([
   'minimal-split',
 ]);
 
+const VALID_PROMO_IMAGE_MODES = new Set(['', 'template', 'background', 'artwork']);
+
 const EMPTY_CUSTOM_OFFER_DESIGN = Object.freeze({
   templateId: '',
   bgColor: '',
@@ -86,6 +93,12 @@ const EMPTY_CUSTOM_OFFER_DESIGN = Object.freeze({
   fontStyle: '',
   layoutStyle: '',
   promoImage: '',
+  promoImagePublicId: '',
+  promoImageDisplayMode: '',
+  promoImageWidth: 0,
+  promoImageHeight: 0,
+  promoImageSize: 0,
+  promoImageFilename: '',
 });
 
 const sanitizeHexColorToken = (raw) => {
@@ -144,6 +157,21 @@ const sanitizeCustomOfferDesign = (rawDesign, fallbackTemplate = '') => {
     return { error: 'Promotional image URL must be a valid HTTP(S) or /images/ or /uploads/ image path.' };
   }
 
+  const promoImagePublicId = String(src.promoImagePublicId || '').trim().slice(0, 300);
+  if (promoImagePublicId && !isValidPromoPublicId(promoImagePublicId)) {
+    return { error: 'Invalid promotional image Cloudinary public ID.' };
+  }
+
+  const rawImgMode = String(src.promoImageDisplayMode || '').trim().toLowerCase();
+  const promoImageDisplayMode = VALID_PROMO_IMAGE_MODES.has(rawImgMode) ? rawImgMode : '';
+
+  const promoImageWidth = Math.max(0, Math.round(Number(src.promoImageWidth) || 0));
+  const promoImageHeight = Math.max(0, Math.round(Number(src.promoImageHeight) || 0));
+  const promoImageSize = Math.max(0, Math.round(Number(src.promoImageSize) || 0));
+  const promoImageFilename = promoImage
+    ? String(src.promoImageFilename || '').trim().slice(0, 180)
+    : '';
+
   return {
     design: {
       templateId,
@@ -153,9 +181,61 @@ const sanitizeCustomOfferDesign = (rawDesign, fallbackTemplate = '') => {
       fontStyle,
       layoutStyle,
       promoImage,
+      promoImagePublicId: promoImage ? promoImagePublicId : '',
+      promoImageDisplayMode: promoImage
+        ? promoImageDisplayMode || 'background'
+        : promoImageDisplayMode === 'template'
+        ? 'template'
+        : '',
+      promoImageWidth: promoImage ? promoImageWidth : 0,
+      promoImageHeight: promoImage ? promoImageHeight : 0,
+      promoImageSize: promoImage ? promoImageSize : 0,
+      promoImageFilename,
     },
   };
 };
+
+async function cleanupPromotionImageIfUnreferenced({
+  publicId = '',
+  url = '',
+  excludeCouponId = null,
+} = {}) {
+  let targetPublicId = String(publicId || '').trim();
+  const cleanUrl = String(url || '').trim();
+
+  if (!targetPublicId && cleanUrl) {
+    try {
+      const mediaDoc = await Media.findOne({
+        $or: [{ url: cleanUrl }, { fullUrl: cleanUrl }],
+      }).lean();
+      if (mediaDoc?.publicId && isValidPromoPublicId(mediaDoc.publicId)) {
+        targetPublicId = mediaDoc.publicId;
+      }
+    } catch {}
+  }
+
+  if (!isValidPromoPublicId(targetPublicId)) return;
+
+  try {
+    const refOr = [{ 'customOfferDesign.promoImagePublicId': targetPublicId }];
+    if (cleanUrl) refOr.push({ 'customOfferDesign.promoImage': cleanUrl });
+    const filter = { $or: refOr };
+    if (excludeCouponId && mongoose.Types.ObjectId.isValid(excludeCouponId)) {
+      filter._id = { $ne: excludeCouponId };
+    }
+    const stillUsed = await Coupon.exists(filter);
+    if (stillUsed) return;
+
+    if (isCloudinaryConfigured()) {
+      await deleteFromCloudinary(targetPublicId, 'image').catch((err) => {
+        console.warn('[Coupon Controller] Old promo image Cloudinary cleanup warning:', err?.message || err);
+      });
+    }
+    await Media.deleteOne({ publicId: targetPublicId }).catch(() => {});
+  } catch (err) {
+    console.warn('[Coupon Controller] Safe promo image cleanup skipped:', err?.message || err);
+  }
+}
 
 const saveCouponWithSingleFloatingOffer = async ({
   createData = null,
@@ -583,6 +663,56 @@ const sanitizeProductIdList = async (rawIds) => {
 /**
  * Shared server-side validator & sanitizer for creating and updating all promotion types.
  */
+const VALID_DISPLAY_FORMATS = new Set([
+  '',
+  'auto',
+  'percent_off',
+  'percent_word',
+  'fixed_off',
+  'save_fixed',
+  'free_shipping',
+  'free_gift',
+  'bogo_custom',
+  'custom_text',
+]);
+
+const sanitizeMarketingConfig = (raw = {}, fallbackStyle = 'flat') => {
+  const cfg = raw && typeof raw === 'object' ? raw : {};
+  const rawFmt = String(cfg.displayFormat || '').trim().toLowerCase();
+  const displayFormat = VALID_DISPLAY_FORMATS.has(rawFmt) ? rawFmt : '';
+  const rawMode = String(cfg.displayMode || '').trim().toLowerCase();
+  let displayMode = VALID_DISPLAY_MODES.includes(rawMode) ? rawMode : '';
+  if (!displayMode) {
+    if (displayFormat === 'custom_text') {
+      displayMode = 'custom';
+    } else if (typeof cfg.showUpTo === 'boolean') {
+      displayMode = cfg.showUpTo ? 'upto' : 'off';
+    } else if (fallbackStyle === 'upto') {
+      displayMode = 'upto';
+    } else {
+      displayMode = 'off';
+    }
+  }
+  const showUpTo = displayMode === 'upto';
+  return {
+    showMainHeading: cfg.showMainHeading === undefined ? true : Boolean(cfg.showMainHeading),
+    showSecondaryHeading: Boolean(cfg.showSecondaryHeading),
+    secondaryHeading: String(cfg.secondaryHeading || '').trim().slice(0, 80),
+    displayMode,
+    showUpTo,
+    displayFormat,
+    showDiscountValue: cfg.showDiscountValue === undefined ? true : Boolean(cfg.showDiscountValue),
+    customDisplayText: String(cfg.customDisplayText || '').trim().slice(0, 80),
+    showSuffix: displayMode === 'off' ? (cfg.showSuffix === undefined ? true : Boolean(cfg.showSuffix)) : false,
+    showAdditionalText: cfg.showAdditionalText === undefined ? true : Boolean(cfg.showAdditionalText),
+    showDescription: cfg.showDescription === undefined ? true : Boolean(cfg.showDescription),
+    showMaxCap: Boolean(cfg.showMaxCap),
+    showConditionPills: cfg.showConditionPills === undefined ? true : Boolean(cfg.showConditionPills),
+    showFooterText: Boolean(cfg.showFooterText),
+    footerText: String(cfg.footerText || '').trim().slice(0, 140),
+  };
+};
+
 const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, existingDoc = null) => {
   const applicationMode = body.applicationMode === 'automatic' ? 'automatic' : 'code';
   let rawCode = String(body.code || '').trim().toUpperCase();
@@ -616,17 +746,31 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
 
   const isQuantityPromo = couponType === 'bogo' || couponType === 'tiered';
 
-  let discountType = String(body.discountType || existingDoc?.discountType || 'percentage')
+  let discountType = String(
+    body.discountType ||
+      (couponType === 'free_shipping' ? 'free_shipping' : '') ||
+      existingDoc?.discountType ||
+      'percentage'
+  )
     .trim()
     .toLowerCase();
-  if (couponType === 'percentage') discountType = 'percentage';
-  if (couponType === 'fixed') discountType = 'fixed';
-  if (!['percentage', 'fixed'].includes(discountType)) {
-    return { error: 'Discount type must be either percentage or fixed.' };
+  if (couponType === 'free_shipping') {
+    discountType = 'free_shipping';
+  } else if (couponType === 'fixed' && !body.discountType) {
+    discountType = 'fixed';
+  }
+  if (!['percentage', 'fixed', 'free_shipping', 'none'].includes(discountType)) {
+    return { error: 'Discount type must be percentage, fixed, free_shipping, or none.' };
   }
 
+  const isFreeShippingPromo =
+    couponType === 'free_shipping' ||
+    (couponType === 'custom' && discountType === 'free_shipping');
+  const isNonDiscountCustom =
+    couponType === 'custom' && discountType === 'none';
+
   let discountValue = Number(body.discountValue ?? 0);
-  if (!isQuantityPromo) {
+  if (!isQuantityPromo && !isFreeShippingPromo && !isNonDiscountCustom) {
     if (isNaN(discountValue) || discountValue <= 0) {
       return { error: 'Discount value must be greater than 0.' };
     }
@@ -634,8 +778,20 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
       return { error: 'Percentage discount cannot exceed 100%.' };
     }
   } else {
-    discountValue = Math.max(0, Number(discountValue) || 0);
+    discountValue = 0;
   }
+
+  const shippingConfig = {
+    applicableRegions: ['all', 'outside_kerala', 'kerala'].includes(
+      String(body.shippingConfig?.applicableRegions || existingDoc?.shippingConfig?.applicableRegions || 'all')
+        .trim()
+        .toLowerCase()
+    )
+      ? String(body.shippingConfig?.applicableRegions || existingDoc?.shippingConfig?.applicableRegions || 'all')
+          .trim()
+          .toLowerCase()
+      : 'all',
+  };
 
   let minOrderValue = 0;
   if (body.minOrderValue !== undefined && body.minOrderValue !== null && body.minOrderValue !== '') {
@@ -648,11 +804,20 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     return { error: 'Minimum cart subtotal is required and must be greater than 0 for Cart Value-Based coupons.' };
   }
 
-  const maxDiscountType = ['percentage', 'fixed'].includes(String(body.maxDiscountType || ''))
-    ? String(body.maxDiscountType)
-    : '';
+  const capEligible = !isQuantityPromo && !isFreeShippingPromo && !isNonDiscountCustom;
+  const maxDiscountType =
+    !capEligible
+      ? ''
+      : discountType === 'fixed'
+      ? body.maxDiscountAmount !== undefined && body.maxDiscountAmount !== null && body.maxDiscountAmount !== ''
+        ? 'fixed'
+        : ''
+      : ['percentage', 'fixed'].includes(String(body.maxDiscountType || ''))
+      ? String(body.maxDiscountType)
+      : '';
   let maxDiscountAmount = null;
   if (
+    capEligible &&
     body.maxDiscountAmount !== undefined &&
     body.maxDiscountAmount !== null &&
     body.maxDiscountAmount !== ''
@@ -753,17 +918,35 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
   const priority = Number.isFinite(Number(body.priority)) ? Math.round(Number(body.priority)) : 0;
   const marketingHeadline = String(body.marketingHeadline || '').trim().slice(0, 120);
   const marketingEyebrow = String(body.marketingEyebrow || '').trim().slice(0, 60);
+  const marketingOffLabel = String(body.marketingOffLabel || '').trim().slice(0, 24);
   const eligibleCollectionLabel = String(body.eligibleCollectionLabel || '').trim().slice(0, 80);
-  const marketingDisplayStyle = ['auto', 'flat', 'upto'].includes(
+  const rawMarketingDisplayStyle = ['auto', 'flat', 'upto'].includes(
     String(body.marketingDisplayStyle || '').trim().toLowerCase()
   )
     ? String(body.marketingDisplayStyle).trim().toLowerCase()
-    : 'auto';
+    : 'flat';
+
+  const hasMarketingConfigInput = body.marketingConfig && typeof body.marketingConfig === 'object';
+  const marketingConfig = sanitizeMarketingConfig(
+    hasMarketingConfigInput ? body.marketingConfig : existingDoc?.marketingConfig || {},
+    rawMarketingDisplayStyle
+  );
+  const marketingDisplayStyle = hasMarketingConfigInput
+    ? marketingConfig.displayMode === 'upto'
+      ? 'upto'
+      : 'flat'
+    : rawMarketingDisplayStyle;
 
   if (hasMisleadingNumericClaim(marketingEyebrow)) {
     return {
       error:
         'Campaign eyebrow cannot contain numeric % or ₹ discount claims. Discount figures are automatically verified by the promotion engine.',
+    };
+  }
+  if (hasMisleadingNumericClaim(marketingOffLabel)) {
+    return {
+      error:
+        'Offer badge label cannot contain numeric % or ₹ discount claims.',
     };
   }
   if (hasMisleadingNumericClaim(eligibleCollectionLabel)) {
@@ -998,12 +1181,13 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     couponType,
     discountType,
     discountValue:
-      isQuantityPromo
+      isQuantityPromo || isFreeShippingPromo || isNonDiscountCustom
         ? 0
         : discountType === 'fixed'
         ? Math.round(discountValue)
         : Number(discountValue),
     ...targetFields,
+    shippingConfig,
     minOrderValue: Math.round(minOrderValue),
     maxDiscountAmount,
     maxDiscountType,
@@ -1016,8 +1200,10 @@ const validateAndSanitizeCouponPayload = async (body = {}, existingId = null, ex
     priority,
     marketingHeadline: '',
     marketingEyebrow,
+    marketingOffLabel,
     eligibleCollectionLabel,
     marketingDisplayStyle,
+    marketingConfig,
     startDate,
     expiryDate,
     status,
@@ -1106,7 +1292,7 @@ async function hydrateEvaluationContext(coupon, resolvedItems, { customerPhone =
 export const evaluateCouponCodeFromDB = async (
   code,
   rawOrResolvedItems = [],
-  { fallbackSubtotal = null, itemsAlreadyResolved = false, customerPhone = '', userId = null } = {}
+  { fallbackSubtotal = null, itemsAlreadyResolved = false, customerPhone = '', userId = null, pincode = '', isKerala = null } = {}
 ) => {
   const cleanCode = String(code || '').trim().toUpperCase();
   const safeFallback = Math.max(0, Math.round(Number(fallbackSubtotal) || 0));
@@ -1145,6 +1331,8 @@ export const evaluateCouponCodeFromDB = async (
   const evalRes = evaluateCouponAgainstVerifiedItems(coupon, resolvedItems, {
     ...ctx,
     fallbackSubtotal: safeFallback,
+    pincode,
+    isKerala,
     now,
   });
 
@@ -1181,6 +1369,8 @@ export const evaluateCartPromotionsFromDB = async ({
   itemsAlreadyResolved = false,
   customerPhone = '',
   userId = null,
+  pincode = '',
+  isKerala = null,
   replaceAutoWithCode = false,
 } = {}) => {
   const now = new Date();
@@ -1214,9 +1404,11 @@ export const evaluateCartPromotionsFromDB = async ({
     const res = evaluateCouponAgainstVerifiedItems(promo, resolvedItems, {
       ...ctx,
       fallbackSubtotal: cartSubtotal,
+      pincode,
+      isKerala,
       now,
     });
-    if (res.valid && res.discountAmount > 0) {
+    if (res.valid && (res.discountAmount > 0 || res.grantsFreeShipping)) {
       if (
         !bestAutoEval ||
         (promo.priority || 0) > (bestAutoEval._couponDoc?.priority || 0) ||
@@ -1249,6 +1441,8 @@ export const evaluateCartPromotionsFromDB = async ({
     itemsAlreadyResolved: true,
     customerPhone,
     userId,
+    pincode,
+    isKerala,
   });
 
   if (!manualEval.valid) {
@@ -1354,6 +1548,9 @@ const formatPublicPromoSummary = (evalResult) => {
     minOrderValue: evalResult.minOrderValue || 0,
     maxDiscountAmount: evalResult.maxDiscountAmount ?? null,
     maxDiscountType: evalResult.maxDiscountType || '',
+    grantsFreeShipping: Boolean(evalResult.grantsFreeShipping),
+    shippingConfig: evalResult.shippingConfig || null,
+    isNonDiscountCustom: Boolean(evalResult.isNonDiscountCustom),
     targetMainCategory: evalResult.targetMainCategory || '',
     targetCategoryId: evalResult.targetCategoryId || '',
     targetCategorySlug: evalResult.targetCategorySlug || '',
@@ -1388,6 +1585,7 @@ export const evaluateCartPromotions = async (req, res) => {
       items = [],
       subtotal = 0,
       customerPhone = '',
+      pincode = '',
       replaceAutoWithCode = false,
     } = req.body || {};
 
@@ -1396,6 +1594,7 @@ export const evaluateCartPromotions = async (req, res) => {
       items,
       subtotal,
       customerPhone,
+      pincode,
       userId: req.user?._id || null,
       replaceAutoWithCode: Boolean(replaceAutoWithCode),
     });
@@ -1442,6 +1641,7 @@ export const validateCoupon = async (req, res) => {
       items = [],
       subtotal,
       customerPhone = '',
+      pincode = '',
       replaceAutoWithCode = false,
     } = req.body || {};
 
@@ -1458,6 +1658,7 @@ export const validateCoupon = async (req, res) => {
       items,
       subtotal,
       customerPhone,
+      pincode,
       userId: req.user?._id || null,
       replaceAutoWithCode: Boolean(replaceAutoWithCode),
     });
@@ -1713,9 +1914,16 @@ export const getFloatingOfferCoupon = async (req, res) => {
       ? coupon.couponType
       : 'cart_value';
     const isQuantityPromo = couponType === 'bogo' || couponType === 'tiered';
+    const isFreeShippingOrNonDiscount =
+      couponType === 'free_shipping' ||
+      (couponType === 'custom' && ['free_shipping', 'none'].includes(coupon.discountType));
     const discVal = Number(coupon.discountValue) || 0;
 
-    if (!isQuantityPromo && (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100))) {
+    if (
+      !isQuantityPromo &&
+      !isFreeShippingOrNonDiscount &&
+      (discVal <= 0 || (coupon.discountType === 'percentage' && discVal > 100))
+    ) {
       return sendFloatingOfferResponse(
         req,
         res,
@@ -1842,10 +2050,17 @@ export const getFloatingOfferCoupon = async (req, res) => {
                 fontStyle: String(coupon.customOfferDesign?.fontStyle || '').trim(),
                 layoutStyle: String(coupon.customOfferDesign?.layoutStyle || '').trim(),
                 promoImage: String(coupon.customOfferDesign?.promoImage || '').trim(),
+                promoImagePublicId: String(coupon.customOfferDesign?.promoImagePublicId || '').trim(),
+                promoImageDisplayMode: String(coupon.customOfferDesign?.promoImageDisplayMode || '').trim(),
+                promoImageWidth: Number(coupon.customOfferDesign?.promoImageWidth) || 0,
+                promoImageHeight: Number(coupon.customOfferDesign?.promoImageHeight) || 0,
+                promoImageSize: Number(coupon.customOfferDesign?.promoImageSize) || 0,
+                promoImageFilename: String(coupon.customOfferDesign?.promoImageFilename || '').trim(),
               }
             : null,
           discountType: coupon.discountType,
           discountValue: discVal,
+          shippingConfig: coupon.shippingConfig || null,
           minOrderValue: Math.max(0, Math.round(Number(coupon.minOrderValue) || 0)),
           maxDiscountAmount: coupon.maxDiscountAmount ? Math.round(Number(coupon.maxDiscountAmount)) : null,
           maxDiscountType: coupon.maxDiscountType || '',
@@ -1854,8 +2069,10 @@ export const getFloatingOfferCoupon = async (req, res) => {
           tieredConfig: couponType === 'tiered' ? coupon.tieredConfig : null,
           marketingHeadline: String(marketingSummary?.headline || coupon.marketingHeadline || '').trim(),
           marketingEyebrow: String(coupon.marketingEyebrow || '').trim(),
+          marketingOffLabel: String(coupon.marketingOffLabel || '').trim(),
           eligibleCollectionLabel: String(coupon.eligibleCollectionLabel || '').trim(),
-          marketingDisplayStyle: coupon.marketingDisplayStyle || 'auto',
+          marketingDisplayStyle: coupon.marketingDisplayStyle || 'flat',
+          marketingConfig: coupon.marketingConfig || null,
           startDate: coupon.startDate || null,
           expiryDate: coupon.expiryDate || null,
         },
@@ -2013,8 +2230,14 @@ export const previewCouponMarketing = async (req, res) => {
         : '',
       applicationMode: body.applicationMode === 'automatic' ? 'automatic' : 'code',
       couponType,
-      discountType: body.discountType === 'fixed' ? 'fixed' : 'percentage',
+      discountType: ['percentage', 'fixed', 'free_shipping', 'none'].includes(body.discountType)
+        ? body.discountType
+        : couponType === 'free_shipping'
+        ? 'free_shipping'
+        : 'percentage',
       discountValue: Number(body.discountValue) || 0,
+      shippingConfig: body.shippingConfig || { applicableRegions: 'all' },
+      customOfferTitle: String(body.customOfferTitle || '').trim().slice(0, 80),
       minOrderValue: Math.max(0, Number(body.minOrderValue) || 0),
       maxDiscountAmount:
         body.maxDiscountAmount !== null && body.maxDiscountAmount !== '' && body.maxDiscountAmount !== undefined
@@ -2025,10 +2248,15 @@ export const previewCouponMarketing = async (req, res) => {
       allowStacking: Boolean(body.allowStacking),
       stackableWithAutoPromo: Boolean(body.stackableWithAutoPromo),
       marketingEyebrow: String(body.marketingEyebrow || '').trim().slice(0, 60),
+      marketingOffLabel: String(body.marketingOffLabel || '').trim().slice(0, 24),
       eligibleCollectionLabel: String(body.eligibleCollectionLabel || '').trim().slice(0, 80),
       marketingDisplayStyle: ['auto', 'flat', 'upto'].includes(body.marketingDisplayStyle)
         ? body.marketingDisplayStyle
-        : 'auto',
+        : 'flat',
+      marketingConfig:
+        body.marketingConfig && typeof body.marketingConfig === 'object'
+          ? sanitizeMarketingConfig(body.marketingConfig, body.marketingDisplayStyle)
+          : undefined,
       targetCategories: sanitizedCategories,
       targetMainCategory: sanitizedCategories[0]?.mainCategory || body.targetMainCategory || '',
       targetCategoryId: sanitizedCategories[0]?.categoryId || body.targetCategoryId || '',
@@ -2137,6 +2365,9 @@ export const updateCoupon = async (req, res) => {
         });
       }
 
+      const previousPromoUrl = String(existing.customOfferDesign?.promoImage || '').trim();
+      const previousPromoPublicId = String(existing.customOfferDesign?.promoImagePublicId || '').trim();
+
       const validation = await validateAndSanitizeCouponPayload(req.body, id, existing);
       if (validation.error) {
         return res.status(400).json({
@@ -2150,6 +2381,20 @@ export const updateCoupon = async (req, res) => {
         updateData: validation.data,
       });
       invalidateCouponCaches();
+
+      // Remove previous Cloudinary promotional asset ONLY after DB update succeeds cleanly
+      const nextPromoUrl = String(updatedCoupon.customOfferDesign?.promoImage || '').trim();
+      const nextPromoPublicId = String(updatedCoupon.customOfferDesign?.promoImagePublicId || '').trim();
+      if (
+        (previousPromoPublicId && previousPromoPublicId !== nextPromoPublicId) ||
+        (!previousPromoPublicId && previousPromoUrl && previousPromoUrl !== nextPromoUrl)
+      ) {
+        await cleanupPromotionImageIfUnreferenced({
+          publicId: previousPromoPublicId,
+          url: previousPromoUrl,
+          excludeCouponId: updatedCoupon._id,
+        });
+      }
 
       return res.status(200).json({
         success: true,
@@ -2246,6 +2491,14 @@ export const deleteCoupon = async (req, res) => {
       });
     }
     invalidateCouponCaches();
+
+    if (deleted.customOfferDesign?.promoImagePublicId || deleted.customOfferDesign?.promoImage) {
+      await cleanupPromotionImageIfUnreferenced({
+        publicId: deleted.customOfferDesign?.promoImagePublicId || '',
+        url: deleted.customOfferDesign?.promoImage || '',
+        excludeCouponId: deleted._id,
+      });
+    }
 
     return res.status(200).json({
       success: true,

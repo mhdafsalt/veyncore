@@ -18,6 +18,26 @@ export const LAYOUT_STYLE_OPTIONS = [
   { id: 'ticket-ribbon', label: 'Festive Voucher Ribbon', description: 'Notched ticket perforation & campaign seal' },
 ];
 
+export const DEFAULT_TEMPLATE_BY_TYPE = {
+  percentage: 'seasonal_premium',
+  fixed: 'premium_campaign',
+  free_shipping: 'veyncore_signature',
+  category: 'seasonal_premium',
+  product: 'veyncore_signature',
+  cart_value: 'veyncore_signature',
+  first_order: 'editorial_luxury',
+  bogo: 'seasonal_premium',
+  tiered: 'premium_campaign',
+  custom: 'seasonal_premium',
+};
+
+export function getDefaultTemplateForPromotion(couponType = 'percentage', discountType = 'percentage') {
+  if ((couponType === 'percentage' || couponType === 'custom') && discountType === 'fixed') {
+    return 'premium_campaign';
+  }
+  return DEFAULT_TEMPLATE_BY_TYPE[couponType] || 'seasonal_premium';
+}
+
 /**
  * Active Reusable Promotional Templates (Maximum 4 distinct design systems)
  */
@@ -354,6 +374,27 @@ export const resolveWatermarkColor = (bgHex) => {
   return `rgba(${mixR}, ${mixG}, ${mixB}, ${alpha})`;
 };
 
+export const PROMO_IMAGE_DISPLAY_MODES = [
+  {
+    id: 'template',
+    label: 'Template-Based Poster',
+    shortLabel: 'Template Poster',
+    description: 'Uses the dynamic VEYNCORE campaign typography & color template without custom image overlay.',
+  },
+  {
+    id: 'background',
+    label: 'Background Image + Dynamic Text',
+    shortLabel: 'Background + Text',
+    description: 'Displays your uploaded photo behind a readability scrim with dynamic headline & discount text.',
+  },
+  {
+    id: 'artwork',
+    label: 'Custom Promotional Artwork',
+    shortLabel: 'Custom Artwork',
+    description: 'Displays your designed graphic cleanly without duplicate SALE/discount headline overlays.',
+  },
+];
+
 export const getTemplateById = (id) => {
   const clean = String(id || '').trim();
   if (TEMPLATE_MAP[clean]) return TEMPLATE_MAP[clean];
@@ -371,10 +412,28 @@ export const resolveEffectiveOfferDesign = (coupon) => {
     rawDesign.templateId || coupon?.customOfferTemplate || ''
   ).trim();
 
+  const promoImage = String(rawDesign.promoImage || '').trim();
+  const promoImagePublicId = String(rawDesign.promoImagePublicId || '').trim();
+  const rawImgMode = String(rawDesign.promoImageDisplayMode || '').trim().toLowerCase();
+  const promoImageWidth = Number(rawDesign.promoImageWidth) || 0;
+  const promoImageHeight = Number(rawDesign.promoImageHeight) || 0;
+  const promoImageSize = Number(rawDesign.promoImageSize) || 0;
+  const promoImageFilename = String(rawDesign.promoImageFilename || '').trim();
+
+  const imageDisplayMode = !promoImage || rawImgMode === 'template'
+    ? 'template'
+    : rawImgMode === 'artwork'
+      ? 'artwork'
+      : 'background';
+
   const hasExplicitVisualDesign =
     couponType === 'custom' ||
     Boolean(rawTemplateId) ||
-    Boolean(rawDesign.bgColor || rawDesign.accentColor || rawDesign.promoImage);
+    Boolean(
+      rawDesign.bgColor ||
+      rawDesign.accentColor ||
+      (promoImage && imageDisplayMode !== 'template')
+    );
 
   if (!hasExplicitVisualDesign) {
     return {
@@ -394,7 +453,14 @@ export const resolveEffectiveOfferDesign = (coupon) => {
       ghostColor: resolveWatermarkColor('#C80808'),
       fontStyle: 'bold-display',
       layoutStyle: 'minimal-split',
-      promoImage: '',
+      promoImage,
+      promoImagePublicId,
+      promoImageDisplayMode: rawImgMode || (promoImage ? 'background' : 'template'),
+      imageDisplayMode,
+      promoImageWidth,
+      promoImageHeight,
+      promoImageSize,
+      promoImageFilename,
       isLight: false,
     };
   }
@@ -427,8 +493,6 @@ export const resolveEffectiveOfferDesign = (coupon) => {
   const layoutStyle = LAYOUT_STYLE_OPTIONS.some((l) => l.id === rawDesign.layoutStyle)
     ? rawDesign.layoutStyle
     : matchedTemplate.layoutStyle;
-
-  const promoImage = String(rawDesign.promoImage || '').trim();
 
   const buttonBg = hasBgOverride || hasAccentOverride
     ? accentColor
@@ -469,6 +533,13 @@ export const resolveEffectiveOfferDesign = (coupon) => {
     fontStyle,
     layoutStyle,
     promoImage,
+    promoImagePublicId,
+    promoImageDisplayMode: rawImgMode || (promoImage ? 'background' : 'template'),
+    imageDisplayMode,
+    promoImageWidth,
+    promoImageHeight,
+    promoImageSize,
+    promoImageFilename,
     isLight,
   };
 };
@@ -485,21 +556,359 @@ const hasClientNumericClaim = (rawText = '') => {
   );
 };
 
+export const PROMOTION_DISPLAY_MODES = [
+  { id: 'off', label: 'OFF', description: 'e.g. 15% OFF or ₹200 OFF' },
+  { id: 'upto', label: 'UP TO', description: 'e.g. UP TO 15% or UP TO ₹500' },
+  { id: 'custom', label: 'CUSTOM', description: 'Exact custom promotional wording' },
+];
+
+export const resolvePromotionDisplayMode = (coupon) => {
+  if (!coupon) return 'off';
+  const mc = coupon.marketingConfig && typeof coupon.marketingConfig === 'object'
+    ? coupon.marketingConfig
+    : null;
+
+  const explicitMode = String(mc?.displayMode || '').trim().toLowerCase();
+  if (['off', 'upto', 'custom'].includes(explicitMode)) {
+    return explicitMode;
+  }
+
+  const legacyFmt = String(mc?.displayFormat || '').trim().toLowerCase();
+  if (legacyFmt === 'custom_text' || (coupon.couponType === 'custom' && coupon.discountType === 'none')) {
+    return 'custom';
+  }
+  if (mc && typeof mc.showUpTo === 'boolean') {
+    return mc.showUpTo ? 'upto' : 'off';
+  }
+  const style = String(coupon.marketingDisplayStyle || '').trim().toLowerCase();
+  if (style === 'upto') return 'upto';
+  if (style === 'flat') return 'off';
+
+  if (coupon.couponType === 'tiered') {
+    const tiers = (coupon.tieredConfig?.tiers || []).filter((t) => Number(t?.discountValue) > 0);
+    if (tiers.length > 1) {
+      const vals = tiers.map((t) => Number(t.discountValue) || 0);
+      if (Math.max(...vals) > Math.min(...vals)) return 'upto';
+    }
+  }
+  return 'off';
+};
+
+/**
+ * Single centralized formatter for all customer-facing & Admin promotion display text.
+ * Enforces strict mutual exclusion between OFF, UP TO, and CUSTOM modes:
+ * - OFF mode:   "15% OFF" or "₹200 OFF" (never "UP TO")
+ * - UP TO mode: "UP TO 15%" or "UP TO ₹500" (never "OFF")
+ * - CUSTOM mode: exact admin customDisplayText verbatim
+ */
+export const formatPromotionDisplayText = ({
+  couponType = 'percentage',
+  discountType = 'percentage',
+  discountValue = 0,
+  displayMode = 'off',
+  customDisplayText = '',
+  customOfferTitle = '',
+  bogoConfig = null,
+  tieredConfig = null,
+  marketingSummary = null,
+  showDiscountValue = true,
+} = {}) => {
+  const mode = ['off', 'upto', 'custom'].includes(displayMode) ? displayMode : 'off';
+  const cleanCustomText = String(customDisplayText || '').trim();
+  const cleanCustomFallback = String(customOfferTitle || '').trim();
+
+  if (mode === 'custom') {
+    const exactText = cleanCustomText || cleanCustomFallback || 'SPECIAL OFFER';
+    return {
+      displayMode: 'custom',
+      heroLockupType: 'banner_text',
+      isCustomExact: true,
+      isUpTo: false,
+      heroKickerText: '',
+      heroMainText: exactText,
+      heroUnitText: '',
+      offLabelText: '',
+      discountSymbol: '',
+      fullHeadlineLabel: exactText,
+    };
+  }
+
+  const isFreeShipping =
+    couponType === 'free_shipping' ||
+    discountType === 'free_shipping' ||
+    (couponType === 'custom' && discountType === 'free_shipping');
+
+  if (isFreeShipping) {
+    return {
+      displayMode: mode,
+      heroLockupType: 'banner_text',
+      isCustomExact: false,
+      isUpTo: false,
+      heroKickerText: '',
+      heroMainText: 'FREE SHIPPING',
+      heroUnitText: '',
+      offLabelText: '',
+      discountSymbol: '',
+      fullHeadlineLabel: 'FREE SHIPPING',
+    };
+  }
+
+  if (couponType === 'custom' && discountType === 'none') {
+    const title = cleanCustomText || cleanCustomFallback || 'SPECIAL OFFER';
+    return {
+      displayMode: 'custom',
+      heroLockupType: 'banner_text',
+      isCustomExact: true,
+      isUpTo: false,
+      heroKickerText: '',
+      heroMainText: title,
+      heroUnitText: '',
+      offLabelText: '',
+      discountSymbol: '',
+      fullHeadlineLabel: title,
+    };
+  }
+
+  if (couponType === 'bogo') {
+    const cfg = marketingSummary?.bogoSummary || bogoConfig || {};
+    const buyQty = Math.max(1, Number(cfg.buyQuantity) || 1);
+    const getQty = Math.max(1, Number(cfg.getQuantity) || 1);
+    const rewardType = cfg.rewardType || 'free';
+    const rewardVal = Number(cfg.rewardValue) || 0;
+    let rewardLine = 'FREE';
+    if (rewardType === 'percentage_discount') {
+      rewardLine = `${rewardVal}% OFF`;
+    } else if (rewardType === 'fixed_price') {
+      rewardLine = `AT ₹${Math.round(rewardVal).toLocaleString('en-IN')}`;
+    } else if (rewardType === 'fixed_discount') {
+      rewardLine = `₹${Math.round(rewardVal).toLocaleString('en-IN')} OFF`;
+    }
+    return {
+      displayMode: mode,
+      heroLockupType: 'bogo',
+      isCustomExact: false,
+      isUpTo: false,
+      heroKickerText: '',
+      heroMainText: `B${buyQty}G${getQty}`,
+      heroUnitText: rewardLine,
+      offLabelText: '',
+      discountSymbol: '',
+      fullHeadlineLabel: `BUY ${buyQty} GET ${getQty} ${rewardLine}`.trim(),
+      bogoDisplay: { buyQty, getQty, rewardType, rewardValue: rewardVal, rewardLine },
+    };
+  }
+
+  const isUpTo = mode === 'upto';
+
+  if (couponType === 'tiered') {
+    const tiers = (tieredConfig?.tiers || []).filter((t) => Number(t?.discountValue) > 0);
+    const pctTiers = tiers.filter((t) => t.discountType !== 'fixed');
+    if (pctTiers.length > 0) {
+      const maxPct = Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0));
+      return {
+        displayMode: mode,
+        heroLockupType: 'percentage',
+        isCustomExact: false,
+        isUpTo,
+        heroKickerText: isUpTo ? 'UP TO' : '',
+        heroMainText: showDiscountValue ? `${maxPct}` : '',
+        heroUnitText: isUpTo ? '%' : '% OFF',
+        offLabelText: isUpTo ? '' : 'OFF',
+        discountSymbol: showDiscountValue ? '%' : '',
+        fullHeadlineLabel: showDiscountValue
+          ? isUpTo
+            ? `UP TO ${maxPct}%`
+            : `${maxPct}% OFF`
+          : isUpTo
+          ? 'UP TO'
+          : 'OFF',
+      };
+    }
+    if (tiers.length > 0) {
+      const maxFixed = Math.max(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
+      const amtStr = `₹${maxFixed.toLocaleString('en-IN')}`;
+      return {
+        displayMode: mode,
+        heroLockupType: 'fixed',
+        isCustomExact: false,
+        isUpTo,
+        heroKickerText: isUpTo ? 'UP TO' : '',
+        heroMainText: showDiscountValue ? amtStr : '',
+        heroUnitText: isUpTo ? '' : 'OFF',
+        offLabelText: isUpTo ? '' : 'OFF',
+        discountSymbol: '₹',
+        fullHeadlineLabel: showDiscountValue
+          ? isUpTo
+            ? `UP TO ${amtStr}`
+            : `${amtStr} OFF`
+          : isUpTo
+          ? 'UP TO'
+          : 'OFF',
+      };
+    }
+    return {
+      displayMode: mode,
+      heroLockupType: 'banner_text',
+      isCustomExact: false,
+      isUpTo: false,
+      heroKickerText: '',
+      heroMainText: 'TIERED SAVINGS',
+      heroUnitText: '',
+      offLabelText: '',
+      discountSymbol: '',
+      fullHeadlineLabel: 'TIERED SAVINGS',
+    };
+  }
+
+  const isFixed =
+    discountType === 'fixed' || couponType === 'fixed';
+
+  if (isFixed) {
+    const val = Math.max(0, Math.round(Number(discountValue) || 0));
+    const amtStr = `₹${val.toLocaleString('en-IN')}`;
+    return {
+      displayMode: mode,
+      heroLockupType: 'fixed',
+      isCustomExact: false,
+      isUpTo,
+      heroKickerText: isUpTo ? 'UP TO' : '',
+      heroMainText: showDiscountValue ? amtStr : '',
+      heroUnitText: isUpTo ? '' : 'OFF',
+      offLabelText: isUpTo ? '' : 'OFF',
+      discountSymbol: '₹',
+      fullHeadlineLabel: showDiscountValue
+        ? isUpTo
+          ? `UP TO ${amtStr}`
+          : `${amtStr} OFF`
+        : isUpTo
+        ? 'UP TO'
+        : 'OFF',
+    };
+  }
+
+  // Percentage format (no duplicate %, no ₹, never UP TO + OFF together)
+  const pctVal = Math.max(0, Number(discountValue) || 0);
+  const pctStr = `${pctVal}`;
+  return {
+    displayMode: mode,
+    heroLockupType: 'percentage',
+    isCustomExact: false,
+    isUpTo,
+    heroKickerText: isUpTo ? 'UP TO' : '',
+    heroMainText: showDiscountValue ? pctStr : '',
+    heroUnitText: isUpTo ? '%' : '% OFF',
+    offLabelText: isUpTo ? '' : 'OFF',
+    discountSymbol: showDiscountValue ? '%' : '',
+    fullHeadlineLabel: showDiscountValue
+      ? isUpTo
+        ? `UP TO ${pctStr}%`
+        : `${pctStr}% OFF`
+      : isUpTo
+      ? 'UP TO'
+      : 'OFF',
+  };
+};
+
+export const DISPLAY_FORMAT_OPTIONS = [
+  { id: 'percent_off', label: 'Percentage (% OFF)', groups: ['percentage'] },
+  { id: 'percent_word', label: 'Percentage Word (PERCENT OFF)', groups: ['percentage'] },
+  { id: 'fixed_off', label: 'Rupee Amount (₹ OFF)', groups: ['fixed'] },
+  { id: 'save_fixed', label: 'Save Prefix (SAVE ₹X)', groups: ['fixed'] },
+  { id: 'bogo_custom', label: 'Buy X Get Y Lockup', groups: ['bogo'] },
+  { id: 'auto', label: 'Tiered Offer + Ladder', groups: ['tiered'] },
+  { id: 'free_shipping', label: 'Free Shipping (FREE SHIPPING)', groups: ['free_shipping', 'custom'] },
+  { id: 'custom_text', label: 'Custom Display Text', groups: ['percentage', 'fixed', 'free_shipping', 'tiered', 'bogo', 'custom'] },
+];
+
+export const getDisplayFormatsForRule = (couponType, discountType = 'percentage') => {
+  const group =
+    couponType === 'free_shipping' || discountType === 'free_shipping'
+      ? 'free_shipping'
+      : couponType === 'bogo'
+      ? 'bogo'
+      : couponType === 'tiered'
+      ? 'tiered'
+      : discountType === 'fixed' || couponType === 'fixed'
+      ? 'fixed'
+      : 'percentage';
+  return DISPLAY_FORMAT_OPTIONS.filter((opt) => opt.groups.includes(group));
+};
+
 /**
  * Formats display strings & eligibility pills identically for Storefront and Admin Preview.
- * Uses backend-verified marketingSummary when present so "UP TO X%" headlines stay honest.
+ * Single Source of Truth across Admin Live Preview, Admin Cards, Poster, and Floating Widget.
  */
 export const buildOfferDisplayProps = (coupon, category = null, marketingSummary = null) => {
   if (!coupon) {
     return {
+      displayMode: 'off',
       eyebrowText: 'SPECIAL OFFER',
+      secondaryHeadingText: '',
       heroMainText: '20',
       heroUnitText: '% OFF',
+      offLabelText: 'OFF',
+      discountSymbol: '%',
+      heroLockupType: 'percentage',
+      heroKickerText: '',
+      isCustomExact: false,
+      fullHeadlineLabel: '20% OFF',
+      bogoDisplay: null,
+      tierItems: [],
+      tierBasis: 'quantity',
       descriptionText: '',
+      additionalBadgeText: '',
       conditionPills: [],
       expiryLabel: null,
+      footerText: '',
       isUpTo: false,
+      showDiscountValue: true,
     };
+  }
+
+  const mc = coupon.marketingConfig && typeof coupon.marketingConfig === 'object'
+    ? coupon.marketingConfig
+    : null;
+
+  const showMainHeading = mc ? mc.showMainHeading !== false : true;
+  const showSecondaryHeading = Boolean(mc?.showSecondaryHeading);
+  const secondaryHeadingText = showSecondaryHeading
+    ? String(mc?.secondaryHeading || '').trim().toUpperCase()
+    : '';
+  const showDiscountValue = mc ? mc.showDiscountValue !== false : true;
+  const showAdditionalText = mc ? mc.showAdditionalText !== false : true;
+  const showDescription = mc ? mc.showDescription !== false : true;
+  const isFreeShipping =
+    coupon.couponType === 'free_shipping' ||
+    coupon.discountType === 'free_shipping';
+  const isNonDiscountCustom =
+    coupon.couponType === 'custom' && coupon.discountType === 'none';
+  const showMaxCap =
+    !isFreeShipping && !isNonDiscountCustom && (mc ? Boolean(mc.showMaxCap) : true);
+  const showConditionPills = mc ? mc.showConditionPills !== false : true;
+  const footerText = mc?.showFooterText ? String(mc?.footerText || '').trim() : '';
+
+  const isFixedCoupon =
+    !isFreeShipping &&
+    !isNonDiscountCustom &&
+    coupon.couponType !== 'bogo' &&
+    coupon.couponType !== 'tiered' &&
+    (coupon.discountType === 'fixed' || coupon.couponType === 'fixed');
+
+  const displayMode = resolvePromotionDisplayMode(coupon);
+
+  // Derive custom wording for legacy custom_text / save_fixed / percent_word if displayMode === 'custom'
+  let resolvedCustomText = String(mc?.customDisplayText || '').trim();
+  if (displayMode === 'custom' && !resolvedCustomText) {
+    const legacyFmt = String(mc?.displayFormat || '').trim().toLowerCase();
+    if (legacyFmt === 'save_fixed') {
+      resolvedCustomText = `SAVE ₹${Math.round(Number(coupon.discountValue) || 0).toLocaleString('en-IN')}`;
+    } else if (legacyFmt === 'free_gift') {
+      resolvedCustomText = 'FREE GIFT';
+    } else if (legacyFmt === 'free_shipping') {
+      resolvedCustomText = 'FREE SHIPPING';
+    } else if (coupon.customOfferTitle) {
+      resolvedCustomText = String(coupon.customOfferTitle).trim();
+    }
   }
 
   const cleanEyebrowCandidate = [
@@ -510,129 +919,124 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
     .map((v) => String(v || '').trim())
     .find((v) => v && !hasClientNumericClaim(v));
 
-  const eyebrowText =
-    cleanEyebrowCandidate ||
-    (coupon.couponType === 'bogo'
-      ? 'BOGO'
-      : coupon.couponType === 'tiered'
-      ? 'TIERED'
-      : coupon.firstOrderOnly || coupon.couponType === 'first_order'
-      ? 'FIRST ORDER'
-      : 'SALE');
+  const eyebrowText = !showMainHeading
+    ? ''
+    : cleanEyebrowCandidate ||
+      (isFreeShipping
+        ? 'DELIVERY PERK'
+        : coupon.couponType === 'bogo'
+        ? 'BOGO'
+        : coupon.couponType === 'tiered'
+        ? 'TIERED'
+        : coupon.firstOrderOnly || coupon.couponType === 'first_order'
+        ? 'FIRST ORDER'
+        : isFixedCoupon
+        ? 'FLAT'
+        : 'SALE');
 
-  let heroMainText = '';
-  let heroUnitText = '';
-  let isUpTo = Boolean(marketingSummary?.isUpTo);
+  let tierItems = Array.isArray(marketingSummary?.tierItems) ? marketingSummary.tierItems : [];
+  const tierBasis =
+    marketingSummary?.tierBasis ||
+    (coupon.tieredConfig?.tierBasis === 'subtotal' ? 'subtotal' : 'quantity');
 
-  if (marketingSummary?.heroMainText) {
-    heroMainText = marketingSummary.heroMainText;
-    heroUnitText = marketingSummary.heroUnitText || '';
-  } else if (coupon.couponType === 'bogo') {
-    const cfg = coupon.bogoConfig || {};
-    const buyQ = Math.max(1, Number(cfg.buyQuantity) || 1);
-    const getQ = Math.max(1, Number(cfg.getQuantity) || 1);
-    if (!cfg.rewardType || cfg.rewardType === 'free') {
-      heroMainText = `B${buyQ}G${getQ}`;
-      heroUnitText = 'FREE';
-    } else if (cfg.rewardType === 'percentage_discount') {
-      heroMainText = `${Number(cfg.rewardValue) || 0}`;
-      heroUnitText = `% OFF ${getQ} ITEM${getQ > 1 ? 'S' : ''}`;
-    } else if (cfg.rewardType === 'fixed_price') {
-      heroMainText = `₹${Math.round(Number(cfg.rewardValue) || 0).toLocaleString('en-IN')}`;
-      heroUnitText = 'REWARD PRICE';
-    } else {
-      heroMainText = `₹${Math.round(Number(cfg.rewardValue) || 0).toLocaleString('en-IN')}`;
-      heroUnitText = 'OFF REWARD';
-    }
-  } else if (coupon.couponType === 'tiered') {
-    const tiers = (coupon.tieredConfig?.tiers || []).filter(
-      (t) => Number(t?.discountValue) > 0
-    );
-    const pctTiers = tiers.filter((t) => t.discountType !== 'fixed');
-    if (pctTiers.length > 0) {
-      const maxPct = Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0));
-      const minPct = Math.min(...pctTiers.map((t) => Number(t.discountValue) || 0));
-      isUpTo = maxPct > minPct;
-      heroMainText = `${maxPct}`;
-      heroUnitText = '% OFF';
-    } else if (tiers.length > 0) {
-      const maxFixed = Math.max(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
-      const minFixed = Math.min(...tiers.map((t) => Math.round(Number(t.discountValue) || 0)));
-      isUpTo = tiers.length > 1 && maxFixed > minFixed;
-      heroMainText = `₹${maxFixed.toLocaleString('en-IN')}`;
-      heroUnitText = 'OFF';
-    } else {
-      heroMainText = 'TIERED';
-      heroUnitText = 'SAVINGS';
-    }
-  } else {
-    const val = Math.max(0, Number(coupon.discountValue) || 0);
-    const capVal = Math.round(Number(coupon.maxDiscountAmount) || 0);
-    const capType = String(coupon.maxDiscountType || '').trim().toLowerCase();
-    const isPctCap = capVal > 0 && (capType === 'percentage' || (!capType && capVal <= 100));
-    const effectivePct =
-      coupon.discountType === 'percentage' && isPctCap ? Math.min(val, capVal) : val;
-
-    isUpTo = false;
-    heroMainText =
-      coupon.discountType === 'percentage'
-        ? `${effectivePct}`
-        : `₹${Math.round(val).toLocaleString('en-IN')}`;
-    heroUnitText = coupon.discountType === 'percentage' ? '% OFF' : 'OFF';
+  if (coupon.couponType === 'tiered' && tierItems.length === 0) {
+    tierItems = [...(coupon.tieredConfig?.tiers || [])]
+      .filter((t) => Number(t?.discountValue) > 0 && Number(t?.minThreshold) > 0)
+      .sort((a, b) => Number(a.minThreshold) - Number(b.minThreshold))
+      .map((t) => ({
+        minThreshold: Number(t.minThreshold),
+        discountType: t.discountType === 'fixed' ? 'fixed' : 'percentage',
+        discountValue: Number(t.discountValue),
+        label: String(t.label || '').trim(),
+      }));
   }
+
+  const formatted = formatPromotionDisplayText({
+    couponType: coupon.couponType,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    displayMode,
+    customDisplayText: resolvedCustomText,
+    customOfferTitle: coupon.customOfferTitle,
+    bogoConfig: coupon.bogoConfig,
+    tieredConfig: coupon.tieredConfig,
+    marketingSummary,
+    showDiscountValue,
+  });
 
   const rawCollectionLabel = String(coupon.eligibleCollectionLabel || '').trim();
   const safeCollectionLabel =
-    rawCollectionLabel && !hasClientNumericClaim(rawCollectionLabel)
+    showAdditionalText && rawCollectionLabel && !hasClientNumericClaim(rawCollectionLabel)
       ? rawCollectionLabel.toUpperCase()
       : '';
 
-  const descriptionText =
-    String(coupon.customOfferDescription || '').trim() ||
-    String(marketingSummary?.supportingText || '').trim() ||
-    safeCollectionLabel;
+  const hasExplicitDescFlag = Boolean(mc && typeof mc.showDescription === 'boolean');
+  const descriptionText = !showDescription
+    ? ''
+    : String(coupon.customOfferDescription || '').trim() ||
+      (hasExplicitDescFlag
+        ? ''
+        : String(marketingSummary?.supportingText || '').trim() || safeCollectionLabel);
 
   const conditionPills = [];
-  if (coupon.couponType === 'category') {
-    const targetCatNames =
-      Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
-        ? coupon.targetCategories
-            .map((c) => String(c.categoryName || c.categorySlug || '').trim())
-            .filter(Boolean)
-        : [];
-    if (category?.name) {
-      const mainLabel = category.mainCategory ? `${category.mainCategory} · ` : '';
-      const extraSuffix = targetCatNames.length > 1 ? ` (+${targetCatNames.length - 1})` : '';
-      conditionPills.push(`CATEGORY: ${mainLabel}${category.name}${extraSuffix}`.toUpperCase());
-    } else if (targetCatNames.length > 0) {
-      conditionPills.push(`CATEGORY: ${targetCatNames.join(', ').toUpperCase()}`);
+  if (showConditionPills) {
+    if (isFreeShipping) {
+      const reg = coupon.shippingConfig?.applicableRegions || 'all';
+      if (reg === 'outside_kerala') {
+        conditionPills.push('OUTSIDE KERALA SHIPPING WAIVED');
+      } else if (reg === 'kerala') {
+        conditionPills.push('KERALA FREE SHIPPING');
+      } else {
+        conditionPills.push('ALL INDIA FREE DELIVERY');
+      }
     }
-  } else if (safeCollectionLabel && String(coupon.customOfferDescription || '').trim()) {
+    if (coupon.couponType === 'category' || (Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0)) {
+      const targetCatNames =
+        Array.isArray(coupon.targetCategories) && coupon.targetCategories.length > 0
+          ? coupon.targetCategories
+              .map((c) => String(c.categoryName || c.categorySlug || '').trim())
+              .filter(Boolean)
+          : [];
+      if (category?.name) {
+        const mainLabel = category.mainCategory ? `${category.mainCategory} · ` : '';
+        const extraSuffix = targetCatNames.length > 1 ? ` (+${targetCatNames.length - 1})` : '';
+        conditionPills.push(`CATEGORY: ${mainLabel}${category.name}${extraSuffix}`.toUpperCase());
+      } else if (targetCatNames.length > 0) {
+        conditionPills.push(`CATEGORY: ${targetCatNames.join(', ').toUpperCase()}`);
+      }
+    }
+    if (safeCollectionLabel && !conditionPills.includes(safeCollectionLabel) && safeCollectionLabel !== descriptionText.toUpperCase()) {
+      conditionPills.push(safeCollectionLabel);
+    }
+    if (coupon.firstOrderOnly || coupon.couponType === 'first_order') {
+      conditionPills.push('FIRST ORDER ONLY');
+    }
+    if (Number(coupon.minOrderValue) > 0) {
+      conditionPills.push(
+        `MIN. CART: ₹${Math.round(Number(coupon.minOrderValue)).toLocaleString('en-IN')}`
+      );
+    }
+  } else if (safeCollectionLabel) {
     conditionPills.push(safeCollectionLabel);
   }
-  if (coupon.firstOrderOnly || coupon.couponType === 'first_order') {
-    conditionPills.push('FIRST ORDER ONLY');
-  }
-  if (Number(coupon.minOrderValue) > 0) {
-    conditionPills.push(
-      `MIN. CART: ₹${Math.round(Number(coupon.minOrderValue)).toLocaleString('en-IN')}`
-    );
-  }
-  if (marketingSummary?.maxCapText) {
-    conditionPills.push(marketingSummary.maxCapText);
-  } else if (Number(coupon.maxDiscountAmount) > 0) {
-    const capVal = Math.round(Number(coupon.maxDiscountAmount));
-    const capType = String(coupon.maxDiscountType || '').trim().toLowerCase();
-    const isPctCap = capType === 'percentage' || (!capType && capVal <= 100);
-    conditionPills.push(
-      isPctCap
-        ? `MAX CAP: ${capVal}%`
-        : `MAX SAVINGS: ₹${capVal.toLocaleString('en-IN')}`
-    );
+
+  if (showMaxCap && Number(coupon.maxDiscountAmount) > 0) {
+    if (marketingSummary?.maxCapText) {
+      conditionPills.push(marketingSummary.maxCapText);
+    } else {
+      const capVal = Math.round(Number(coupon.maxDiscountAmount));
+      const capType = String(coupon.maxDiscountType || '').trim().toLowerCase();
+      const isPctCap = capType === 'percentage' || (!capType && capVal <= 100);
+      conditionPills.push(
+        isPctCap
+          ? `MAX CAP: ${capVal}%`
+          : `MAX SAVINGS: ₹${capVal.toLocaleString('en-IN')}`
+      );
+    }
   }
 
   let expiryLabel = null;
-  if (coupon.expiryDate) {
+  if (showConditionPills && coupon.expiryDate) {
     const dt = new Date(coupon.expiryDate);
     if (!Number.isNaN(dt.getTime())) {
       expiryLabel = `VALID UNTIL: ${dt
@@ -646,12 +1050,26 @@ export const buildOfferDisplayProps = (coupon, category = null, marketingSummary
   }
 
   return {
+    displayMode: formatted.displayMode,
     eyebrowText,
-    heroMainText,
-    heroUnitText,
+    secondaryHeadingText,
+    heroMainText: formatted.heroMainText,
+    heroUnitText: formatted.heroUnitText,
+    offLabelText: formatted.offLabelText,
+    discountSymbol: formatted.discountSymbol,
+    heroLockupType: formatted.heroLockupType,
+    heroKickerText: formatted.heroKickerText,
+    isCustomExact: formatted.isCustomExact,
+    fullHeadlineLabel: formatted.fullHeadlineLabel,
+    bogoDisplay: formatted.bogoDisplay || null,
+    tierItems,
+    tierBasis,
     descriptionText,
+    additionalBadgeText: safeCollectionLabel,
     conditionPills,
     expiryLabel,
-    isUpTo,
+    footerText,
+    isUpTo: formatted.isUpTo,
+    showDiscountValue,
   };
 };

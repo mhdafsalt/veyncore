@@ -444,18 +444,16 @@ export default function FloatingOfferWidget() {
           : '',
       }
     : null;
-  const discountLabel =
+  const tabLabel =
+    displayProps.fullHeadlineLabel ||
     marketingSummary?.headline ||
-    (coupon.couponType === 'bogo'
-      ? `BUY ${coupon.bogoConfig?.buyQuantity || 1} GET ${coupon.bogoConfig?.getQuantity || 1}`
-      : coupon.couponType === 'tiered'
-      ? `${displayProps.isUpTo ? 'UP TO ' : ''}${displayProps.heroMainText}${displayProps.heroUnitText}`
-      : coupon.discountType === 'percentage'
-      ? `${coupon.discountValue}% OFF`
-      : `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`);
-  const tabLabel = discountLabel.startsWith('UP TO') || discountLabel.startsWith('BUY')
-    ? discountLabel
-    : `GET ${discountLabel}`;
+    (coupon.couponType === 'free_shipping'
+      ? 'FREE SHIPPING'
+      : coupon.couponType === 'bogo'
+      ? `BUY ${coupon.bogoConfig?.buyQuantity || 1} GET ${coupon.bogoConfig?.getQuantity || 1} FREE`
+      : coupon.discountType === 'fixed' || coupon.couponType === 'fixed'
+      ? `₹${Number(coupon.discountValue || 0).toLocaleString('en-IN')} OFF`
+      : `${Number(coupon.discountValue || 0)}% OFF`);
 
   const tabThemeStyle = !offerDesign.isLegacyMonochrome
     ? {
@@ -628,12 +626,24 @@ export default function FloatingOfferWidget() {
               onClose={() => setIsModalOpen(false)}
               onProductCtaClick={() => setIsModalOpen(false)}
               eyebrowText={displayProps.eyebrowText}
+              secondaryHeadingText={displayProps.secondaryHeadingText}
               heroMainText={displayProps.heroMainText}
               heroUnitText={displayProps.heroUnitText}
+              offLabelText={displayProps.offLabelText}
+              discountSymbol={displayProps.discountSymbol}
+              heroLockupType={displayProps.heroLockupType}
+              heroKickerText={displayProps.heroKickerText}
+              displayMode={displayProps.displayMode}
+              isCustomExact={displayProps.isCustomExact}
+              bogoDisplay={displayProps.bogoDisplay}
+              tierItems={displayProps.tierItems}
+              tierBasis={displayProps.tierBasis}
               descriptionText={displayProps.descriptionText}
               conditionPills={displayProps.conditionPills}
               expiryLabel={displayProps.expiryLabel}
+              footerText={displayProps.footerText}
               isUpTo={displayProps.isUpTo}
+              showDiscountValue={displayProps.showDiscountValue}
               additionalProductCount={Math.max(
                 0,
                 (Number(

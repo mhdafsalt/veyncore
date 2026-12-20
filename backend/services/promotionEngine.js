@@ -57,10 +57,56 @@ export const VALID_COUPON_TYPES = [
   'custom',
   'percentage',
   'fixed',
+  'free_shipping',
   'first_order',
   'bogo',
   'tiered',
 ];
+
+export const VALID_DISPLAY_MODES = ['off', 'upto', 'custom'];
+
+export function resolveBackendDisplayMode(couponDoc, { isMultiTierRange = false } = {}) {
+  const mc = couponDoc?.marketingConfig;
+  const rawMode = String(mc?.displayMode || '').trim().toLowerCase();
+  if (VALID_DISPLAY_MODES.includes(rawMode)) return rawMode;
+
+  const rawFormat = String(mc?.displayFormat || '').trim().toLowerCase();
+  if (rawFormat === 'custom_text' || rawFormat === 'free_shipping' || rawFormat === 'free_gift') {
+    return 'custom';
+  }
+  if (typeof mc?.showUpTo === 'boolean') {
+    return mc.showUpTo ? 'upto' : 'off';
+  }
+  const style = String(couponDoc?.marketingDisplayStyle || '').trim().toLowerCase();
+  if (style === 'upto') return 'upto';
+  if (style === 'flat') return 'off';
+  if (isMultiTierRange) return 'upto';
+  return 'off';
+}
+
+export function doesPromotionGrantFreeShipping(promo, { isKerala = null, pincode = '' } = {}) {
+  if (!promo) return false;
+  const isFreeShipPromo =
+    promo.grantsFreeShipping === true ||
+    promo.couponType === 'free_shipping' ||
+    promo.discountType === 'free_shipping';
+  if (!isFreeShipPromo) return false;
+
+  const region = String(promo.shippingConfig?.applicableRegions || 'all')
+    .trim()
+    .toLowerCase();
+  let resolvedKerala = typeof isKerala === 'boolean' ? isKerala : null;
+  if (resolvedKerala === null && pincode) {
+    const cleanPin = String(pincode).replace(/\s/g, '');
+    if (/^[1-9][0-9]{5}$/.test(cleanPin)) {
+      resolvedKerala = /^(67|68|69)/.test(cleanPin);
+    }
+  }
+  if (resolvedKerala === null || region === 'all') return true;
+  if (region === 'kerala') return resolvedKerala === true;
+  if (region === 'outside_kerala') return resolvedKerala === false;
+  return true;
+}
 
 export const VALID_PROMOTION_CATEGORIES = [
   '',
@@ -783,6 +829,8 @@ export function evaluateCouponAgainstVerifiedItems(
     liveTargetProducts = undefined,
     fallbackSubtotal = null,
     usageContext = null,
+    pincode = '',
+    isKerala = null,
     now = new Date(),
   } = {}
 ) {
@@ -1034,17 +1082,31 @@ export function evaluateCouponAgainstVerifiedItems(
     };
   }
 
-  // Branch C: Standard & Targeted Discount Coupons (category, product, cart_value, custom, percentage, fixed, first_order)
-  const effectiveDiscountType =
-    couponType === 'percentage'
-      ? 'percentage'
-      : couponType === 'fixed'
-      ? 'fixed'
-      : couponDoc.discountType;
-  const discountValue = Number(couponDoc.discountValue) || 0;
+  // Branch C: Free Shipping & Non-Discount Custom Promotions, plus Standard/Targeted Coupons
+  const isFreeShippingPromo =
+    couponType === 'free_shipping' ||
+    (couponType === 'custom' && couponDoc.discountType === 'free_shipping');
+  const isNonDiscountCustom =
+    couponType === 'custom' && couponDoc.discountType === 'none';
+
+  const effectiveDiscountType = isFreeShippingPromo
+    ? 'free_shipping'
+    : isNonDiscountCustom
+    ? 'none'
+    : couponDoc.discountType === 'fixed'
+    ? 'fixed'
+    : couponDoc.discountType === 'percentage'
+    ? 'percentage'
+    : couponType === 'fixed'
+    ? 'fixed'
+    : 'percentage';
+  const discountValue =
+    isFreeShippingPromo || isNonDiscountCustom ? 0 : Number(couponDoc.discountValue) || 0;
   if (
-    discountValue <= 0 ||
-    (effectiveDiscountType === 'percentage' && discountValue > 100)
+    !isFreeShippingPromo &&
+    !isNonDiscountCustom &&
+    (discountValue <= 0 ||
+      (effectiveDiscountType === 'percentage' && discountValue > 100))
   ) {
     return buildFail('invalid_value', 'This coupon configuration is invalid.');
   }
@@ -1242,6 +1304,145 @@ export function evaluateCouponAgainstVerifiedItems(
     }
   }
 
+  // Branch C1: Free Shipping Return (does NOT calculate % or ₹ product discount)
+  if (isFreeShippingPromo) {
+    const applicableRegions = ['all', 'outside_kerala', 'kerala'].includes(
+      couponDoc.shippingConfig?.applicableRegions
+    )
+      ? couponDoc.shippingConfig.applicableRegions
+      : 'all';
+
+    let resolvedIsKerala = typeof isKerala === 'boolean' ? isKerala : null;
+    if (resolvedIsKerala === null && pincode) {
+      const cleanPin = String(pincode).replace(/\s/g, '');
+      if (/^[1-9][0-9]{5}$/.test(cleanPin)) {
+        resolvedIsKerala = /^(67|68|69)/.test(cleanPin);
+      }
+    }
+
+    if (applicableRegions === 'kerala' && resolvedIsKerala === false) {
+      return buildFail(
+        'region_not_eligible',
+        `Free shipping coupon "${code}" applies only to Kerala pincodes.`
+      );
+    }
+
+    const regionLabel =
+      applicableRegions === 'outside_kerala'
+        ? 'Outside Kerala Delivery'
+        : applicableRegions === 'kerala'
+        ? 'Kerala Delivery'
+        : 'All India Delivery';
+    const shippingLabel =
+      minOrderValue > 0
+        ? `Free Shipping (${regionLabel}, Min ₹${minOrderValue.toLocaleString('en-IN')})`
+        : `Free Shipping (${regionLabel})`;
+
+    return {
+      valid: true,
+      code,
+      couponType,
+      promotionCategory: inferPromotionCategory(couponDoc),
+      applicationMode: couponDoc.applicationMode || 'code',
+      customOfferTitle,
+      customOfferDescription,
+      discountType: 'free_shipping',
+      discountValue: 0,
+      minOrderValue,
+      maxDiscountAmount: null,
+      maxDiscountType: '',
+      grantsFreeShipping: true,
+      shippingConfig: { applicableRegions },
+      targetMainCategory: couponDoc.targetMainCategory || '',
+      targetCategoryId: couponDoc.targetCategoryId || '',
+      targetCategorySlug:
+        primaryLiveSub ? extractSubcategorySlug(primaryLiveSub) : couponDoc.targetCategorySlug || '',
+      targetCategoryName,
+      targetCategories: Array.isArray(couponDoc.targetCategories) ? couponDoc.targetCategories : [],
+      targetProductId: couponDoc.targetProductId ? String(couponDoc.targetProductId) : '',
+      targetProductIds: Array.isArray(couponDoc.targetProductIds)
+        ? couponDoc.targetProductIds.map((id) => String(id?._id || id))
+        : [],
+      targetProductHandle: liveTargetProduct?.handle || couponDoc.targetProductHandle || '',
+      targetProductHandles,
+      targetProductTitle,
+      firstOrderOnly: Boolean(couponDoc.firstOrderOnly),
+      allowStacking: Boolean(couponDoc.allowStacking),
+      stackableWithAutoPromo: Boolean(couponDoc.stackableWithAutoPromo),
+      eligibleSubtotal,
+      cartSubtotal,
+      discountAmount: 0,
+      finalSubtotal: cartSubtotal,
+      freeQuantity: 0,
+      rewardItems: [],
+      eligibleItems: matchedEntries.map((e) => ({
+        productId: e.product?._id || null,
+        title: e.product?.title || e.title || '',
+        handle: e.product?.handle || '',
+        quantity: Math.max(1, Number(e.quantity) || 1),
+        unitPrice: getEntryProductUnitPrice(e),
+        lineTotal: getEntryLineTotal(e),
+      })),
+      rulesSummary: shippingLabel,
+      label: shippingLabel,
+      message: `Free shipping unlocked with "${code}"! Delivery fees will be waived where applicable at checkout.`,
+    };
+  }
+
+  // Branch C2: Non-Discount Custom Campaign Promotion
+  if (isNonDiscountCustom) {
+    const customLabel = customOfferTitle || 'Custom Promotional Offer';
+    return {
+      valid: true,
+      code,
+      couponType: 'custom',
+      promotionCategory: inferPromotionCategory(couponDoc),
+      applicationMode: couponDoc.applicationMode || 'code',
+      customOfferTitle,
+      customOfferDescription,
+      discountType: 'none',
+      discountValue: 0,
+      minOrderValue,
+      maxDiscountAmount: null,
+      maxDiscountType: '',
+      isNonDiscountCustom: true,
+      grantsFreeShipping: false,
+      targetMainCategory: couponDoc.targetMainCategory || '',
+      targetCategoryId: couponDoc.targetCategoryId || '',
+      targetCategorySlug:
+        primaryLiveSub ? extractSubcategorySlug(primaryLiveSub) : couponDoc.targetCategorySlug || '',
+      targetCategoryName,
+      targetCategories: Array.isArray(couponDoc.targetCategories) ? couponDoc.targetCategories : [],
+      targetProductId: couponDoc.targetProductId ? String(couponDoc.targetProductId) : '',
+      targetProductIds: Array.isArray(couponDoc.targetProductIds)
+        ? couponDoc.targetProductIds.map((id) => String(id?._id || id))
+        : [],
+      targetProductHandle: liveTargetProduct?.handle || couponDoc.targetProductHandle || '',
+      targetProductHandles,
+      targetProductTitle,
+      firstOrderOnly: Boolean(couponDoc.firstOrderOnly),
+      allowStacking: Boolean(couponDoc.allowStacking),
+      stackableWithAutoPromo: Boolean(couponDoc.stackableWithAutoPromo),
+      eligibleSubtotal,
+      cartSubtotal,
+      discountAmount: 0,
+      finalSubtotal: cartSubtotal,
+      freeQuantity: 0,
+      rewardItems: [],
+      eligibleItems: matchedEntries.map((e) => ({
+        productId: e.product?._id || null,
+        title: e.product?.title || e.title || '',
+        handle: e.product?.handle || '',
+        quantity: Math.max(1, Number(e.quantity) || 1),
+        unitPrice: getEntryProductUnitPrice(e),
+        lineTotal: getEntryLineTotal(e),
+      })),
+      rulesSummary: customLabel,
+      label: customLabel,
+      message: `Promotion "${code}" (${customLabel}) applied!`,
+    };
+  }
+
   const maxCapValue =
     couponDoc.maxDiscountAmount !== null &&
     couponDoc.maxDiscountAmount !== undefined &&
@@ -1392,9 +1593,10 @@ export function computeHonestOfferSummary(
     : [];
 
   const capMeta = computeMaxCapMetadata(couponDoc);
-  const displayStyle = ['auto', 'flat', 'upto'].includes(couponDoc.marketingDisplayStyle)
-    ? couponDoc.marketingDisplayStyle
-    : 'auto';
+  const displayMode = resolveBackendDisplayMode(couponDoc, {
+    isMultiTierRange: type === 'tiered',
+  });
+  const customDisplayText = String(couponDoc.marketingConfig?.customDisplayText || '').trim();
 
   const activeSaleByProdId = new Map();
   if (Array.isArray(activeLaunchSales)) {
@@ -1410,6 +1612,57 @@ export function computeHonestOfferSummary(
     }
   }
 
+  if (type === 'free_shipping' || (type === 'custom' && couponDoc.discountType === 'free_shipping')) {
+    const customHeadline =
+      displayMode === 'custom' && customDisplayText ? customDisplayText : 'FREE SHIPPING';
+    return {
+      displayKind: 'free_shipping',
+      displayMode,
+      headline: customHeadline,
+      heroMainText: customHeadline,
+      heroUnitText: '',
+      isUpTo: false,
+      grantsFreeShipping: true,
+      maxCapText: '',
+      eligibleProductCount: availableProducts.length,
+      hasAvailableTargets: availableProducts.length > 0,
+      hasActiveSaleStack: false,
+      verifiedSource: 'server_verified',
+      supportingText: getCleanSupportingLabel(couponDoc, {
+        categoryName,
+        defaultLabel:
+          Number(couponDoc.minOrderValue) > 0
+            ? `ON ORDERS ABOVE ₹${Math.round(Number(couponDoc.minOrderValue)).toLocaleString('en-IN')}`
+            : 'NO DELIVERY CHARGE AT CHECKOUT',
+      }),
+    };
+  }
+
+  if (type === 'custom' && couponDoc.discountType === 'none') {
+    const customHeadline =
+      customDisplayText ||
+      String(couponDoc.customOfferTitle || '').trim() ||
+      'SPECIAL OFFER';
+    return {
+      displayKind: 'custom',
+      displayMode: 'custom',
+      headline: customHeadline,
+      heroMainText: customHeadline,
+      heroUnitText: '',
+      isUpTo: false,
+      isNonDiscountCustom: true,
+      maxCapText: '',
+      eligibleProductCount: availableProducts.length,
+      hasAvailableTargets: availableProducts.length > 0,
+      hasActiveSaleStack: false,
+      verifiedSource: 'server_verified',
+      supportingText: getCleanSupportingLabel(couponDoc, {
+        categoryName,
+        defaultLabel: 'CURATED CAMPAIGN OFFER',
+      }),
+    };
+  }
+
   if (type === 'tiered') {
     const tiers = (couponDoc.tieredConfig?.tiers || []).filter(
       (t) => Number(t?.discountValue) > 0 && Number(t?.minThreshold) > 0
@@ -1421,22 +1674,39 @@ export function computeHonestOfferSummary(
       couponDoc.tieredConfig?.tierScope && couponDoc.tieredConfig.tierScope !== 'all';
     if (hasScopedTargets && availableProducts.length === 0) return null;
 
+    const sortedByThresh = [...tiers].sort((a, b) => Number(a.minThreshold) - Number(b.minThreshold));
+    const tierBasis = couponDoc.tieredConfig?.tierBasis === 'subtotal' ? 'subtotal' : 'quantity';
+    const serializedTiers = sortedByThresh.map((t) => ({
+      minThreshold: Number(t.minThreshold),
+      discountType: t.discountType === 'fixed' ? 'fixed' : 'percentage',
+      discountValue: Number(t.discountValue),
+      label: String(t.label || '').trim(),
+    }));
+
     if (pctTiers.length > 0) {
       const rawMaxPct = Math.min(100, Math.max(...pctTiers.map((t) => Number(t.discountValue) || 0)));
       const rawMinPct = Math.min(100, Math.min(...pctTiers.map((t) => Number(t.discountValue) || 0)));
-      const maxPct = capMeta.isPctCap ? Math.min(rawMaxPct, capMeta.capValue) : rawMaxPct;
-      const minPct = capMeta.isPctCap ? Math.min(rawMinPct, capMeta.capValue) : rawMinPct;
-      const sortedByThresh = [...tiers].sort((a, b) => Number(a.minThreshold) - Number(b.minThreshold));
+      const maxPct = rawMaxPct;
+      const minPct = rawMinPct;
       const minThresh = Number(sortedByThresh[0].minThreshold);
-      const isRange = maxPct > minPct;
+      const isCustomMode = displayMode === 'custom' && Boolean(customDisplayText);
+      const isRange = displayMode === 'upto';
+      const headline = isCustomMode
+        ? customDisplayText
+        : isRange
+        ? `UP TO ${maxPct}%`
+        : `${maxPct}% OFF`;
       return {
-        displayKind: isRange ? 'up_to_percentage' : 'percentage',
-        headline: isRange ? `UP TO ${maxPct}% OFF` : `${maxPct}% OFF`,
-        heroMainText: `${maxPct}`,
-        heroUnitText: '% OFF',
+        displayKind: isCustomMode ? 'custom' : isRange ? 'up_to_percentage' : 'percentage',
+        displayMode,
+        headline,
+        heroMainText: isCustomMode ? customDisplayText : `${maxPct}`,
+        heroUnitText: isCustomMode ? '' : isRange ? '%' : '% OFF',
         isUpTo: isRange,
         minPercentage: minPct,
         maxPercentage: maxPct,
+        tierBasis,
+        tierItems: serializedTiers,
         maxCapText: capMeta.pillText,
         eligibleProductCount: availableProducts.length,
         hasAvailableTargets: availableProducts.length > 0,
@@ -1444,7 +1714,7 @@ export function computeHonestOfferSummary(
         supportingText: getCleanSupportingLabel(couponDoc, {
           categoryName,
           defaultLabel:
-            couponDoc.tieredConfig?.tierBasis === 'subtotal'
+            tierBasis === 'subtotal'
               ? `SPEND ₹${minThresh.toLocaleString('en-IN')}+ FOR TIERED SAVINGS`
               : `BUY ${minThresh}+ ITEMS TO UNLOCK TIERS`,
         }),
@@ -1454,17 +1724,24 @@ export function computeHonestOfferSummary(
     const fixedVals = fixedTiers.map((t) => Math.round(Number(t.discountValue) || 0));
     const maxFixed = Math.max(...fixedVals);
     const minFixed = Math.min(...fixedVals);
-    const isRange = fixedTiers.length > 1 && maxFixed > minFixed;
+    const isCustomMode = displayMode === 'custom' && Boolean(customDisplayText);
+    const isRange = displayMode === 'upto';
+    const headline = isCustomMode
+      ? customDisplayText
+      : isRange
+      ? `UP TO ₹${maxFixed.toLocaleString('en-IN')}`
+      : `₹${maxFixed.toLocaleString('en-IN')} OFF`;
     return {
-      displayKind: isRange ? 'up_to_fixed' : 'fixed',
-      headline: isRange
-        ? `UP TO ₹${maxFixed.toLocaleString('en-IN')} OFF`
-        : `₹${maxFixed.toLocaleString('en-IN')} OFF`,
-      heroMainText: `₹${maxFixed.toLocaleString('en-IN')}`,
-      heroUnitText: 'OFF',
+      displayKind: isCustomMode ? 'custom' : isRange ? 'up_to_fixed' : 'fixed',
+      displayMode,
+      headline,
+      heroMainText: isCustomMode ? customDisplayText : `₹${maxFixed.toLocaleString('en-IN')}`,
+      heroUnitText: isCustomMode ? '' : isRange ? '' : 'OFF',
       isUpTo: isRange,
       minFixed,
       maxFixed,
+      tierBasis,
+      tierItems: serializedTiers,
       maxCapText: capMeta.pillText,
       eligibleProductCount: availableProducts.length,
       hasAvailableTargets: availableProducts.length > 0,
@@ -1490,11 +1767,32 @@ export function computeHonestOfferSummary(
     const baseBogo = {
       displayKind: 'bogo',
       isUpTo: false,
+      bogoSummary: {
+        buyQuantity: buyQty,
+        getQuantity: getQty,
+        rewardType,
+        rewardValue: rewardVal,
+        sameProductRequired: Boolean(cfg.sameProductRequired),
+      },
       maxCapText: capMeta.pillText,
       eligibleProductCount: availableProducts.length,
       hasAvailableTargets: availableProducts.length > 0,
       verifiedSource: 'server_verified',
     };
+
+    if (displayMode === 'custom' && customDisplayText) {
+      return {
+        ...baseBogo,
+        displayMode: 'custom',
+        headline: customDisplayText,
+        heroMainText: customDisplayText,
+        heroUnitText: '',
+        supportingText: getCleanSupportingLabel(couponDoc, {
+          categoryName,
+          defaultLabel: `BUY ${buyQty} GET ${getQty}`,
+        }),
+      };
+    }
 
     if (rewardType === 'free') {
       return {
@@ -1562,83 +1860,35 @@ export function computeHonestOfferSummary(
       : [];
 
   if (couponDoc.discountType === 'percentage') {
-    const effectiveCouponPct = capMeta.isPctCap ? Math.min(val, capMeta.capValue) : val;
+    const configuredPct = Math.min(100, val);
+    const minPct = configuredPct;
+    const maxPct = configuredPct;
+    const isCustomMode = displayMode === 'custom' && Boolean(customDisplayText);
+    const isUpToFlag = displayMode === 'upto';
+    const headline = isCustomMode
+      ? customDisplayText
+      : isUpToFlag
+      ? `UP TO ${maxPct}%`
+      : `${maxPct}% OFF`;
 
-    let minPct = effectiveCouponPct;
-    let maxPct = effectiveCouponPct;
-    let hasActiveSaleStack = false;
-
-    if (displayStyle !== 'flat' && availableProducts.length > 0) {
-      const effectivePcts = [];
-      for (const prod of availableProducts) {
-        const basePrice = Math.max(1, Number(prod.price) || 0);
-        const salePct = activeSaleByProdId.get(String(prod._id)) || 0;
-        const afterSalePrice =
-          salePct > 0 ? Math.round(basePrice * (1 - salePct / 100)) : basePrice;
-
-        let couponDisc = afterSalePrice * (effectiveCouponPct / 100);
-        if (capMeta.isFixedCap && capMeta.capValue > 0) {
-          couponDisc = Math.min(couponDisc, capMeta.capValue);
-        }
-
-        let extraAutoDisc = 0;
-        if (stackableAutos.length > 0) {
-          const remaining = Math.max(0, afterSalePrice - couponDisc);
-          for (const ap of stackableAutos) {
-            if (ap.discountType === 'percentage' && Number(ap.discountValue) > 0) {
-              const apRes = afterSalePrice * (Math.min(100, Number(ap.discountValue)) / 100);
-              const cappedAp =
-                ap.maxDiscountAmount && ap.maxDiscountType === 'fixed'
-                  ? Math.min(apRes, Number(ap.maxDiscountAmount))
-                  : apRes;
-              extraAutoDisc = Math.max(extraAutoDisc, Math.min(remaining, cappedAp));
-            } else if (ap.discountType === 'fixed' && Number(ap.discountValue) > 0) {
-              extraAutoDisc = Math.max(extraAutoDisc, Math.min(remaining, Number(ap.discountValue)));
-            }
-          }
-        }
-
-        const totalDiscFromBase = Math.min(basePrice, (basePrice - afterSalePrice) + couponDisc + extraAutoDisc);
-        const combinedPct = Math.max(0, Math.min(100, Math.round((totalDiscFromBase / basePrice) * 100)));
-        if (salePct > 0 || extraAutoDisc > 0) {
-          hasActiveSaleStack = true;
-        }
-        effectivePcts.push(combinedPct);
-      }
-
-      if (effectivePcts.length > 0) {
-        const computedMin = Math.min(...effectivePcts);
-        const computedMax = Math.max(...effectivePcts);
-        if (hasActiveSaleStack && computedMax > computedMin) {
-          minPct = computedMin;
-          maxPct = computedMax;
-        } else if (hasActiveSaleStack && computedMax === computedMin && computedMax > effectiveCouponPct) {
-          minPct = computedMax;
-          maxPct = computedMax;
-        }
-      }
-    }
-
-    const isRange = maxPct > minPct;
     return {
-      displayKind: isRange ? 'up_to_percentage' : 'percentage',
-      headline: isRange ? `UP TO ${maxPct}% OFF` : `${maxPct}% OFF`,
-      heroMainText: `${maxPct}`,
-      heroUnitText: '% OFF',
-      isUpTo: isRange,
+      displayKind: isCustomMode ? 'custom' : isUpToFlag ? 'up_to_percentage' : 'percentage',
+      displayMode,
+      headline,
+      heroMainText: isCustomMode ? customDisplayText : `${maxPct}`,
+      heroUnitText: isCustomMode ? '' : isUpToFlag ? '%' : '% OFF',
+      isUpTo: isUpToFlag,
       minPercentage: minPct,
       maxPercentage: maxPct,
       maxCapText: capMeta.pillText,
       eligibleProductCount: availableProducts.length,
       hasAvailableTargets: availableProducts.length > 0,
-      hasActiveSaleStack,
+      hasActiveSaleStack: false,
       verifiedSource: 'server_verified',
       supportingText: getCleanSupportingLabel(couponDoc, {
         categoryName,
         defaultLabel:
-          isRange && hasActiveSaleStack
-            ? 'INCLUDING ACTIVE LAUNCH SALES'
-            : couponDoc.firstOrderOnly || type === 'first_order'
+          couponDoc.firstOrderOnly || type === 'first_order'
             ? 'FIRST ORDER EXCLUSIVE'
             : 'ON ELIGIBLE ORDERS',
       }),
@@ -1646,46 +1896,28 @@ export function computeHonestOfferSummary(
   }
 
   const fixedVal = Math.round(val);
-  let minFixed = fixedVal;
-  let maxFixed = fixedVal;
-  let hasActiveSaleStack = false;
-
-  if (displayStyle === 'upto' && availableProducts.length > 0 && activeSaleByProdId.size > 0) {
-    const totals = [];
-    for (const prod of availableProducts) {
-      const basePrice = Math.max(1, Number(prod.price) || 0);
-      const salePct = activeSaleByProdId.get(String(prod._id)) || 0;
-      const saleSaved = salePct > 0 ? Math.round(basePrice * (salePct / 100)) : 0;
-      const afterSale = Math.max(0, basePrice - saleSaved);
-      const couponSaved = Math.min(afterSale, fixedVal);
-      if (saleSaved > 0) hasActiveSaleStack = true;
-      totals.push(saleSaved + couponSaved);
-    }
-    if (totals.length > 0 && hasActiveSaleStack) {
-      const cMin = Math.min(...totals);
-      const cMax = Math.max(...totals);
-      if (cMax > cMin) {
-        minFixed = cMin;
-        maxFixed = cMax;
-      }
-    }
-  }
-
-  const isFixedRange = maxFixed > minFixed;
+  const isCustomMode = displayMode === 'custom' && Boolean(customDisplayText);
+  const isFixedRange = displayMode === 'upto';
+  const fixedHeadline = isCustomMode
+    ? customDisplayText
+    : isFixedRange
+    ? `UP TO ₹${fixedVal.toLocaleString('en-IN')}`
+    : `₹${fixedVal.toLocaleString('en-IN')} OFF`;
   return {
-    displayKind: isFixedRange ? 'up_to_fixed' : 'fixed',
-    headline: isFixedRange
-      ? `UP TO ₹${maxFixed.toLocaleString('en-IN')} OFF`
-      : `₹${maxFixed.toLocaleString('en-IN')} OFF`,
-    heroMainText: `₹${maxFixed.toLocaleString('en-IN')}`,
-    heroUnitText: 'OFF',
+    displayKind: isCustomMode ? 'custom' : isFixedRange ? 'up_to_fixed' : 'fixed',
+    displayMode,
+    headline: fixedHeadline,
+    heroMainText: isCustomMode
+      ? customDisplayText
+      : `₹${fixedVal.toLocaleString('en-IN')}`,
+    heroUnitText: isCustomMode ? '' : isFixedRange ? '' : 'OFF',
     isUpTo: isFixedRange,
-    minFixed,
-    maxFixed,
+    minFixed: fixedVal,
+    maxFixed: fixedVal,
     maxCapText: capMeta.pillText,
     eligibleProductCount: availableProducts.length,
     hasAvailableTargets: availableProducts.length > 0,
-    hasActiveSaleStack,
+    hasActiveSaleStack: false,
     verifiedSource: 'server_verified',
     supportingText: getCleanSupportingLabel(couponDoc, {
       categoryName,

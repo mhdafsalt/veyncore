@@ -1,7 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useCart, calculateDiscountForSubtotal, buildCouponItemsSignature } from '@/context/CartContext';
+import {
+  useCart,
+  calculateDiscountForSubtotal,
+  doesClientPromoGrantFreeShipping,
+  buildCouponItemsSignature,
+} from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
 import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
@@ -392,10 +397,8 @@ export default function WhatsAppCheckoutModal() {
     [items]
   );
 
-  // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50) + Independent COD Fee (₹50)
+  // Dynamic Pincode-Based Shipping Calculation (Kerala = ₹0, Outside Kerala = ₹50) + Free Shipping Promo + Independent COD Fee (₹50)
   const shippingInfo = useMemo(() => getShippingDetails(formData.pincode), [formData.pincode]);
-  const shippingCharge = Math.round(shippingInfo.charge);
-  const codFee = paymentMethod === PAYMENT_METHODS.COD ? COD_FEE : 0;
   const discountEval = useMemo(
     () => calculateDiscountForSubtotal(appliedDiscount, subtotal, items),
     [appliedDiscount, subtotal, items]
@@ -404,6 +407,22 @@ export default function WhatsAppCheckoutModal() {
     () => calculateDiscountForSubtotal(automaticPromotion, subtotal, items),
     [automaticPromotion, subtotal, items]
   );
+  const manualFreeShipping = Boolean(
+    discountEval.valid &&
+      doesClientPromoGrantFreeShipping(appliedDiscount, shippingInfo.isCalculated ? shippingInfo.isKerala : null)
+  );
+  const autoFreeShipping = Boolean(
+    autoDiscountEval.valid &&
+      doesClientPromoGrantFreeShipping(automaticPromotion, shippingInfo.isCalculated ? shippingInfo.isKerala : null)
+  );
+  const hasFreeShippingPromo = manualFreeShipping || autoFreeShipping;
+  const freeShippingCode = manualFreeShipping
+    ? appliedDiscount?.code || ''
+    : autoFreeShipping
+    ? automaticPromotion?.code || ''
+    : '';
+  const shippingCharge = hasFreeShippingPromo ? 0 : Math.round(shippingInfo.charge);
+  const codFee = paymentMethod === PAYMENT_METHODS.COD ? COD_FEE : 0;
   const manualDiscountVal = discountEval.valid ? Math.max(0, Math.round(discountEval.discountAmount)) : 0;
   const autoDiscountVal = autoDiscountEval.valid ? Math.max(0, Math.round(autoDiscountEval.discountAmount)) : 0;
   const discountVal = Math.min(subtotal, manualDiscountVal + autoDiscountVal);
@@ -421,8 +440,13 @@ export default function WhatsAppCheckoutModal() {
     const msgSubtotal = Math.round(verifiedSummary?.subtotal ?? subtotal);
     const msgDiscountCode =
       verifiedSummary?.discountCode ??
-      (discountVal > 0 ? (appliedDiscount?.code || automaticPromotion?.code || '') : '');
+      (discountVal > 0 || hasFreeShippingPromo
+        ? (appliedDiscount?.code || automaticPromotion?.code || '')
+        : '');
     const msgDiscountVal = Math.round(verifiedSummary?.discountAmount ?? discountVal);
+    const msgFreeShipping = Boolean(
+      verifiedSummary?.promotionBreakdown?.freeShipping ?? hasFreeShippingPromo
+    );
     const msgCouponType =
       verifiedSummary?.couponType ?? (appliedDiscount?.couponType || automaticPromotion?.couponType || '');
     const msgTargetCategoryName =
@@ -453,6 +477,7 @@ export default function WhatsAppCheckoutModal() {
       cart_value: 'Cart Value-Based',
       percentage: 'Percentage Discount',
       fixed: 'Fixed Discount',
+      free_shipping: 'Free Shipping',
       first_order: 'First Order Exclusive',
       bogo: 'Buy X Get Y (BOGO)',
       tiered: 'Tiered Volume Offer',
@@ -538,7 +563,7 @@ export default function WhatsAppCheckoutModal() {
     lines.push('*ORDER SUMMARY*');
     lines.push('');
     lines.push(`*Subtotal:* ₹${msgSubtotal.toLocaleString('en-IN')}`);
-    if (msgDiscountCode && msgDiscountVal > 0) {
+    if (msgDiscountCode && (msgDiscountVal > 0 || msgFreeShipping)) {
       lines.push(`*Coupon:* ${msgDiscountCode}`);
       if (msgCouponType && typeLabelMap[msgCouponType]) {
         lines.push(`*Type:* ${typeLabelMap[msgCouponType]}`);
@@ -575,7 +600,12 @@ export default function WhatsAppCheckoutModal() {
       if (msgFreeQty > 0) {
         lines.push(`*Free Items:* ${msgFreeQty}`);
       }
-      lines.push(`*Discount:* -₹${msgDiscountVal.toLocaleString('en-IN')}`);
+      if (msgDiscountVal > 0) {
+        lines.push(`*Discount:* -₹${msgDiscountVal.toLocaleString('en-IN')}`);
+      }
+      if (msgFreeShipping) {
+        lines.push(`*Shipping Benefit:* FREE SHIPPING`);
+      }
     }
     lines.push(`*Delivery Charge:* ${msgShipping === 0 ? 'FREE (₹0)' : `₹${msgShipping.toLocaleString('en-IN')}`}`);
     if (isCodOrder || msgCodFee > 0) {
@@ -1181,9 +1211,17 @@ export default function WhatsAppCheckoutModal() {
                   {shippingInfo.isCalculated ? (
                     shippingInfo.isKerala ? (
                       <span className="wa-summary__shipping-kerala">FREE (Kerala)</span>
+                    ) : hasFreeShippingPromo ? (
+                      <span className="wa-summary__shipping-kerala">
+                        FREE ({freeShippingCode || 'Promo Applied'})
+                      </span>
                     ) : (
                       <span className="wa-summary__shipping-outside">₹50 (Outside Kerala)</span>
                     )
+                  ) : hasFreeShippingPromo ? (
+                    <span className="wa-summary__shipping-kerala">
+                      FREE SHIPPING ({freeShippingCode || 'Applied'})
+                    </span>
                   ) : (
                     <span className="wa-summary__shipping-pending">Enter 6-digit pincode</span>
                   )}

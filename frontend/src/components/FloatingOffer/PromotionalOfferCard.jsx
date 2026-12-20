@@ -7,6 +7,7 @@ import {
   resolveEffectiveOfferDesign,
   shiftHexBrightness,
 } from '@/lib/couponTemplates';
+import { optimizeImageUrl } from '@/lib/imageUtils';
 import './PromotionalOfferCard.css';
 
 function copyWithFallback(text, container = null) {
@@ -89,15 +90,34 @@ export default function PromotionalOfferCard({
   formatInr = (val) => `Rs. ${Math.round(Number(val) || 0).toLocaleString('en-IN')}`,
   expiryLabel = null,
   conditionPills = [],
-  eyebrowText = '',
+  eyebrowText = undefined,
+  secondaryHeadingText = '',
   heroMainText = '',
   heroUnitText = '',
+  offLabelText = undefined,
+  discountSymbol = undefined,
+  heroLockupType = '',
+  heroKickerText = '',
+  displayMode = 'off',
+  isCustomExact = false,
+  bogoDisplay = null,
+  tierItems = [],
+  tierBasis = 'quantity',
   descriptionText = '',
+  footerText = '',
   isUpTo = false,
+  showDiscountValue = true,
   additionalProductCount = null,
 }) {
   const [localCopied, setLocalCopied] = useState(false);
+  const [imgLoadFailed, setImgLoadFailed] = useState(false);
   const copyTimerRef = useRef(null);
+
+  const rawPromoImageUrl = String(coupon?.customOfferDesign?.promoImage || '').trim();
+
+  useEffect(() => {
+    setImgLoadFailed(false);
+  }, [rawPromoImageUrl]);
 
   useEffect(() => {
     return () => {
@@ -110,15 +130,56 @@ export default function PromotionalOfferCard({
   if (!coupon) return null;
 
   const offerDesign = resolveEffectiveOfferDesign(coupon);
+  const optimizedPromoImage = offerDesign.promoImage
+    ? optimizeImageUrl(offerDesign.promoImage, previewMode === 'mobile' ? 720 : 1080)
+    : '';
+  const effectiveImageMode =
+    !optimizedPromoImage || imgLoadFailed ? 'template' : offerDesign.imageDisplayMode;
+  const isArtworkMode = effectiveImageMode === 'artwork';
+  const isBackgroundImageMode = effectiveImageMode === 'background';
   const isAutomatic = coupon.applicationMode === 'automatic' || !coupon.code;
-  const resolvedEyebrow = String(eyebrowText || 'SALE').trim().toUpperCase();
-  const resolvedHeroMain = String(heroMainText || '').trim() || 'OFFER';
+  const resolvedEyebrow =
+    eyebrowText !== undefined
+      ? String(eyebrowText).trim().toUpperCase()
+      : 'SALE';
+  const resolvedSecondaryHeading = String(secondaryHeadingText || '').trim().toUpperCase();
+  const resolvedHeroMain = showDiscountValue
+    ? String(heroMainText || '').trim()
+    : '';
   const resolvedHeroUnit = String(heroUnitText || '').trim().toUpperCase();
+  const isUpToMode = displayMode === 'upto' || (!displayMode && isUpTo);
+  const resolvedOffLabel = isUpToMode
+    ? ''
+    : offLabelText !== undefined
+    ? String(offLabelText).trim().toUpperCase()
+    : 'OFF';
   const isPercentOffLockup =
-    resolvedHeroUnit === '% OFF' ||
-    (resolvedHeroUnit.includes('%') && resolvedHeroUnit.includes('OFF'));
+    heroLockupType === 'percentage' ||
+    (heroLockupType === 'tiered' &&
+      (resolvedHeroUnit === '% OFF' ||
+        resolvedHeroUnit === '%' ||
+        (resolvedHeroUnit.includes('%') && resolvedHeroUnit.includes('OFF')))) ||
+    (!heroLockupType &&
+      (resolvedHeroUnit === '% OFF' ||
+        resolvedHeroUnit === '%' ||
+        (resolvedHeroUnit.includes('%') && resolvedHeroUnit.includes('OFF'))));
+  const isPercentWordLockup = heroLockupType === 'percent_word';
+  const isBannerTextLockup = heroLockupType === 'banner_text';
+  const resolvedDiscountSymbol =
+    discountSymbol !== undefined ? String(discountSymbol) : '%';
+  const isBogoLockup =
+    (heroLockupType === 'bogo' || coupon.couponType === 'bogo') &&
+    Boolean(bogoDisplay);
+  const resolvedKicker = isUpToMode
+    ? 'UP TO'
+    : String(heroKickerText || '').trim().toUpperCase();
+  const resolvedTierItems = Array.isArray(tierItems) ? tierItems : [];
 
-  const ghostBase = resolvedHeroMain.replace(/^₹\s*/u, '').trim() || resolvedHeroMain;
+  const ghostBase = isBogoLockup
+    ? `B${bogoDisplay.buyQty}G${bogoDisplay.getQty}`
+    : isBannerTextLockup
+    ? resolvedHeroMain.split(/\s+/)[0] || ''
+    : resolvedHeroMain.replace(/^₹\s*/u, '').trim();
   const ghostLengthClass =
     ghostBase.length >= 6
       ? 'vc-promo-poster__ghost--xl'
@@ -232,19 +293,144 @@ export default function PromotionalOfferCard({
     ? `vc-promo-poster--preview vc-promo-poster--preview-${previewMode}`
     : '';
   const closingClass = isClosing ? 'vc-promo-poster--closing' : '';
+  const imageModeClass = `vc-promo-poster--img-${effectiveImageMode}`;
+
+  const renderLowerActionBlocks = () => (
+    <div
+      className={
+        isArtworkMode
+          ? 'vc-promo-poster__lower-block vc-promo-poster__lower-block--artwork'
+          : 'vc-promo-poster__lower-block'
+      }
+    >
+      {!isArtworkMode && descriptionText ? (
+        <p className="vc-promo-poster__description">{descriptionText}</p>
+      ) : null}
+
+      {mergedPills.length > 0 ? (
+        <div className="vc-promo-poster__pills" aria-label="Offer conditions">
+          {mergedPills.map((pill) => (
+            <span key={pill} className="vc-promo-poster__pill">
+              {pill}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {product ? (
+        <div className="vc-promo-poster__product-card">
+          {product.thumbnail ? (
+            <Link
+              href={product.url || '/collections/all-drops'}
+              className="vc-promo-poster__product-thumb-link"
+              onClick={handlePreviewLinkClick}
+              tabIndex={previewMode ? -1 : undefined}
+            >
+              <img
+                src={product.thumbnail}
+                alt={product.title || 'Featured product'}
+                className="vc-promo-poster__product-thumb"
+                loading="eager"
+                decoding="async"
+              />
+            </Link>
+          ) : null}
+
+          <div className="vc-promo-poster__product-info">
+            {product.category ? (
+              <span className="vc-promo-poster__product-cat">
+                {product.category}
+              </span>
+            ) : null}
+            <div className="vc-promo-poster__product-title-row">
+              <span className="vc-promo-poster__product-title">
+                {product.title}
+              </span>
+              {computedAdditionalProducts > 0 ? (
+                <span className="vc-promo-poster__product-more">
+                  +{computedAdditionalProducts} more
+                </span>
+              ) : null}
+            </div>
+            {Number(product.price) > 0 ? (
+              <span className="vc-promo-poster__product-price">
+                {formatInr(product.price)}
+              </span>
+            ) : null}
+          </div>
+
+          <Link
+            href={product.url || '/collections/all-drops'}
+            className="vc-promo-poster__cta vc-promo-poster__cta--compact"
+            onClick={handlePreviewLinkClick}
+            tabIndex={previewMode ? -1 : undefined}
+          >
+            VIEW PRODUCT <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      ) : null}
+
+      {!isAutomatic ? (
+        <div className="vc-promo-poster__code-bar">
+          <div className="vc-promo-poster__code-meta">
+            <span className="vc-promo-poster__code-label">COUPON CODE</span>
+            <span className="vc-promo-poster__code-value">
+              {coupon.code}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`vc-promo-poster__copy-btn${
+              isCopied ? ' vc-promo-poster__copy-btn--copied' : ''
+            }`}
+            onClick={handleCopyClick}
+            aria-label={isCopied ? 'Coupon code copied' : `Copy ${coupon.code}`}
+          >
+            {isCopied ? 'COPIED ✓' : 'COPY'}
+          </button>
+        </div>
+      ) : (
+        <div className="vc-promo-poster__auto-bar">
+          <span className="vc-promo-poster__auto-dot" aria-hidden="true" />
+          <span>AUTOMATICALLY APPLIED AT CHECKOUT</span>
+        </div>
+      )}
+
+      {!product && category?.collectionUrl ? (
+        <div className="vc-promo-poster__cta-wrap">
+          <Link
+            href={category.collectionUrl}
+            className="vc-promo-poster__cta"
+            onClick={handlePreviewLinkClick}
+            tabIndex={previewMode ? -1 : undefined}
+          >
+            SHOP COLLECTION <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      ) : null}
+
+      {footerText ? (
+        <p className="vc-promo-poster__footer-note">{footerText}</p>
+      ) : null}
+    </div>
+  );
 
   return (
     <section
-      className={`vc-promo-card vc-promo-poster ${templateClass} ${layoutClass} ${fontClass} ${surfaceClass} ${previewClass} ${closingClass}`.trim()}
+      className={`vc-promo-card vc-promo-poster ${templateClass} ${layoutClass} ${fontClass} ${surfaceClass} ${previewClass} ${imageModeClass} ${closingClass}`.trim()}
       style={cardSurfaceStyle}
       aria-label="Promotional Offer"
+      data-image-mode={effectiveImageMode}
     >
-      {offerDesign.promoImage ? (
+      {isBackgroundImageMode ? (
         <div className="vc-promo-poster__backdrop-image-wrap" aria-hidden="true">
           <img
-            src={offerDesign.promoImage}
+            src={optimizedPromoImage}
             alt=""
             className="vc-promo-poster__backdrop-image"
+            loading="eager"
+            decoding="async"
+            onError={() => setImgLoadFailed(true)}
           />
           <div
             className="vc-promo-poster__backdrop-scrim"
@@ -261,18 +447,22 @@ export default function PromotionalOfferCard({
         </div>
       ) : null}
 
-      <TemplateDecorations
-        templateId={offerDesign.templateId}
-        layoutStyle={offerDesign.layoutStyle}
-        offerDesign={offerDesign}
-      />
+      {!isArtworkMode ? (
+        <TemplateDecorations
+          templateId={offerDesign.templateId}
+          layoutStyle={offerDesign.layoutStyle}
+          offerDesign={offerDesign}
+        />
+      ) : null}
 
-      <div
-        className={`vc-promo-poster__ghost ${ghostLengthClass}`}
-        aria-hidden="true"
-      >
-        {ghostBase}
-      </div>
+      {!isArtworkMode && ghostBase ? (
+        <div
+          className={`vc-promo-poster__ghost ${ghostLengthClass}`}
+          aria-hidden="true"
+        >
+          {ghostBase}
+        </div>
+      ) : null}
 
       {onClose ? (
         <div className="vc-promo-poster__top-controls">
@@ -301,150 +491,156 @@ export default function PromotionalOfferCard({
         </div>
       ) : null}
 
-      <div className="vc-promo-poster__inner">
-        <div className="vc-promo-poster__hero-block">
-          <div className={`vc-promo-poster__eyebrow ${eyebrowLengthClass}`}>
-            {resolvedEyebrow}
+      {isArtworkMode ? (
+        <div className="vc-promo-poster__inner vc-promo-poster__inner--artwork">
+          <div className="vc-promo-poster__artwork-stage">
+            <img
+              src={optimizedPromoImage}
+              alt={resolvedEyebrow || coupon.title || 'Promotional Offer'}
+              className="vc-promo-poster__artwork-image"
+              loading="eager"
+              decoding="async"
+              onError={() => setImgLoadFailed(true)}
+            />
           </div>
+          {renderLowerActionBlocks()}
+        </div>
+      ) : (
+        <div className="vc-promo-poster__inner">
+          <div className="vc-promo-poster__hero-block">
+          {resolvedEyebrow && (!isBogoLockup || resolvedEyebrow !== 'BOGO') ? (
+            <div
+              className={`vc-promo-poster__eyebrow ${
+                isBogoLockup ? 'vc-promo-poster__eyebrow--medium' : eyebrowLengthClass
+              }`}
+            >
+              {resolvedEyebrow}
+            </div>
+          ) : null}
 
-          {isPercentOffLockup ? (
-            <div className="vc-promo-poster__pct-lockup">
-              {isUpTo ? (
-                <div className="vc-promo-poster__upto">UP TO</div>
-              ) : null}
-              <div className="vc-promo-poster__off-row">
-                <span className="vc-promo-poster__off-word">OFF</span>
-                <span className="vc-promo-poster__pct-sign">%</span>
+          {resolvedSecondaryHeading ? (
+            <div className="vc-promo-poster__secondary-heading">
+              {resolvedSecondaryHeading}
+            </div>
+          ) : null}
+
+          {isBogoLockup ? (
+            <div className="vc-promo-poster__bogo-lockup">
+              <div className="vc-promo-poster__bogo-line">
+                BUY {bogoDisplay.buyQty}
               </div>
-              <div className={`vc-promo-poster__hero-number ${heroLengthClass}`}>
-                {resolvedHeroMain}
+              <div className="vc-promo-poster__bogo-line">
+                GET {bogoDisplay.getQty}
+              </div>
+              <div className="vc-promo-poster__bogo-reward">
+                {bogoDisplay.rewardLine}
               </div>
             </div>
-          ) : (
-            <div className="vc-promo-poster__alt-lockup">
-              {isUpTo ? (
-                <div className="vc-promo-poster__upto">UP TO</div>
+          ) : isBannerTextLockup ? (
+            <div className="vc-promo-poster__banner-lockup">
+              {resolvedKicker ? (
+                <div className="vc-promo-poster__upto">{resolvedKicker}</div>
               ) : null}
               <div
-                className={`vc-promo-poster__hero-number vc-promo-poster__hero-number--alt ${heroLengthClass}`}
+                className={`vc-promo-poster__banner-title${
+                  isCustomExact ? ' vc-promo-poster__banner-title--exact' : ''
+                }`}
               >
                 {resolvedHeroMain}
               </div>
-              {resolvedHeroUnit ? (
+              {resolvedHeroUnit && !isCustomExact ? (
                 <div className="vc-promo-poster__alt-unit">{resolvedHeroUnit}</div>
               ) : null}
             </div>
-          )}
-        </div>
-
-        <div className="vc-promo-poster__lower-block">
-          {descriptionText ? (
-            <p className="vc-promo-poster__description">{descriptionText}</p>
-          ) : null}
-
-          {mergedPills.length > 0 ? (
-            <div className="vc-promo-poster__pills" aria-label="Offer conditions">
-              {mergedPills.map((pill) => (
-                <span key={pill} className="vc-promo-poster__pill">
-                  {pill}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          {product ? (
-            <div className="vc-promo-poster__product-card">
-              {product.thumbnail ? (
-                <Link
-                  href={product.url || '/collections/all-drops'}
-                  className="vc-promo-poster__product-thumb-link"
-                  onClick={handlePreviewLinkClick}
-                  tabIndex={previewMode ? -1 : undefined}
-                >
-                  <img
-                    src={product.thumbnail}
-                    alt={product.title || 'Featured product'}
-                    className="vc-promo-poster__product-thumb"
-                    loading="eager"
-                    decoding="async"
-                  />
-                </Link>
+          ) : isPercentWordLockup ? (
+            <div className="vc-promo-poster__word-lockup">
+              {resolvedKicker ? (
+                <div className="vc-promo-poster__upto">{resolvedKicker}</div>
               ) : null}
-
-              <div className="vc-promo-poster__product-info">
-                {product.category ? (
-                  <span className="vc-promo-poster__product-cat">
-                    {product.category}
-                  </span>
-                ) : null}
-                <div className="vc-promo-poster__product-title-row">
-                  <span className="vc-promo-poster__product-title">
-                    {product.title}
-                  </span>
-                  {computedAdditionalProducts > 0 ? (
-                    <span className="vc-promo-poster__product-more">
-                      +{computedAdditionalProducts} more
-                    </span>
+              {resolvedHeroMain ? (
+                <div className={`vc-promo-poster__hero-number ${heroLengthClass}`}>
+                  {resolvedHeroMain}
+                </div>
+              ) : null}
+              {resolvedOffLabel ? (
+                <div className="vc-promo-poster__alt-unit">{resolvedOffLabel}</div>
+              ) : null}
+            </div>
+          ) : isPercentOffLockup ? (
+            <div className="vc-promo-poster__pct-lockup">
+              {resolvedKicker ? (
+                <div className="vc-promo-poster__upto">{resolvedKicker}</div>
+              ) : null}
+              {resolvedOffLabel ? (
+                <div className="vc-promo-poster__off-row">
+                  <span className="vc-promo-poster__off-word">{resolvedOffLabel}</span>
+                  {resolvedDiscountSymbol ? (
+                    <span className="vc-promo-poster__pct-sign">{resolvedDiscountSymbol}</span>
                   ) : null}
                 </div>
-                {Number(product.price) > 0 ? (
-                  <span className="vc-promo-poster__product-price">
-                    {formatInr(product.price)}
-                  </span>
-                ) : null}
-              </div>
-
-              <Link
-                href={product.url || '/collections/all-drops'}
-                className="vc-promo-poster__cta vc-promo-poster__cta--compact"
-                onClick={handlePreviewLinkClick}
-                tabIndex={previewMode ? -1 : undefined}
-              >
-                VIEW PRODUCT <span aria-hidden="true">→</span>
-              </Link>
-            </div>
-          ) : null}
-
-          {!isAutomatic ? (
-            <div className="vc-promo-poster__code-bar">
-              <div className="vc-promo-poster__code-meta">
-                <span className="vc-promo-poster__code-label">COUPON CODE</span>
-                <span className="vc-promo-poster__code-value">
-                  {coupon.code}
-                </span>
-              </div>
-              <button
-                type="button"
-                className={`vc-promo-poster__copy-btn${
-                  isCopied ? ' vc-promo-poster__copy-btn--copied' : ''
-                }`}
-                onClick={handleCopyClick}
-                aria-label={isCopied ? 'Coupon code copied' : `Copy ${coupon.code}`}
-              >
-                {isCopied ? 'COPIED ✓' : 'COPY'}
-              </button>
+              ) : null}
+              {resolvedHeroMain ? (
+                <div className={`vc-promo-poster__hero-number ${heroLengthClass}`}>
+                  {resolvedHeroMain}
+                  {!resolvedOffLabel && resolvedDiscountSymbol ? (
+                    <span className="vc-promo-poster__pct-inline">{resolvedDiscountSymbol}</span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : (
-            <div className="vc-promo-poster__auto-bar">
-              <span className="vc-promo-poster__auto-dot" aria-hidden="true" />
-              <span>AUTOMATICALLY APPLIED AT CHECKOUT</span>
+            <div className="vc-promo-poster__alt-lockup">
+              {resolvedKicker ? (
+                <div className="vc-promo-poster__upto">{resolvedKicker}</div>
+              ) : null}
+              {resolvedHeroMain ? (
+                <div
+                  className={`vc-promo-poster__hero-number vc-promo-poster__hero-number--alt ${heroLengthClass}`}
+                >
+                  {resolvedHeroMain}
+                </div>
+              ) : null}
+              {heroLockupType === 'fixed' ? (
+                resolvedOffLabel ? (
+                  <div className="vc-promo-poster__alt-unit">{resolvedOffLabel}</div>
+                ) : null
+              ) : resolvedHeroUnit ? (
+                <div className="vc-promo-poster__alt-unit">
+                  {resolvedHeroUnit === 'OFF'
+                    ? resolvedOffLabel
+                    : resolvedHeroUnit}
+                </div>
+              ) : null}
             </div>
           )}
 
-          {!product && category?.collectionUrl ? (
-            <div className="vc-promo-poster__cta-wrap">
-              <Link
-                href={category.collectionUrl}
-                className="vc-promo-poster__cta"
-                onClick={handlePreviewLinkClick}
-                tabIndex={previewMode ? -1 : undefined}
-              >
-                SHOP COLLECTION <span aria-hidden="true">→</span>
-              </Link>
+          {resolvedTierItems.length > 0 ? (
+            <div className="vc-promo-poster__tier-ladder" aria-label="Discount tiers">
+              {resolvedTierItems.slice(0, 4).map((tier, idx) => {
+                const threshLabel =
+                  tierBasis === 'subtotal'
+                    ? `SPEND ₹${Math.round(Number(tier.minThreshold) || 0).toLocaleString('en-IN')}+`
+                    : `BUY ${Number(tier.minThreshold) || 1}+`;
+                const valLabel =
+                  tier.discountType === 'fixed'
+                    ? `₹${Math.round(Number(tier.discountValue) || 0).toLocaleString('en-IN')} ${
+                        resolvedOffLabel || 'OFF'
+                      }`.trim()
+                    : `${Number(tier.discountValue) || 0}% ${resolvedOffLabel || 'OFF'}`.trim();
+                return (
+                  <div key={`${tier.minThreshold}-${idx}`} className="vc-promo-poster__tier-row">
+                    <span className="vc-promo-poster__tier-thresh">{threshLabel}</span>
+                    <span className="vc-promo-poster__tier-val">{valLabel}</span>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </div>
+
+        {renderLowerActionBlocks()}
       </div>
+      )}
     </section>
   );
 }

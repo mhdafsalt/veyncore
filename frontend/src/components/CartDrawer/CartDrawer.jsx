@@ -606,53 +606,72 @@ export default function CartDrawer() {
         </div>
 
         {/* Footer */}
-        {cartItems.length > 0 ? (
-          <div className="cart-drawer__footer">
-            {discountAmount > 0 ? (
-              <>
-                <div className="cart-drawer__subtotal-row">
-                  <span>Subtotal:</span>
-                  <span>Rs. {subtotal.toLocaleString('en-IN')}.00</span>
-                </div>
-                {automaticDiscountAmount > 0 && (
-                  <div className="cart-drawer__discount-row">
-                    <span>
-                      Auto Offer ({automaticPromotion?.rulesSummary || automaticPromotion?.code}):
+        {cartItems.length > 0 ? (() => {
+          const hasFreeShippingInCart = Boolean(
+            appliedDiscount?.grantsFreeShipping ||
+              appliedDiscount?.couponType === 'free_shipping' ||
+              automaticPromotion?.grantsFreeShipping ||
+              automaticPromotion?.couponType === 'free_shipping'
+          );
+          const freeShippingCodeLabel =
+            appliedDiscount?.grantsFreeShipping || appliedDiscount?.couponType === 'free_shipping'
+              ? appliedDiscount.code
+              : automaticPromotion?.code || '';
+          return (
+            <div className="cart-drawer__footer">
+              {(discountAmount > 0 || hasFreeShippingInCart) ? (
+                <>
+                  <div className="cart-drawer__subtotal-row">
+                    <span>Subtotal:</span>
+                    <span>Rs. {subtotal.toLocaleString('en-IN')}.00</span>
+                  </div>
+                  {automaticDiscountAmount > 0 && (
+                    <div className="cart-drawer__discount-row">
+                      <span>
+                        Auto Offer ({automaticPromotion?.rulesSummary || automaticPromotion?.code}):
+                      </span>
+                      <span>- Rs. {automaticDiscountAmount.toLocaleString('en-IN')}.00</span>
+                    </div>
+                  )}
+                  {appliedDiscount && manualDiscountAmount > 0 && (
+                    <div className="cart-drawer__discount-row">
+                      <span>Discount ({appliedDiscount.code}):</span>
+                      <span>- Rs. {manualDiscountAmount.toLocaleString('en-IN')}.00</span>
+                    </div>
+                  )}
+                  {hasFreeShippingInCart && (
+                    <div className="cart-drawer__discount-row">
+                      <span>Shipping{freeShippingCodeLabel ? ` (${freeShippingCodeLabel})` : ''}:</span>
+                      <span>FREE SHIPPING</span>
+                    </div>
+                  )}
+                  {freeQuantity > 0 && (
+                    <div className="cart-drawer__discount-row" style={{ fontSize: '11.5px', opacity: 0.9 }}>
+                      <span>Free Reward Items:</span>
+                      <span>{freeQuantity} × FREE</span>
+                    </div>
+                  )}
+                  <div className="cart-drawer__total-row">
+                    <span className="cart-drawer__total-label">Total:</span>
+                    <span className="cart-drawer__total-amount">
+                      Rs. {finalTotal.toLocaleString('en-IN')}.00 INR
                     </span>
-                    <span>- Rs. {automaticDiscountAmount.toLocaleString('en-IN')}.00</span>
                   </div>
-                )}
-                {appliedDiscount && manualDiscountAmount > 0 && (
-                  <div className="cart-drawer__discount-row">
-                    <span>Discount ({appliedDiscount.code}):</span>
-                    <span>- Rs. {manualDiscountAmount.toLocaleString('en-IN')}.00</span>
-                  </div>
-                )}
-                {freeQuantity > 0 && (
-                  <div className="cart-drawer__discount-row" style={{ fontSize: '11.5px', opacity: 0.9 }}>
-                    <span>Free Reward Items:</span>
-                    <span>{freeQuantity} × FREE</span>
-                  </div>
-                )}
+                </>
+              ) : (
                 <div className="cart-drawer__total-row">
                   <span className="cart-drawer__total-label">Total:</span>
                   <span className="cart-drawer__total-amount">
-                    Rs. {finalTotal.toLocaleString('en-IN')}.00 INR
+                    Rs. {subtotal.toLocaleString('en-IN')}.00 INR
                   </span>
                 </div>
-              </>
-            ) : (
-              <div className="cart-drawer__total-row">
-                <span className="cart-drawer__total-label">Total:</span>
-                <span className="cart-drawer__total-amount">
-                  Rs. {subtotal.toLocaleString('en-IN')}.00 INR
-                </span>
-              </div>
-            )}
+              )}
 
-            <p className="cart-drawer__tax-note">
-              Taxes included. <a href="#shipping-policy" className="cart-drawer__shipping-link">Shipping</a> calculated at checkout.
-            </p>
+              <p className="cart-drawer__tax-note">
+                {hasFreeShippingInCart
+                  ? 'Taxes included. Free shipping promotion applied.'
+                  : <>Taxes included. <a href="#shipping-policy" className="cart-drawer__shipping-link">Shipping</a> calculated at checkout.</>}
+              </p>
 
             {/* DIRECT WHATSAPP ORDER BUTTON */}
             <div className="cart-drawer__whatsapp-action">
@@ -669,7 +688,8 @@ export default function CartDrawer() {
               </button>
             </div>
           </div>
-        ) : (
+          );
+        })() : (
           <div className="cart-drawer__empty-footer">
             <span className="cart-drawer__empty-shipping-note">
               Free Shipping in Select Locations

@@ -5,6 +5,8 @@ import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
 import {
   handleSingleUpload,
   handleUnifiedMultiUpload,
+  handlePromoImageUpload,
+  handleDeletePromoImage,
   handleCloudinarySignature,
   handleRegisterCloudinaryUpload,
   handleCleanupOrphanedUploads,
@@ -167,6 +169,43 @@ const handleBatchMediaMiddleware = (req, res, next) => {
   });
 };
 
+const promoImageUpload = multer({
+  storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB limit for promotional campaign artwork/banners
+  },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
+    const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+    const okExt = /^(jpe?g|png|webp)$/.test(ext);
+    const okMime =
+      !mime ||
+      ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/x-png', 'image/webp'].includes(
+        mime
+      );
+    if (okExt && okMime) {
+      cb(null, true);
+    } else {
+      cb(new Error(`${file.originalname || 'File'}: Unsupported format. Allowed types: JPG, JPEG, PNG, WEBP.`));
+    }
+  },
+});
+
+const handlePromoImageMiddleware = (req, res, next) => {
+  promoImageUpload.single('image')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message:
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'Image size exceeds the 5 MB promotional upload limit.'
+            : err.message || 'Invalid promotional image upload.',
+      });
+    }
+    next();
+  });
+};
+
 /**
  * GET /api/upload/limits
  * Return actual live Cloudinary account media upload limits (Admin only, never exposes credentials)
@@ -220,6 +259,18 @@ router.post('/verify-gif-url', authenticate, requireAdmin, handleVerifyGifUrl);
  * Safe backend GIF or MP4 URL format & remote header verification (Admin only)
  */
 router.post('/verify-media-url', authenticate, requireAdmin, handleVerifyMediaUrl);
+
+/**
+ * POST /api/upload/promotion-image
+ * Validated promotional image upload into Cloudinary folder `veyncore/promotions` (Admin only)
+ */
+router.post('/promotion-image', authenticate, requireAdmin, handlePromoImageMiddleware, handlePromoImageUpload);
+
+/**
+ * DELETE /api/upload/promotion-image
+ * Safe deletion of unreferenced promotional assets inside `veyncore/promotions` (Admin only)
+ */
+router.delete('/promotion-image', authenticate, requireAdmin, handleDeletePromoImage);
 
 /**
  * DELETE /api/upload/:filename

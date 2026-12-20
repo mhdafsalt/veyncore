@@ -51,8 +51,11 @@ const CouponAccordion = React.memo(function CouponAccordion({
 
   const evalResult = calculateDiscountForSubtotal(appliedDiscount, eligibleSubtotal, eligibleItems);
   const effectiveDiscountAmount = evalResult.valid ? evalResult.discountAmount : 0;
+  const effectiveFreeShipping = Boolean(evalResult.valid && evalResult.grantsFreeShipping);
+  const effectiveNonDiscountCustom = Boolean(evalResult.valid && evalResult.isNonDiscountCustom);
   const autoEval = calculateDiscountForSubtotal(automaticPromotion, eligibleSubtotal, eligibleItems);
   const effectiveAutoAmount = autoEval.valid ? autoEval.discountAmount : 0;
+  const effectiveAutoFreeShipping = Boolean(autoEval.valid && autoEval.grantsFreeShipping);
   const totalRewardItems = [
     ...(autoEval.rewardItems || []),
     ...(evalResult.rewardItems || []),
@@ -102,7 +105,7 @@ const CouponAccordion = React.memo(function CouponAccordion({
 
   return (
     <div className={`vc-coupon vc-coupon--${variant}`}>
-      {automaticPromotion && effectiveAutoAmount > 0 && (
+      {automaticPromotion && (effectiveAutoAmount > 0 || effectiveAutoFreeShipping) && (
         <div className="vc-coupon__auto-banner" role="status">
           <div className="vc-coupon__auto-banner-main">
             <span className="vc-coupon__auto-check" aria-hidden="true">✓</span>
@@ -111,8 +114,13 @@ const CouponAccordion = React.memo(function CouponAccordion({
                 {automaticPromotion.customOfferTitle || automaticPromotion.rulesSummary || automaticPromotion.code}
               </span>
               <span className="vc-coupon__auto-meta">
-                Auto-applied &bull; Saving ₹{effectiveAutoAmount.toLocaleString('en-IN')}
-                {autoEval.freeQuantity > 0 ? ` (${autoEval.freeQuantity} free item${autoEval.freeQuantity > 1 ? 's' : ''})` : ''}
+                {effectiveAutoFreeShipping && effectiveAutoAmount === 0
+                  ? 'Auto-applied • FREE SHIPPING unlocked'
+                  : `Auto-applied • Saving ₹${effectiveAutoAmount.toLocaleString('en-IN')}${
+                      autoEval.freeQuantity > 0
+                        ? ` (${autoEval.freeQuantity} free item${autoEval.freeQuantity > 1 ? 's' : ''})`
+                        : ''
+                    }`}
               </span>
             </div>
           </div>
@@ -152,9 +160,14 @@ const CouponAccordion = React.memo(function CouponAccordion({
             <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" />
           </svg>
           <span className="vc-coupon__title">DISCOUNT CODE</span>
-          {!isOpen && appliedDiscount && effectiveDiscountAmount > 0 && (
+          {!isOpen && appliedDiscount && (effectiveDiscountAmount > 0 || effectiveFreeShipping || effectiveNonDiscountCustom) && (
             <span className="vc-coupon__collapsed-badge">
-              {appliedDiscount.code} &bull; -₹{effectiveDiscountAmount.toLocaleString('en-IN')}
+              {appliedDiscount.code} &bull;{' '}
+              {effectiveDiscountAmount > 0
+                ? `-₹${effectiveDiscountAmount.toLocaleString('en-IN')}`
+                : effectiveFreeShipping
+                ? 'FREE SHIPPING'
+                : 'APPLIED'}
             </span>
           )}
         </span>
@@ -178,6 +191,10 @@ const CouponAccordion = React.memo(function CouponAccordion({
                   <span className="vc-coupon__applied-meta">
                     {effectiveDiscountAmount > 0
                       ? `${evalResult.freeQuantity > 0 ? `${evalResult.freeQuantity} free · ` : ''}-₹${effectiveDiscountAmount.toLocaleString('en-IN')} (${appliedDiscount.rulesSummary || appliedDiscount.label || 'Applied'})`
+                      : effectiveFreeShipping
+                      ? `FREE SHIPPING (${appliedDiscount.rulesSummary || 'Delivery fee waived at checkout'})`
+                      : effectiveNonDiscountCustom
+                      ? `${appliedDiscount.rulesSummary || appliedDiscount.customOfferTitle || 'Promotion active'}`
                       : evalResult.message || 'Pending minimum order'}
                   </span>
                 </div>

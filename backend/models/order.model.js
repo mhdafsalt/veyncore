@@ -289,6 +289,8 @@ const orderSchema = new mongoose.Schema(
       manualDiscountAmount: { type: Number, default: 0, min: 0 },
       automaticDiscountAmount: { type: Number, default: 0, min: 0 },
       discountAmount: { type: Number, default: 0, min: 0 },
+      freeShipping: { type: Boolean, default: false },
+      shippingDiscount: { type: Number, default: 0, min: 0 },
       eligibleSubtotal: { type: Number, default: 0, min: 0 },
       freeQuantity: { type: Number, default: 0, min: 0 },
       eligibleItems: [

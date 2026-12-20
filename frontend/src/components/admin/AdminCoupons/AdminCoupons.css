@@ -62,10 +62,16 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1 1 280px;
+  flex: 1 1 350px;
   justify-content: flex-end;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 520px) {
+  .admin-coupons-controls {
+    flex-wrap: wrap;
+  }
 }
 
 .admin-coupons-grid {
@@ -270,16 +276,18 @@
   margin: 0 0 18px;
 }
 
-.admin-coupons-type-filter {
+.admin-coupons .admin-coupons-type-filter {
   width: auto;
-  min-width: 165px;
+  min-width: 155px;
+  max-width: 200px;
   height: 38px;
+  flex: 0 0 auto;
 }
 
 .admin-coupons-search {
   position: relative;
-  min-width: 200px;
-  flex: 1;
+  min-width: 170px;
+  flex: 1 1 200px;
   max-width: 280px;
 }
 
@@ -1600,5 +1608,867 @@
 @media (max-width: 640px) {
   .admin-coupon-tier-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.admin-coupon-section-card--primary {
+  border-color: #0f172a;
+  background: #fafafa;
+}
+
+.admin-coupon-type-select {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.admin-coupon-info-note {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border-left: 3px solid #0f172a;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.admin-coupon-off-label-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.admin-coupon-advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+}
+
+.admin-coupon-advanced-chevron {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.admin-coupon-advanced-panel {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .admin-coupon-off-label-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-coupon-verified-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ============================================================================
+   8-CARD PROMOTION TYPE SELECTOR & COMPACT CONDITIONAL CONTROLS
+   ============================================================================ */
+.admin-promo-selector-section {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.admin-promo-selector-section--page {
+  margin-bottom: 20px;
+}
+
+.admin-promo-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.admin-promo-type-grid--six {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-coupon-section-card--collapsible {
+  padding: 0;
+  overflow: hidden;
+}
+
+.admin-coupon-section-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-coupon-section-toggle:hover {
+  background: #f8fafc;
+}
+
+.admin-coupon-section-toggle__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.admin-coupon-section-summary {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 999px;
+  padding: 3px 9px;
+  max-width: 210px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-coupon-section-chevron {
+  font-size: 12px;
+  font-weight: 800;
+  color: #475569;
+  width: 20px;
+  text-align: center;
+}
+
+.admin-coupon-section-body {
+  padding: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 14px;
+}
+
+.admin-coupon-mode-segment {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+.admin-coupon-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.admin-coupon-mode-btn:hover {
+  background: rgba(255, 255, 255, 0.7);
+  color: #0f172a;
+}
+
+.admin-coupon-mode-btn.is-active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+}
+
+.admin-coupon-mode-btn__title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.admin-coupon-mode-btn__hint {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.82;
+}
+
+@media (max-width: 640px) {
+  .admin-coupon-section-summary {
+    display: none;
+  }
+
+  .admin-coupon-mode-btn__hint {
+    display: none;
+  }
+}
+
+.admin-promo-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: 100%;
+  padding: 12px 13px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.admin-promo-type-card:hover {
+  border-color: #475569;
+  background: #f8fafc;
+}
+
+.admin-promo-type-card.is-selected {
+  border-color: #000000;
+  background: #f8fafc;
+  box-shadow: 0 0 0 1px #000000;
+}
+
+.admin-promo-type-card__top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.admin-promo-type-card__icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.admin-promo-type-card.is-selected .admin-promo-type-card__icon {
+  background: #000000;
+  color: #ffffff;
+}
+
+.admin-promo-type-card__check {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.admin-promo-type-card__check.is-visible {
+  border-color: #000000;
+  background: #000000;
+  color: #ffffff;
+}
+
+.admin-promo-type-card__title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.3;
+  margin-bottom: 4px;
+}
+
+.admin-promo-type-card__desc {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+  line-height: 1.4;
+  flex: 1 1 auto;
+}
+
+.admin-promo-type-card__example {
+  margin-top: auto;
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.admin-promo-type-card.is-selected .admin-promo-type-card__example {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.admin-promo-type-card__example--muted {
+  color: #64748b;
+}
+
+.admin-promo-type-switch-warning {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-promo-type-switch-revert {
+  border: 1px solid #d97706;
+  background: #ffffff;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.admin-promo-active-banner {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 8px;
+}
+
+.admin-promo-active-banner__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-promo-active-banner__select {
+  width: auto;
+  max-width: 185px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-promo-active-banner__select option {
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.admin-promo-active-banner__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-promo-active-banner__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.admin-promo-active-banner__kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #cbd5e1;
+}
+
+.admin-promo-active-banner__title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.admin-coupon-conditional-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-coupon-selected-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.admin-coupon-modal .admin-coupon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-coupon-selected-products-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.admin-coupon-selected-product-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+}
+
+.admin-coupon-selected-product__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.admin-coupon-selected-product__remove {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.admin-coupon-selected-product__remove:hover {
+  border-color: #b91c1c;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.admin-coupon-product-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.admin-coupon-product-search-icon {
+  position: absolute;
+  left: 11px;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.admin-coupon-product-search-input {
+  padding-left: 32px !important;
+}
+
+.admin-coupon-product-item__main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-coupon-product-item__thumb {
+  width: 28px;
+  height: 34px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.admin-coupon-inline-link-btn {
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.admin-coupon-advanced-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  text-align: left;
+}
+
+.admin-coupon-tier-row--withcap {
+  grid-template-columns: 82px 82px 80px minmax(0, 1fr) 36px;
+}
+
+.admin-coupon-switch-pill {
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.admin-coupon-toggle-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin-coupon-toggle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-coupon-toggle-field input:disabled,
+.admin-coupon-toggle-field select:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.admin-coupon-toggle-strip {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+@media (max-width: 1020px) {
+  .admin-promo-type-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .admin-promo-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-coupon-tier-row--withcap {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-promo-type-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .admin-promo-type-card {
+    padding: 11px 12px;
+  }
+
+  .admin-promo-active-banner {
+    position: static;
+  }
+}
+
+/* ============================================================================
+   PROMOTIONAL IMAGE UPLOADER & DISPLAY MODE SELECTOR
+   ============================================================================ */
+.admin-promo-uploader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.admin-promo-uploader__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-promo-uploader__hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.admin-promo-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-promo-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-promo-mode-btn:hover:not(:disabled) {
+  border-color: #0f172a;
+}
+
+.admin-promo-mode-btn.is-active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.admin-promo-mode-btn.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: #f1f5f9;
+}
+
+.admin-promo-mode-btn__title {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.admin-promo-mode-btn__desc {
+  font-size: 10px;
+  line-height: 1.3;
+  color: #64748b;
+}
+
+.admin-promo-mode-btn.is-active .admin-promo-mode-btn__desc {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.admin-promo-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 9px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-promo-dropzone:hover,
+.admin-promo-dropzone.is-drag-over {
+  border-color: #0f172a;
+  background: #f1f5f9;
+}
+
+.admin-promo-dropzone.is-uploading {
+  opacity: 0.75;
+  cursor: wait;
+}
+
+.admin-promo-dropzone__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-promo-dropzone__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-promo-dropzone__copy strong {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.admin-promo-dropzone__copy span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.admin-promo-uploader__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #ffffff;
+}
+
+.admin-promo-uploader__thumb-wrap {
+  width: 72px;
+  height: 86px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  background: #0f172a;
+  flex-shrink: 0;
+}
+
+.admin-promo-uploader__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-promo-uploader__details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-promo-uploader__meta-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-promo-uploader__meta-sub {
+  font-size: 11px;
+  color: #64748b;
+  word-break: break-word;
+}
+
+.admin-promo-uploader__status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #047857;
+}
+
+.admin-promo-uploader__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.admin-promo-uploader__actions .admin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.admin-promo-progress {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.admin-promo-progress__fill {
+  height: 100%;
+  background: #0f172a;
+  transition: width 0.15s ease;
+}
+
+.admin-promo-uploader__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.admin-promo-uploader__error-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .admin-promo-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-promo-uploader__card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-promo-uploader__thumb-wrap {
+    width: 100%;
+    height: 140px;
   }
 }

@@ -139,6 +139,23 @@ const doesClientItemMatchCategory = (item, targetMain, targetSlug) => {
   );
 };
 
+export function doesClientPromoGrantFreeShipping(promo, isKerala = null) {
+  if (!promo) return false;
+  const isFreeShipPromo =
+    promo.grantsFreeShipping === true ||
+    promo.couponType === 'free_shipping' ||
+    promo.discountType === 'free_shipping';
+  if (!isFreeShipPromo) return false;
+
+  const region = String(promo.shippingConfig?.applicableRegions || 'all')
+    .trim()
+    .toLowerCase();
+  if (typeof isKerala !== 'boolean' || region === 'all') return true;
+  if (region === 'kerala') return isKerala === true;
+  if (region === 'outside_kerala') return isKerala === false;
+  return true;
+}
+
 /**
  * Shared client-side preview discount calculator mirroring backend promotion rules.
  * Final authoritative discount is always validated and calculated on the backend.
@@ -323,6 +340,34 @@ export function calculateDiscountForSubtotal(coupon, subtotal, items = null) {
   }
 
   let rawDiscount = 0;
+  if (
+    couponType === 'free_shipping' ||
+    coupon.discountType === 'free_shipping' ||
+    coupon.grantsFreeShipping === true
+  ) {
+    return {
+      valid: true,
+      discountAmount: 0,
+      grantsFreeShipping: true,
+      shippingConfig: coupon.shippingConfig || { applicableRegions: 'all' },
+      eligibleSubtotal: baseEligibleSubtotal,
+      freeQuantity: 0,
+      rewardItems: [],
+      message: '',
+    };
+  }
+  if (couponType === 'custom' && coupon.discountType === 'none') {
+    return {
+      valid: true,
+      discountAmount: 0,
+      isNonDiscountCustom: true,
+      grantsFreeShipping: false,
+      eligibleSubtotal: baseEligibleSubtotal,
+      freeQuantity: 0,
+      rewardItems: [],
+      message: '',
+    };
+  }
   if (coupon.discountType === 'percentage') {
     const pct = Number(coupon.discountValue) || 0;
     if (pct <= 0 || pct > 100) {
@@ -394,13 +439,13 @@ export function CartProvider({ children }) {
       const storedDiscount = localStorage.getItem('veyncore_discount');
       if (storedDiscount) {
         const parsedDiscount = JSON.parse(storedDiscount);
-        // Only retain DB-backed coupons (with explicit discountType & discountValue)
+        // Only retain DB-backed coupons (with explicit discountType or valid promotion type)
         if (
           parsedDiscount &&
           parsedDiscount.code &&
-          (['percentage', 'fixed'].includes(parsedDiscount.discountType) ||
-            ['bogo', 'tiered'].includes(parsedDiscount.couponType)) &&
-          Number(parsedDiscount.discountValue) >= 0
+          (['percentage', 'fixed', 'free_shipping', 'none'].includes(parsedDiscount.discountType) ||
+            ['bogo', 'tiered', 'free_shipping'].includes(parsedDiscount.couponType)) &&
+          Number(parsedDiscount.discountValue || 0) >= 0
         ) {
           setAppliedDiscount(parsedDiscount);
         } else {
