@@ -79,6 +79,7 @@ function LaunchSaleCard({ saleItem, nowMs }) {
   const mainImage = saleItem.thumbnail || images[0];
 
   const {
+    cardRef,
     currentImageIdx,
     isHovered,
     handleArticleTouchStart,
@@ -184,6 +185,7 @@ function LaunchSaleCard({ saleItem, nowMs }) {
 
   return (
     <article
+      ref={cardRef}
       className="all-drops-card"
       onTouchStart={handleArticleTouchStart}
       onMouseEnter={handleArticleMouseEnter}

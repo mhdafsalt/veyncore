@@ -41,6 +41,7 @@ function DropsProductCard({ product }) {
     : ['/images/products/artic-blue-wide.jpg'];
 
   const {
+    cardRef,
     currentImageIdx,
     setCurrentImageIdx,
     isHovered,
@@ -85,6 +86,7 @@ function DropsProductCard({ product }) {
 
   return (
     <article
+      ref={cardRef}
       className="all-drops-card"
       onTouchStart={handleArticleTouchStart}
       onMouseEnter={handleArticleMouseEnter}

@@ -50,6 +50,7 @@ function ObjectCardItem({ product }) {
     : ['/images/hero/hero-card-3.jpg'];
 
   const {
+    cardRef,
     currentImageIdx,
     setCurrentImageIdx,
     isHovered,
@@ -92,6 +93,7 @@ function ObjectCardItem({ product }) {
 
   return (
     <article
+      ref={cardRef}
       className="obj-all-card"
       onTouchStart={handleArticleTouchStart}
       onMouseEnter={handleArticleMouseEnter}
