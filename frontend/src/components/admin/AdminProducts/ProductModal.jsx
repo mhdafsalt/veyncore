@@ -943,20 +943,10 @@ export default function ProductModal({
 
   const handlePublishStatusSelect = (nextStatus) => {
     setScheduleError('');
-    setFormData((prev) => {
-      if (nextStatus === 'scheduled') {
-        return {
-          ...prev,
-          publishStatus: 'scheduled',
-        };
-      }
-      return {
-        ...prev,
-        publishStatus: nextStatus,
-        scheduledDate: '',
-        scheduledTime: '',
-      };
-    });
+    setFormData((prev) => ({
+      ...prev,
+      publishStatus: nextStatus,
+    }));
   };
 
   const scrollToFormElement = (elementId, { focus = false } = {}) => {
@@ -2406,6 +2396,8 @@ export default function ProductModal({
             <div className="product-modal__schedule-options" role="radiogroup" aria-label="Publishing option">
               <button
                 type="button"
+                role="radio"
+                aria-checked={publishStatus === 'published'}
                 className={`product-modal__schedule-btn ${
                   publishStatus === 'published' ? 'product-modal__schedule-btn--active' : ''
                 }`}
@@ -2417,6 +2409,8 @@ export default function ProductModal({
 
               <button
                 type="button"
+                role="radio"
+                aria-checked={publishStatus === 'scheduled'}
                 className={`product-modal__schedule-btn ${
                   publishStatus === 'scheduled' ? 'product-modal__schedule-btn--active' : ''
                 }`}
@@ -2426,18 +2420,18 @@ export default function ProductModal({
                 Schedule for Later
               </button>
 
-              {(editingProduct || publishStatus === 'draft') && (
-                <button
-                  type="button"
-                  className={`product-modal__schedule-btn ${
-                    publishStatus === 'draft' ? 'product-modal__schedule-btn--active' : ''
-                  }`}
-                  onClick={() => handlePublishStatusSelect('draft')}
-                  data-schedule-option="draft"
-                >
-                  Keep as Draft (Unpublished)
-                </button>
-              )}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={publishStatus === 'draft'}
+                className={`product-modal__schedule-btn ${
+                  publishStatus === 'draft' ? 'product-modal__schedule-btn--active' : ''
+                }`}
+                onClick={() => handlePublishStatusSelect('draft')}
+                data-schedule-option="draft"
+              >
+                Save as Draft (Unpublished)
+              </button>
             </div>
 
             {publishStatus === 'published' && (
@@ -2447,8 +2441,8 @@ export default function ProductModal({
             )}
 
             {publishStatus === 'draft' && (
-              <p className="product-modal__schedule-hint">
-                Product stays hidden from all storefront pages, categories, search, and Launch Sale until you publish or schedule it.
+              <p className="product-modal__schedule-hint" data-testid="product-draft-hint">
+                The product will be saved as an unpublished draft. It will remain available in your Admin Dashboard and will not appear on the public storefront until published.
               </p>
             )}
 
@@ -2540,11 +2534,18 @@ export default function ProductModal({
               type="submit"
               className="admin-btn admin-btn--black"
               disabled={isSaving || isMediaUploading}
+              data-testid="product-modal-submit-btn"
             >
               {isSaving
                 ? 'Saving...'
                 : isMediaUploading
                 ? 'Uploading Media...'
+                : publishStatus === 'draft'
+                ? 'Save Draft'
+                : publishStatus === 'scheduled'
+                ? editingProduct
+                  ? 'Save Schedule'
+                  : 'Schedule Product'
                 : editingProduct
                 ? 'Save Changes'
                 : 'Save Product'}

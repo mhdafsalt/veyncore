@@ -2490,7 +2490,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
               {/* Taxes & Shipping Note */}
               <p className="product-details__tax-note">
-                Tax included. Free Shipping in Select Locations
+                Tax included. Shipping Calculated at Checkout
               </p>
 
               <hr className="product-details__divider" />

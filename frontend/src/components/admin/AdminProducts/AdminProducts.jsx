@@ -111,17 +111,15 @@ export default function AdminProducts({
           >
             SCHEDULED ({scheduledCount})
           </button>
-          {draftCount > 0 && (
-            <button
-              type="button"
-              className={`admin-filter-pill ${
-                categoryFilter === 'DRAFT' ? 'admin-filter-pill--active' : ''
-              }`}
-              onClick={() => setCategoryFilter('DRAFT')}
-            >
-              DRAFTS ({draftCount})
-            </button>
-          )}
+          <button
+            type="button"
+            className={`admin-filter-pill ${
+              categoryFilter === 'DRAFT' ? 'admin-filter-pill--active' : ''
+            }`}
+            onClick={() => setCategoryFilter('DRAFT')}
+          >
+            DRAFTS ({draftCount})
+          </button>
         </div>
 
         <div className="admin-search-wrap">

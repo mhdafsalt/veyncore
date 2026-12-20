@@ -840,7 +840,9 @@ export const getRelatedProducts = async (req, res) => {
       // keep rawParam
     }
 
-    const sourceProjection = '_id handle category isObject subCategory fit swipeCategory';
+    const now = new Date();
+    const sourceProjection =
+      '_id handle category isObject subCategory fit swipeCategory publishStatus scheduledPublishAt isActive isDeleted';
     let sourceProduct = await Product.findOne({
       handle: rawParam.toLowerCase(),
       isDeleted: { $ne: true },
@@ -863,14 +865,13 @@ export const getRelatedProducts = async (req, res) => {
         .lean();
     }
 
-    if (!sourceProduct) {
+    if (!sourceProduct || !isProductPubliclyVisible(sourceProduct, now)) {
       return res.status(404).json({
         success: false,
         message: 'Product not found.',
       });
     }
 
-    const now = new Date();
     const taxonomy = extractProductTaxonomy(sourceProduct);
     const andConditions = [
       { _id: { $ne: sourceProduct._id } },
@@ -1130,7 +1131,10 @@ export const publishScheduledProductsCron = async (req, res) => {
 
     await connectDB();
     const now = new Date();
-    const result = await publishDueScheduledProducts(now);
+    const result = await publishDueScheduledProducts(now, { force: true });
+    if ((result?.modifiedCount || 0) > 0) {
+      invalidateProductRelatedCaches();
+    }
 
     return res.status(200).json({
       success: true,
@@ -1224,10 +1228,17 @@ export const createProduct = async (req, res) => {
       data.badge = 'NEW';
     }
 
-    if (!data.title || !data.price) {
+    const hasValidPrice =
+      data.price !== undefined &&
+      data.price !== null &&
+      String(data.price).trim() !== '' &&
+      Number.isFinite(Number(data.price)) &&
+      Number(data.price) >= 0;
+
+    if (!String(data.title || '').trim() || !hasValidPrice) {
       return res.status(400).json({
         success: false,
-        message: 'Product title and price are required.',
+        message: 'Product title and a valid price (0 or higher) are required.',
       });
     }
 
@@ -1414,8 +1425,15 @@ export const updateProduct = async (req, res) => {
       updates.title = String(updates.title).toUpperCase().trim();
     }
 
-    if (updates.price) {
-      updates.price = Number(updates.price);
+    if (updates.price !== undefined && updates.price !== null && String(updates.price).trim() !== '') {
+      const parsedUpdPrice = Number(updates.price);
+      if (!Number.isFinite(parsedUpdPrice) || parsedUpdPrice < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Product price must be 0 or higher.',
+        });
+      }
+      updates.price = parsedUpdPrice;
       updates.salePrice = `Rs. ${updates.price.toLocaleString('en-IN')}.00`;
     }
 
