@@ -12,7 +12,6 @@ import {
   normalizeProductMediaClassification,
 } from '../utils/gifValidation.js';
 import Product, {
-  DEFAULT_PRODUCT_SHIPPING,
   DEFAULT_SELECT_STORY,
   DEFAULT_OBJECTS_STORY,
   buildPublicProductVisibilityFilter,
@@ -20,6 +19,7 @@ import Product, {
   parseScheduledPublishTimestamp,
   publishDueScheduledProducts,
 } from '../models/product.model.js';
+import { sanitizeProductShipping } from '../utils/shippingPolicies.js';
 import {
   computeInventorySummary,
   normalizeSizeList,
@@ -515,28 +515,6 @@ const sanitizeProductDetails = (details) =>
       )
     : [];
 
-const LEGACY_DEFAULT_SHIPPING_SET = new Set([
-  'orders are carefully packed and dispatched within 24–48 business hours.',
-  'orders are carefully packed and dispatched within 24-48 business hours.',
-  'standard delivery takes approximately 3–5 working days.',
-  'standard delivery takes approximately 3-5 working days.',
-  'real-time order tracking available after dispatch.',
-  'easy 7-day returns and exchanges on eligible products.',
-]);
-
-const sanitizeProductShipping = (shipping) => {
-  if (!Array.isArray(shipping) || shipping.length === 0) {
-    return [...DEFAULT_PRODUCT_SHIPPING];
-  }
-  const custom = shipping.filter(
-    (item) =>
-      typeof item === 'string' &&
-      item.trim() &&
-      !LEGACY_DEFAULT_SHIPPING_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
-  );
-  return custom.length > 0 ? custom : [...DEFAULT_PRODUCT_SHIPPING];
-};
-
 /**
  * Helper to escape special regex characters for safe MongoDB queries
  * Prevents ReDoS attacks and regex syntax errors from special user inputs
@@ -721,7 +699,7 @@ export const getProducts = async (req, res) => {
                 : {
                     ...p,
                     details: sanitizeProductDetails(p.details),
-                    shipping: sanitizeProductShipping(p.shipping),
+                    shipping: sanitizeProductShipping(p.shipping, p),
                     selectStory: sanitizeProductSelectStory(p.selectStory, p),
                   }
             ),
@@ -770,7 +748,7 @@ export const getProducts = async (req, res) => {
               : {
                   ...p,
                   details: sanitizeProductDetails(p.details),
-                  shipping: sanitizeProductShipping(p.shipping),
+                  shipping: sanitizeProductShipping(p.shipping, p),
                   selectStory: sanitizeProductSelectStory(p.selectStory, p),
                 }
           ),
@@ -1031,7 +1009,7 @@ export const getProductByHandleOrId = async (req, res) => {
       now
     );
     prodObj.details = sanitizeProductDetails(prodObj.details);
-    prodObj.shipping = sanitizeProductShipping(prodObj.shipping);
+    prodObj.shipping = sanitizeProductShipping(prodObj.shipping, prodObj);
     prodObj.selectStory = sanitizeProductSelectStory(prodObj.selectStory, prodObj);
 
     // Attach active launch sale from parallel/cached active sales list without extra DB roundtrip
@@ -1375,9 +1353,7 @@ export const createProduct = async (req, res) => {
     } else {
       data.details = [];
     }
-    if (!data.shipping || !Array.isArray(data.shipping) || data.shipping.length === 0) {
-      data.shipping = [...DEFAULT_PRODUCT_SHIPPING];
-    }
+    data.shipping = sanitizeProductShipping(data.shipping, data);
     data.selectStory = sanitizeProductSelectStory(data.selectStory, data);
 
     const scheduleCheck = resolveProductScheduling(data, null);
@@ -1631,6 +1607,23 @@ export const updateProduct = async (req, res) => {
       existingBeforeUpdate.selectStory === DEFAULT_SELECT_STORY
     ) {
       updates.selectStory = DEFAULT_OBJECTS_STORY;
+    }
+
+    if (
+      updates.shipping !== undefined ||
+      updates.category !== undefined ||
+      updates.isObject !== undefined
+    ) {
+      const mergedProductCtx = {
+        ...existingBeforeUpdate,
+        ...updates,
+        isObject: targetProductForStory.isObject,
+        category: targetProductForStory.category,
+      };
+      updates.shipping = sanitizeProductShipping(
+        updates.shipping !== undefined ? updates.shipping : existingBeforeUpdate.shipping,
+        mergedProductCtx
+      );
     }
 
     let product;

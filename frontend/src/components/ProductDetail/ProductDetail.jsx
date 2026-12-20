@@ -8,8 +8,9 @@ import { API_BASE_URL } from '@/lib/constants';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
 import { parseNumericPrice, formatINR } from '@/lib/priceUtils';
 import { generateDynamicMeasurements, isTopCategory } from '@/lib/sizeChartUtils';
-import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS, DEFAULT_SHIPPING } from '@/data/productsData';
-import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS, OBJECTS_SHIPPING } from '@/data/objectsData';
+import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS } from '@/data/productsData';
+import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS } from '@/data/objectsData';
+import { resolveProductShippingDisplay } from '@/lib/shippingPolicies';
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
 import { setCachedProduct, getCachedProduct, preloadProductImage } from '@/lib/productCache';
 import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
@@ -49,15 +50,6 @@ const LEGACY_DEFAULT_DETAILS_SET = new Set([
   'quality checked before dispatch',
   'designed for everyday comfort and style',
   'easy 7-day returns and exchanges on eligible products',
-]);
-
-const LEGACY_DEFAULT_SHIPPING_SET = new Set([
-  'orders are carefully packed and dispatched within 24–48 business hours.',
-  'orders are carefully packed and dispatched within 24-48 business hours.',
-  'standard delivery takes approximately 3–5 working days.',
-  'standard delivery takes approximately 3-5 working days.',
-  'real-time order tracking available after dispatch.',
-  'easy 7-day returns and exchanges on eligible products.',
 ]);
 
 /**
@@ -2023,19 +2015,16 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     );
   }, [product?.details, isObject]);
 
-  const productShipping = useMemo(() => {
-    const raw = Array.isArray(product?.shipping) ? product.shipping : [];
-    const customShipping = raw.filter(
-      (item) =>
-        typeof item === 'string' &&
-        item.trim() &&
-        !LEGACY_DEFAULT_SHIPPING_SET.has(item.replace(/^[•\s-]+/, '').trim().toLowerCase())
-    );
-    if (customShipping.length > 0) return customShipping;
-    return isObject
-      ? (OBJECTS_SHIPPING?.length ? OBJECTS_SHIPPING : DEFAULT_SHIPPING)
-      : DEFAULT_SHIPPING;
-  }, [product?.shipping, isObject]);
+  const productShipping = useMemo(
+    () => resolveProductShippingDisplay(product),
+    [
+      product?.category,
+      product?.isObject,
+      product?.collection,
+      product?.collectionId,
+      product?.shipping,
+    ]
+  );
 
   const toggleMobileSection = (key) => {
     setMobileOpenSection((prev) => (prev === key ? null : key));
@@ -2888,7 +2877,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
                   {activeTab === 'shipping' && (
                     <div className="product-tabs__pane">
-                      <ul className="product-tabs__list">
+                      <ul className="product-tabs__list" data-testid="pdp-shipping-list-desktop">
                         {(productShipping || []).map((item, idx) => (
                           <li key={idx} className="product-tabs__list-item">
                             <span className="product-tabs__bullet">&bull;</span>
@@ -2980,7 +2969,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
                   {mobileOpenSection === 'shipping' && (
                     <div className="product-accordion__content">
-                      <ul className="product-tabs__list">
+                      <ul className="product-tabs__list" data-testid="pdp-shipping-list-mobile">
                         {(productShipping || []).map((item, idx) => (
                           <li key={idx} className="product-tabs__list-item">
                             <span className="product-tabs__bullet">&bull;</span>

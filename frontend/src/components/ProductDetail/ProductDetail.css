@@ -1492,6 +1492,11 @@
   color: #444444;
 }
 
+.product-tabs__list-item > span:last-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 .product-tabs__bullet {
   color: #000000;
   font-size: 16px;

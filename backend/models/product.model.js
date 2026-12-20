@@ -1,16 +1,13 @@
 import mongoose from 'mongoose';
+import {
+  VEYN_SELECTS_SHIPPING_POLICY,
+  resolveCollectionShippingPolicy,
+  sanitizeProductShipping,
+} from '../utils/shippingPolicies.js';
 
 export const DEFAULT_PRODUCT_DETAILS = [];
 
-export const DEFAULT_PRODUCT_SHIPPING = [
-  'DELIVERY IN 2–5 WORKING DAYS',
-  'FREE SHIPPING IN SELECTED LOCATIONS',
-  'RETURNS ACCEPTED ONLY FOR DAMAGED OR DEFECTIVE ITEMS',
-  'COMPLETE UNBOXING VIDEO REQUIRED AS PROOF FOR DAMAGE OR DEFECT CLAIMS',
-  'SIZE EXCHANGE AVAILABLE AT ₹150 (EXCHANGE DELIVERY CHARGES INCLUDED)',
-  'ITEM MUST BE RETURNED IN ITS ORIGINAL CONDITION FOR EXCHANGE',
-  'CHECK THE SIZE CHART AND CONFIRM YOUR SIZE BEFORE PURCHASING.',
-];
+export const DEFAULT_PRODUCT_SHIPPING = VEYN_SELECTS_SHIPPING_POLICY;
 
 export const DEFAULT_SELECT_STORY =
   'VEYN SELECTS is an exclusive collection of carefully curated fashion pieces, handpicked to match VEYNCORE’s distinctive style and vision. Each piece is thoughtfully sourced and quality-checked, bringing together unique designs, premium appeal, and everyday comfort. A collection made for those who value individuality, detail, and effortless style.';
@@ -246,7 +243,9 @@ const productSchema = new mongoose.Schema(
     ],
     shipping: {
       type: [String],
-      default: () => [...DEFAULT_PRODUCT_SHIPPING],
+      default() {
+        return resolveCollectionShippingPolicy(this);
+      },
     },
     selectStory: {
       type: String,
@@ -493,9 +492,7 @@ productSchema.pre('save', function (next) {
     this.availableStock = avail;
     this.inStock = avail > 0;
   }
-  if (!this.shipping || this.shipping.length === 0) {
-    this.shipping = [...DEFAULT_PRODUCT_SHIPPING];
-  }
+  this.shipping = sanitizeProductShipping(this.shipping, this);
   const isObjectProduct = Boolean(this.isObject || this.category === 'VEYN-OBJECTS');
   if (!this.selectStory || (isObjectProduct && this.selectStory === DEFAULT_SELECT_STORY)) {
     this.selectStory = isObjectProduct ? DEFAULT_OBJECTS_STORY : DEFAULT_SELECT_STORY;
