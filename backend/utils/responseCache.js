@@ -42,6 +42,8 @@ export function invalidateAllPublicCaches() {
 
 export function invalidateProductRelatedCaches() {
   invalidateCacheByPrefix('products:');
+  invalidateCacheByPrefix('productDetail:');
+  invalidateCacheByPrefix('productHead:');
   invalidateCacheByPrefix('related:');
   invalidateCacheByPrefix('launchSales:');
   invalidateCacheByPrefix('coupons:');

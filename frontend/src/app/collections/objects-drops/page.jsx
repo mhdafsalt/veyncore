@@ -1,10 +1,37 @@
 import React, { Suspense } from 'react';
+import Link from 'next/link';
 import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
 import ObjectsAllDrops from '@/components/ObjectsAllDrops/ObjectsAllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/ObjectsAllDrops/ObjectsAllDrops.css';
 import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
+import { API_BASE_URL } from '@/lib/constants';
+import { optimizeImageUrl } from '@/lib/imageUtils';
+
+export const revalidate = 30;
+
+async function fetchInitialObjectsProducts() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`, {
+        next: { revalidate: 30, tags: ['products'] },
+        signal: AbortSignal.timeout(1500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) return json.data;
+    } catch {
+      // Fallback to client fetch
+    }
+  }
+  return null;
+}
 
 const OBJECTS_DROPS_TITLE = 'VEYN-OBJECTS All Drops | Watches, Shades & Accessories – VEYNCORE';
 const OBJECTS_DROPS_DESC =
@@ -35,7 +62,8 @@ export const metadata = {
   },
 };
 
-function ObjectsDropsFallback() {
+function ObjectsDropsFallback({ initialProducts = null }) {
+  const list = Array.isArray(initialProducts) ? initialProducts.filter((p) => p?.handle) : [];
   return (
     <section className="obj-all">
       <div className="obj-all__container">
@@ -44,13 +72,47 @@ function ObjectsDropsFallback() {
             <h1 className="obj-all__title">OBJECT DROPS</h1>
           </div>
         </div>
-        <ProductGridSkeleton count={12} desktopColumns="4" mobileColumns="2" />
+        {list.length > 0 ? (
+          <div className="obj-all__grid obj-all__grid--4col obj-all__grid--m2col">
+            {list.map((p) => (
+              <article key={p._id || p.handle} className="obj-all-card">
+                <div className="obj-all-card__media">
+                  <Link href={`/products/${p.handle}`} prefetch={false} className="obj-all-card__image-link">
+                    <div className="obj-all-card__image-wrapper">
+                      <img
+                        src={optimizeImageUrl(
+                          p.thumbnail || p.images?.[0] || '/images/hero/hero-card-3.jpg',
+                          500
+                        )}
+                        alt={p.title || p.handle}
+                        width={300}
+                        height={400}
+                        className="obj-all-card__image obj-all-card__image--primary"
+                        loading="lazy"
+                      />
+                    </div>
+                  </Link>
+                </div>
+                <div className="obj-all-card__info">
+                  <h3 className="obj-all-card__title">
+                    <Link href={`/products/${p.handle}`} prefetch={false} className="obj-all-card__title-link">
+                      {p.title}
+                    </Link>
+                  </h3>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <ProductGridSkeleton count={12} desktopColumns="4" mobileColumns="2" />
+        )}
       </div>
     </section>
   );
 }
 
-export default function ObjectsDropsPage() {
+export default async function ObjectsDropsPage() {
+  const initialProducts = await fetchInitialObjectsProducts();
   const schema = buildCollectionPageSchema({
     name: 'VEYN-OBJECTS All Drops',
     url: `${SITE_URL}/collections/objects-drops`,
@@ -72,8 +134,8 @@ export default function ObjectsDropsPage() {
       <StoreHeader initialCategory="VEYN-OBJECTS" />
 
       {/* 2. Collection View */}
-      <Suspense fallback={<ObjectsDropsFallback />}>
-        <ObjectsAllDrops />
+      <Suspense fallback={<ObjectsDropsFallback initialProducts={initialProducts} />}>
+        <ObjectsAllDrops initialProducts={initialProducts} />
       </Suspense>
 
       {/* 3. Footer */}

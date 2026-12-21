@@ -1,39 +1,76 @@
 import { API_BASE_URL } from '@/lib/constants';
 import { isRetiredDemoHandle } from '@/lib/retiredDemoHandles';
 
+export const dynamic = 'force-dynamic';
+
 const BASE_URL = 'https://www.veyncore.in';
 const DEFAULT_COLLECTION_LASTMOD = new Date('2026-12-16T00:00:00.000Z');
 const STATIC_INFO_LASTMOD = new Date('2026-12-01T00:00:00.000Z');
+const SITEMAP_PAGE_SIZE = 500;
+const SITEMAP_MAX_PAGES = 20;
+
+async function fetchPublishedCatalogForSitemap() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+
+  for (const base of candidates) {
+    try {
+      const seenHandles = new Set();
+      const collected = [];
+
+      for (let page = 1; page <= SITEMAP_MAX_PAGES; page++) {
+        const res = await fetch(
+          `${base}/api/products?limit=${SITEMAP_PAGE_SIZE}&page=${page}&view=cards`,
+          {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(4000),
+            headers: { Accept: 'application/json' },
+          }
+        );
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        if (!data?.success || !Array.isArray(data.data)) {
+          break;
+        }
+
+        for (const p of data.data) {
+          const handle = String(p?.handle || '').trim();
+          const lower = handle.toLowerCase();
+          if (!handle || seenHandles.has(lower)) continue;
+          if (isRetiredDemoHandle(lower)) continue;
+          if (p.isDeleted === true || p.isActive === false) continue;
+          if (p.publishStatus && p.publishStatus !== 'published') continue;
+          seenHandles.add(lower);
+          collected.push(p);
+        }
+
+        if (data.data.length < SITEMAP_PAGE_SIZE) {
+          break;
+        }
+      }
+
+      return collected;
+    } catch {
+      // Try next backend base candidate
+    }
+  }
+
+  return [];
+}
 
 /**
  * Dynamic Sitemap Generator for VEYNCORE
  * Serves /sitemap.xml dynamically with canonical domain https://www.veyncore.in
+ * Never caches an empty build-time fallback and paginates past 500 products.
  */
 export default async function sitemap() {
-  let validProducts = [];
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/products?limit=500&view=cards`, {
-      next: { revalidate: 3600 },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        const seenHandles = new Set();
-        validProducts = data.data.filter((p) => {
-          const handle = String(p?.handle || '').trim();
-          const lower = handle.toLowerCase();
-          if (!handle || seenHandles.has(lower)) return false;
-          if (isRetiredDemoHandle(lower)) return false;
-          if (p.isDeleted === true || p.isActive === false) return false;
-          if (p.publishStatus && p.publishStatus !== 'published') return false;
-          seenHandles.add(lower);
-          return true;
-        });
-      }
-    }
-  } catch {
-    // Graceful fallback during offline static build
-  }
+  const validProducts = await fetchPublishedCatalogForSitemap();
 
   const latestDateFor = (predicate) => {
     let maxMs = 0;

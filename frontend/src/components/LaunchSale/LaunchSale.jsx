@@ -448,24 +448,35 @@ export function invalidateLaunchSalesCache() {
  * Main Storefront Launch Sale Collection Component
  * Strict layout and architecture parity with AllDrops
  */
-export default function LaunchSale() {
+export default function LaunchSale({ initialSales = null, initialNowMs = null }) {
   const [saleProducts, setSaleProducts] = useState(() => {
-    if (!Array.isArray(memoryLaunchSales) || Date.now() - lastFetchTime >= CACHE_TTL_MS) {
-      return [];
+    if (Array.isArray(memoryLaunchSales) && Date.now() - lastFetchTime < CACHE_TTL_MS) {
+      const clientNow = Date.now();
+      return memoryLaunchSales.filter(
+        (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > clientNow
+      );
     }
-    const nowMs = Date.now();
-    return memoryLaunchSales.filter(
-      (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > nowMs
-    );
+    if (Array.isArray(initialSales) && initialSales.length > 0) {
+      const refNow = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
+      return initialSales.filter(
+        (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > refNow
+      );
+    }
+    return [];
   });
   const [loading, setLoading] = useState(() => {
-    if (!Array.isArray(memoryLaunchSales) || Date.now() - lastFetchTime >= CACHE_TTL_MS) {
-      return true;
+    if (Array.isArray(memoryLaunchSales) && Date.now() - lastFetchTime < CACHE_TTL_MS) {
+      return memoryLaunchSales.length === 0;
     }
-    return memoryLaunchSales.length === 0;
+    if (Array.isArray(initialSales) && initialSales.length > 0) {
+      return false;
+    }
+    return true;
   });
   const [loadError, setLoadError] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() =>
+    Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+  );
   const abortControllerRef = useRef(null);
 
   const fetchActiveSales = useCallback(async (isManualRefresh = false) => {

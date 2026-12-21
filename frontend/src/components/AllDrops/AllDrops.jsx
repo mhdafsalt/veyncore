@@ -10,7 +10,7 @@ import { SORT_OPTIONS, COLLECTION_PRICE_RANGE } from '@/data/allDropsData';
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -317,7 +317,7 @@ function DropsProductCard({ product }) {
 /**
  * Main ALL DROPS Collection View
  */
-function AllDropsContent() {
+function AllDropsContent({ initialProducts = null }) {
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -325,8 +325,14 @@ function AllDropsContent() {
 
   const [productsList, setProductsList] = useState(() => {
     const cached = getCachedProducts(selectsApiUrl);
-    if (Array.isArray(cached) && cached.length > 0) {
-      return cached.map((p) => ({
+    const seedSource =
+      Array.isArray(cached) && cached.length > 0
+        ? cached
+        : Array.isArray(initialProducts) && initialProducts.length > 0
+        ? initialProducts
+        : null;
+    if (Array.isArray(seedSource) && seedSource.length > 0) {
+      return seedSource.map((p) => ({
         id: p._id || p.id,
         title: p.title,
         handle: p.handle,
@@ -377,8 +383,15 @@ function AllDropsContent() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(() => {
     const cached = getCachedProducts(selectsApiUrl);
-    return !cached || cached.length === 0;
+    const hasSeed = Array.isArray(initialProducts) && initialProducts.length > 0;
+    return (!cached || cached.length === 0) && !hasSeed;
   });
+
+  useEffect(() => {
+    if (Array.isArray(initialProducts) && initialProducts.length > 0) {
+      seedProductsCache(selectsApiUrl, initialProducts);
+    }
+  }, [selectsApiUrl, initialProducts]);
 
   // Reset pagination count immediately whenever category param changes
   const prevCategoryRef = useRef(categoryParam);
@@ -1389,10 +1402,10 @@ export function AllDropsSkeleton() {
   );
 }
 
-export default function AllDrops() {
+export default function AllDrops({ initialProducts = null }) {
   return (
     <Suspense fallback={<AllDropsSkeleton />}>
-      <AllDropsContent />
+      <AllDropsContent initialProducts={initialProducts} />
     </Suspense>
   );
 }

@@ -5,6 +5,33 @@ import LaunchSale from '@/components/LaunchSale/LaunchSale';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/AllDrops/AllDrops.css';
 import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
+import { API_BASE_URL } from '@/lib/constants';
+
+export const revalidate = 15;
+
+async function fetchInitialLaunchSales() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/launch-sales/active`, {
+        next: { revalidate: 15, tags: ['products'] },
+        signal: AbortSignal.timeout(1500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) {
+        return { items: json.data, fetchedAt: Date.now() };
+      }
+    } catch {
+      // Fallback to client fetch
+    }
+  }
+  return null;
+}
 
 const LAUNCH_SALE_TITLE = 'LAUNCH SALE | VEYNCORE – Curated Limited-Time Offers';
 const LAUNCH_SALE_DESC =
@@ -50,7 +77,8 @@ function LaunchSaleFallback() {
   );
 }
 
-export default function LaunchSalePage() {
+export default async function LaunchSalePage() {
+  const initialLaunchData = await fetchInitialLaunchSales();
   const schema = buildCollectionPageSchema({
     name: 'VEYNCORE Launch Sale',
     url: `${SITE_URL}/collections/launch-sale`,
@@ -73,7 +101,10 @@ export default function LaunchSalePage() {
 
       {/* 2. Collection View */}
       <Suspense fallback={<LaunchSaleFallback />}>
-        <LaunchSale />
+        <LaunchSale
+          initialSales={initialLaunchData?.items ?? null}
+          initialNowMs={initialLaunchData?.fetchedAt ?? null}
+        />
       </Suspense>
 
       {/* 3. Footer */}

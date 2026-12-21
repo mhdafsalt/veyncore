@@ -9,7 +9,7 @@ import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer
 import { API_BASE_URL } from '@/lib/constants';
 import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts } from '@/lib/productsApi';
+import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -314,7 +314,7 @@ function ObjectCardItem({ product }) {
 /**
  * Inner Collection Component that consumes URL Search Params
  */
-function ObjectsAllDropsContent() {
+function ObjectsAllDropsContent({ initialProducts = null }) {
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -322,8 +322,14 @@ function ObjectsAllDropsContent() {
 
   const [productsList, setProductsList] = useState(() => {
     const cached = getCachedProducts(objectsApiUrl);
-    if (Array.isArray(cached) && cached.length > 0) {
-      return cached.map((p) => ({
+    const seedSource =
+      Array.isArray(cached) && cached.length > 0
+        ? cached
+        : Array.isArray(initialProducts) && initialProducts.length > 0
+        ? initialProducts
+        : null;
+    if (Array.isArray(seedSource) && seedSource.length > 0) {
+      return seedSource.map((p) => ({
         id: p._id || p.id,
         title: p.title,
         handle: p.handle,
@@ -352,8 +358,15 @@ function ObjectsAllDropsContent() {
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(() => {
     const cached = getCachedProducts(objectsApiUrl);
-    return !cached || cached.length === 0;
+    const hasSeed = Array.isArray(initialProducts) && initialProducts.length > 0;
+    return (!cached || cached.length === 0) && !hasSeed;
   });
+
+  useEffect(() => {
+    if (Array.isArray(initialProducts) && initialProducts.length > 0) {
+      seedProductsCache(objectsApiUrl, initialProducts);
+    }
+  }, [objectsApiUrl, initialProducts]);
 
   // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
@@ -1370,10 +1383,10 @@ export function ObjectsAllDropsSkeleton() {
   );
 }
 
-export default function ObjectsAllDrops() {
+export default function ObjectsAllDrops({ initialProducts = null }) {
   return (
     <Suspense fallback={<ObjectsAllDropsSkeleton />}>
-      <ObjectsAllDropsContent />
+      <ObjectsAllDropsContent initialProducts={initialProducts} />
     </Suspense>
   );
 }

@@ -105,18 +105,22 @@ export const generateUniqueOrderNumber = async (requestedRef = '') => {
  */
 const syncProductSummaryFields = async (productDoc) => {
   if (!productDoc?._id) return null;
-  const summary = computeInventorySummary(productDoc);
-  return Product.updateOne(
+  const result = await Product.updateOne(
     { _id: productDoc._id },
     {
-      $set: {
-        stock: summary.totalPhysicalStock,
-        reservedStock: summary.totalReservedStock,
-        availableStock: summary.totalAvailableStock,
-        inStock: summary.inStock,
-      },
+      $set: (() => {
+        const summary = computeInventorySummary(productDoc);
+        return {
+          stock: summary.totalPhysicalStock,
+          reservedStock: summary.totalReservedStock,
+          availableStock: summary.totalAvailableStock,
+          inStock: summary.inStock,
+        };
+      })(),
     }
   );
+  invalidateProductRelatedCaches();
+  return result;
 };
 
 /**

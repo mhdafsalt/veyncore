@@ -34,6 +34,8 @@ export async function revalidateProductCache(identifiers = []) {
     revalidatePath('/collections/objects-drops');
     revalidatePath('/collections/launch-sale');
     revalidatePath('/veyn-objects');
+    revalidatePath('/sitemap.xml');
+    revalidatePath('/feeds/google.xml');
     return { revalidated: true };
   } catch {
     return { revalidated: false };

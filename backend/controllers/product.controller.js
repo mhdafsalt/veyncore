@@ -911,17 +911,78 @@ export const getRelatedProducts = async (req, res) => {
   }
 };
 
+const HEAD_CHECK_FIELDS = '_id isDeleted isActive publishStatus scheduledPublishAt';
+
+const findSingleProductByParam = async (rawParam, { selectFields = null, lean = true } = {}) => {
+  let decodedParam = rawParam;
+  try {
+    decodedParam = decodeURIComponent(rawParam).trim();
+  } catch (e) {
+    // Keep rawParam if decoding fails
+  }
+
+  const cleanLower = rawParam.toLowerCase();
+  const cleanDecodedLower = decodedParam.toLowerCase();
+  const isHexId = /^[0-9a-f]{24}$/i.test(rawParam);
+
+  const runFindOne = (filter) => {
+    let q = Product.findOne(filter);
+    if (selectFields) q = q.select(selectFields);
+    return lean ? q.lean() : q;
+  };
+
+  const primaryQuery =
+    isHexId && mongoose.Types.ObjectId.isValid(rawParam)
+      ? { $or: [{ _id: rawParam }, { handle: cleanLower }], isDeleted: { $ne: true } }
+      : { handle: cleanLower, isDeleted: { $ne: true } };
+
+  let product = await runFindOne(primaryQuery);
+
+  if (!product && cleanDecodedLower !== cleanLower) {
+    product = await runFindOne({
+      handle: cleanDecodedLower,
+      isDeleted: { $ne: true },
+    });
+  }
+
+  if (!product && !isHexId && mongoose.Types.ObjectId.isValid(decodedParam)) {
+    product = await runFindOne({ _id: decodedParam, isDeleted: { $ne: true } });
+  }
+
+  if (!product) {
+    product = await runFindOne({
+      $or: [
+        { handle: new RegExp(`^${escapeRegex(rawParam)}$`, 'i') },
+        { handle: new RegExp(`^${escapeRegex(decodedParam)}$`, 'i') },
+      ],
+      isDeleted: { $ne: true },
+    });
+  }
+
+  if (!product) {
+    const slugifiedRaw = rawParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+    const slugifiedDecoded = decodedParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+    const titleClean = decodedParam.replace(/[-_]/g, ' ').trim();
+
+    product = await runFindOne({
+      $or: [
+        { handle: slugifiedRaw },
+        { handle: slugifiedDecoded },
+        { title: new RegExp(`^${escapeRegex(titleClean)}$`, 'i') },
+      ],
+      isDeleted: { $ne: true },
+    });
+  }
+
+  return product;
+};
+
 /**
- * GET /api/products/:handleOrId
+ * GET / HEAD /api/products/:handleOrId
  * Retrieve single product by handle or MongoDB _id
  */
 export const getProductByHandleOrId = async (req, res) => {
   try {
-    await connectDB();
-    const now = new Date();
-    // Run scheduled-publication sweep non-blocking; isProductPubliclyVisible enforces scheduled timestamps live
-    publishDueScheduledProducts(now).catch(() => {});
-
     const { handleOrId } = req.params;
 
     if (!handleOrId) {
@@ -931,8 +992,65 @@ export const getProductByHandleOrId = async (req, res) => {
       });
     }
 
-    let product = null;
     const rawParam = String(handleOrId).trim();
+    const cleanLower = rawParam.toLowerCase();
+    const now = new Date();
+
+    // Fast path for Edge middleware HEAD existence checks (no LaunchSale or full-document work)
+    if (req.method === 'HEAD') {
+      const headCacheKey = `productHead:${cleanLower}`;
+      const cachedHead = getCachedResponse(headCacheKey);
+      if (cachedHead === 'found') {
+        res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+        return res.status(200).end();
+      }
+      if (cachedHead === 'missing') {
+        res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).end();
+      }
+
+      await connectDB();
+      const headDoc = await findSingleProductByParam(rawParam, { selectFields: HEAD_CHECK_FIELDS });
+      const existsPublicly = Boolean(headDoc && isProductPubliclyVisible(headDoc, now));
+      setCachedResponse(headCacheKey, existsPublicly ? 'found' : 'missing', 15 * 1000);
+
+      if (!existsPublicly) {
+        res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(404).end();
+      }
+      res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+      return res.status(200).end();
+    }
+
+    // Serve cached full product payload cleanly while keeping activeLaunchSale expiry accurate
+    const detailCacheKey = `productDetail:${cleanLower}`;
+    const cachedDetail = getCachedResponse(detailCacheKey);
+    if (cachedDetail) {
+      let hydratedCached = cachedDetail;
+      if (cachedDetail.activeLaunchSale) {
+        const saleEndMs = new Date(cachedDetail.activeLaunchSale.endDateTime).getTime();
+        if (!Number.isFinite(saleEndMs) || saleEndMs <= now.getTime()) {
+          hydratedCached = { ...cachedDetail, activeLaunchSale: null };
+        } else {
+          hydratedCached = {
+            ...cachedDetail,
+            activeLaunchSale: {
+              ...cachedDetail.activeLaunchSale,
+              remainingMs: Math.max(0, saleEndMs - now.getTime()),
+            },
+          };
+        }
+      }
+      res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+      return res.status(200).json({
+        success: true,
+        data: hydratedCached,
+      });
+    }
+
+    await connectDB();
+    // Run scheduled-publication sweep non-blocking; isProductPubliclyVisible enforces scheduled timestamps live
+    publishDueScheduledProducts(now).catch(() => {});
 
     let decodedParam = rawParam;
     try {
@@ -941,10 +1059,8 @@ export const getProductByHandleOrId = async (req, res) => {
       // Keep rawParam if decoding fails
     }
 
-    const cleanLower = rawParam.toLowerCase();
-    const cleanDecodedLower = decodedParam.toLowerCase();
-
     // 1. Fast Primary Path: resolve product & cached active LaunchSales concurrently (1 DB RTT on fast path)
+    const cleanDecodedLower = decodedParam.toLowerCase();
     const isHexId = /^[0-9a-f]{24}$/i.test(rawParam);
     const primaryQuery =
       isHexId && mongoose.Types.ObjectId.isValid(rawParam)
@@ -955,7 +1071,7 @@ export const getProductByHandleOrId = async (req, res) => {
       Product.findOne(primaryQuery).lean(),
       getActiveLaunchSalesRaw(now).catch(() => []),
     ]);
-    product = primaryProduct;
+    let product = primaryProduct;
 
     if (!product && cleanDecodedLower !== cleanLower) {
       product = await Product.findOne({
@@ -964,39 +1080,12 @@ export const getProductByHandleOrId = async (req, res) => {
       }).lean();
     }
 
-    // 2. Try finding decoded param by MongoDB ObjectId if valid (strictly ensuring not deleted)
-    if (!product && !isHexId && mongoose.Types.ObjectId.isValid(decodedParam)) {
-      product = await Product.findOne({ _id: decodedParam, isDeleted: { $ne: true } }).lean();
-    }
-
-    // 3. Fallback: Case-insensitive regex handle match
     if (!product) {
-      product = await Product.findOne({
-        $or: [
-          { handle: new RegExp(`^${escapeRegex(rawParam)}$`, 'i') },
-          { handle: new RegExp(`^${escapeRegex(decodedParam)}$`, 'i') },
-        ],
-        isDeleted: { $ne: true },
-      }).lean();
-    }
-
-    // 4. Fallback: Try slugified title or direct title match (handles spaces, hyphens, underscores)
-    if (!product) {
-      const slugifiedRaw = rawParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
-      const slugifiedDecoded = decodedParam.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
-      const titleClean = decodedParam.replace(/[-_]/g, ' ').trim();
-
-      product = await Product.findOne({
-        $or: [
-          { handle: slugifiedRaw },
-          { handle: slugifiedDecoded },
-          { title: new RegExp(`^${escapeRegex(titleClean)}$`, 'i') },
-        ],
-        isDeleted: { $ne: true },
-      }).lean();
+      product = await findSingleProductByParam(rawParam);
     }
 
     if (!product || !isProductPubliclyVisible(product, now)) {
+      setCachedResponse(`productHead:${cleanLower}`, 'missing', 15 * 1000);
       res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
       return res.status(404).json({
         success: false,
@@ -1037,6 +1126,9 @@ export const getProductByHandleOrId = async (req, res) => {
     } else {
       prodObj.activeLaunchSale = null;
     }
+
+    setCachedResponse(detailCacheKey, prodObj, 10 * 1000);
+    setCachedResponse(`productHead:${cleanLower}`, 'found', 15 * 1000);
 
     // Revalidate via ETag cleanly so fresh stock/media updates always reflect without blocking 304 checks
     res.set('Cache-Control', 'public, max-age=0, must-revalidate');

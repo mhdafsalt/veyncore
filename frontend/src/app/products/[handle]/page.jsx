@@ -1,4 +1,5 @@
 import React, { cache } from 'react';
+import { unstable_noStore as noStore } from 'next/cache';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import StoreHeader from '@/components/StoreHeader/StoreHeader';
@@ -61,7 +62,7 @@ function buildProductSeoText(product, isObject) {
     : `${product.title} (${subLabel}) from VEYNCORE ${collectionName}. Curated contemporary denim and streetwear in India.${sizeText} Shop online via UPI or Cash on Delivery.`;
 }
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 15;
 export const dynamicParams = true;
 
 /**
@@ -72,19 +73,23 @@ const resolveProduct = cache(async (handle) => {
   if (!handle) return { product: null, isNotFound: true, status: 400 };
 
   const rawHandle = String(handle).trim();
-  const maxAttempts = 2;
-  const delays = [150, 350];
+  const normalizedTag = `product:${rawHandle.toLowerCase()}`;
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 1; attempt <= candidates.length; attempt++) {
+    const base = candidates[attempt - 1];
     try {
-      const normalizedTag = `product:${rawHandle.toLowerCase()}`;
-      const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(rawHandle)}`, {
+      const res = await fetch(`${base}/api/products/${encodeURIComponent(rawHandle)}`, {
         next: { revalidate: 15, tags: ['products', normalizedTag] },
+        signal: AbortSignal.timeout(4500),
       });
 
-      if (res.status === 404) {
-        // Genuine 404: product does not exist in database
-        return { product: null, isNotFound: true, status: 404 };
+      if (res.status === 404 || res.status === 400) {
+        // Genuine 404/400: do not retry permanent client/missing status
+        return { product: null, isNotFound: res.status === 404, status: res.status };
       }
 
       if (res.ok) {
@@ -93,57 +98,87 @@ const resolveProduct = cache(async (handle) => {
           return { product: json.data, isNotFound: false, status: 200 };
         }
       }
+    } catch {
+      // Transient network/timeout: try fallback or one brief backoff retry on single-base config
+    }
 
-      // If status is 503 (database cold start) or temporary server delay, wait and retry
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, delays[attempt - 1]));
-      }
-    } catch (e) {
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, delays[attempt - 1]));
+    if (candidates.length === 1) {
+      await new Promise((r) => setTimeout(r, 150));
+      try {
+        const retryRes = await fetch(`${base}/api/products/${encodeURIComponent(rawHandle)}`, {
+          next: { revalidate: 15, tags: ['products', normalizedTag] },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (retryRes.status === 404 || retryRes.status === 400) {
+          return { product: null, isNotFound: retryRes.status === 404, status: retryRes.status };
+        }
+        if (retryRes.ok) {
+          const json = await retryRes.json();
+          if (json.success && json.data) {
+            return { product: json.data, isNotFound: false, status: 200 };
+          }
+        }
+      } catch {
+        // Fall through to temporary server error recovery
       }
     }
   }
 
-  // All retries failed due to temporary server/network delay, NOT a 404
+  // Temporary server/network delay, NOT a 404
   return { product: null, isNotFound: false, isServerError: true, status: 503 };
 });
 
 /**
- * Helper to resolve active launch sale from backend with retry and request caching
+ * Helper to resolve active launch sale from backend only when omitted from product payload
  */
 const resolveActiveLaunchSale = cache(async (handleOrId) => {
   if (!handleOrId) return null;
-  const maxAttempts = 2;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const normalizedSaleTag = `product:${String(handleOrId).toLowerCase()}`;
-      const res = await fetch(`${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(handleOrId)}`, {
-        next: { revalidate: 15, tags: ['products', normalizedSaleTag] },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.hasActiveSale && json.data) {
-          return json.data;
-        }
-        return null;
-      }
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 150));
-      }
-    } catch (e) {
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 150));
+  try {
+    const normalizedSaleTag = `product:${String(handleOrId).toLowerCase()}`;
+    const res = await fetch(`${API_BASE_URL}/api/launch-sales/product/${encodeURIComponent(handleOrId)}`, {
+      next: { revalidate: 15, tags: ['products', normalizedSaleTag] },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.hasActiveSale && json.data) {
+        return json.data;
       }
     }
+  } catch {
+    // Non-fatal fallback
   }
   return null;
 });
 
 /**
- * Generate Static Params for Next.js prerendering (Dynamic resolution on demand)
+ * Optional Static Params warmup for published products without failing offline builds.
+ * Newly published products still resolve cleanly on demand via dynamicParams = true.
  */
 export async function generateStaticParams() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/products?limit=100&view=cards`, {
+        signal: AbortSignal.timeout(1200),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+        return json.data
+          .map((p) => String(p?.handle || '').trim())
+          .filter(Boolean)
+          .slice(0, 100)
+          .map((handle) => ({ handle }));
+      }
+    } catch {
+      // Offline build or timeout: return [] gracefully
+    }
+  }
   return [];
 }
 
@@ -196,6 +231,8 @@ export async function generateMetadata({ params }) {
       title: `${product.title} | VEYNCORE`,
       url: canonicalUrl,
       siteName: 'VEYNCORE',
+      locale: 'en_IN',
+      type: 'website',
       description: `${product.title} — Rs. ${activePrice}.00 at VEYNCORE (${isObject ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'}).`,
       images: [
         {
@@ -235,6 +272,8 @@ export default async function ProductDetailPage({ params }) {
   }
 
   if (isServerError || !product) {
+    // Prevent ISR from caching a temporary 503 recovery view
+    noStore();
     return (
       <main className="product-page-wrapper">
         <StoreHeader initialCategory="VEYN-SELECTS" />

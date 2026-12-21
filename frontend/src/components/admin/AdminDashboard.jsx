@@ -1055,6 +1055,7 @@ export default function AdminDashboard() {
       if (res.ok && data.success) {
         invalidateCachedProduct();
         invalidateProductsCache();
+        revalidateProductCache([product.handle, product._id, data.data?.handle, data.data?._id]).catch(() => {});
         showToast(
           `Product marked as ${nextInStock ? `IN STOCK (${nextStock})` : 'SOLD OUT'}.`,
           'success'
@@ -1091,6 +1092,11 @@ export default function AdminDashboard() {
         invalidateCachedProduct();
         invalidateProductsCache();
         invalidateLaunchSalesCache();
+        revalidateProductCache([
+          payload?.productId,
+          data.data?.productId?.handle,
+          data.data?.productId?._id,
+        ]).catch(() => {});
         showToast('Launch sale product added successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -1116,6 +1122,11 @@ export default function AdminDashboard() {
         invalidateCachedProduct();
         invalidateProductsCache();
         invalidateLaunchSalesCache();
+        revalidateProductCache([
+          payload?.productId,
+          data.data?.productId?.handle,
+          data.data?.productId?._id,
+        ]).catch(() => {});
         showToast('Launch sale updated successfully.', 'success');
         fetchLaunchSales();
       } else {
@@ -1139,6 +1150,10 @@ export default function AdminDashboard() {
         invalidateCachedProduct();
         invalidateProductsCache();
         invalidateLaunchSalesCache();
+        revalidateProductCache([
+          data.data?.productId?.handle,
+          data.data?.productId?._id,
+        ]).catch(() => {});
         showToast(data.message || 'Launch sale status updated.', 'success');
         fetchLaunchSales();
       } else {
@@ -1161,6 +1176,7 @@ export default function AdminDashboard() {
         invalidateCachedProduct();
         invalidateProductsCache();
         invalidateLaunchSalesCache();
+        revalidateProductCache([]).catch(() => {});
         showToast('Launch sale entry removed. Product preserved in catalog.', 'success');
         fetchLaunchSales();
       } else {
@@ -1719,6 +1735,7 @@ export default function AdminDashboard() {
         if (res.ok && data.success) {
           invalidateCachedProduct();
           invalidateProductsCache();
+          revalidateProductCache([id]).catch(() => {});
           showToast('Product deleted from inventory.', 'success');
           fetchProducts();
           fetchOverview();

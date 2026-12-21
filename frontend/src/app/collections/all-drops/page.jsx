@@ -1,10 +1,37 @@
 import React, { Suspense } from 'react';
+import Link from 'next/link';
 import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
 import AllDrops from '@/components/AllDrops/AllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/AllDrops/AllDrops.css';
 import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
+import { API_BASE_URL } from '@/lib/constants';
+import { optimizeImageUrl } from '@/lib/imageUtils';
+
+export const revalidate = 30;
+
+async function fetchInitialSelectsProducts() {
+  const candidates = [API_BASE_URL];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    candidates.push('https://api.veyncore.in');
+  }
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/products?category=VEYN-SELECTS&limit=100&view=cards`, {
+        next: { revalidate: 30, tags: ['products'] },
+        signal: AbortSignal.timeout(1500),
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) return json.data;
+    } catch {
+      // Fallback to client fetch
+    }
+  }
+  return null;
+}
 
 const ALL_DROPS_TITLE = 'VEYN-SELECTS All Drops | Curated Denim & Clothing – VEYNCORE';
 const ALL_DROPS_DESC =
@@ -35,7 +62,8 @@ export const metadata = {
   },
 };
 
-function AllDropsFallback() {
+function AllDropsFallback({ initialProducts = null }) {
+  const list = Array.isArray(initialProducts) ? initialProducts.filter((p) => p?.handle) : [];
   return (
     <div className="all-drops">
       <div className="all-drops__container">
@@ -44,13 +72,45 @@ function AllDropsFallback() {
             <h1 className="all-drops__title">ALL DROPS</h1>
           </div>
         </div>
-        <ProductGridSkeleton count={12} desktopColumns="4" mobileColumns="2" />
+        {list.length > 0 ? (
+          <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
+            {list.map((p) => (
+              <article key={p._id || p.handle} className="all-drops-card">
+                <div className="all-drops-card__media">
+                  <Link href={`/products/${p.handle}`} prefetch={false} className="all-drops-card__image-link">
+                    <div className="all-drops-card__image-wrapper">
+                      <img
+                        src={optimizeImageUrl(
+                          p.thumbnail || p.images?.[0] || '/images/products/artic-blue-wide.jpg',
+                          500
+                        )}
+                        alt={p.title || p.handle}
+                        width={300}
+                        height={400}
+                        className="all-drops-card__image all-drops-card__image--primary"
+                        loading="lazy"
+                      />
+                    </div>
+                  </Link>
+                </div>
+                <div className="all-drops-card__info">
+                  <Link href={`/products/${p.handle}`} prefetch={false} className="all-drops-card__title-link">
+                    <h2 className="all-drops-card__title">{p.title}</h2>
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <ProductGridSkeleton count={12} desktopColumns="4" mobileColumns="2" />
+        )}
       </div>
     </div>
   );
 }
 
-export default function AllDropsPage() {
+export default async function AllDropsPage() {
+  const initialProducts = await fetchInitialSelectsProducts();
   const schema = buildCollectionPageSchema({
     name: 'VEYN-SELECTS All Drops',
     url: `${SITE_URL}/collections/all-drops`,
@@ -72,8 +132,8 @@ export default function AllDropsPage() {
       <StoreHeader initialCategory="VEYN-SELECTS" />
 
       {/* 2. Collection View */}
-      <Suspense fallback={<AllDropsFallback />}>
-        <AllDrops />
+      <Suspense fallback={<AllDropsFallback initialProducts={initialProducts} />}>
+        <AllDrops initialProducts={initialProducts} />
       </Suspense>
 
       {/* 3. Footer */}

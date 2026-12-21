@@ -502,8 +502,8 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     setCurrentImageIndex(0);
   }, [productKey]);
 
-  // Preload & async-decode strictly the adjacent gallery slides (prev + next) so swipes feel instant
-  // without downloading every image in the gallery upfront.
+  // Preload & async-decode adjacent gallery slides without competing with the initial LCP image.
+  // On initial view (index 0, lightbox closed), defer preloading to browser idle / after first paint.
   useEffect(() => {
     const total = images.length;
     if (total <= 1) return undefined;
@@ -512,13 +512,26 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     const prevIdx = safeImageIndex === 0 ? total - 1 : safeImageIndex - 1;
     const nextIdx = (safeImageIndex + 1) % total;
 
-    if (isLightboxOpen) {
-      preloadGalleryIndex(safeImageIndex, 1600, true);
+    const runPreload = () => {
+      if (isLightboxOpen) {
+        preloadGalleryIndex(safeImageIndex, 1600, true);
+      }
+      preloadGalleryIndex(nextIdx, targetWidth, isLightboxOpen || safeImageIndex > 0);
+      if (prevIdx !== nextIdx) {
+        preloadGalleryIndex(prevIdx, targetWidth, false);
+      }
+    };
+
+    if (!isLightboxOpen && safeImageIndex === 0 && typeof window !== 'undefined') {
+      if (typeof window.requestIdleCallback === 'function') {
+        const idleId = window.requestIdleCallback(runPreload, { timeout: 900 });
+        return () => window.cancelIdleCallback?.(idleId);
+      }
+      const timerId = setTimeout(runPreload, 350);
+      return () => clearTimeout(timerId);
     }
-    preloadGalleryIndex(nextIdx, targetWidth, true);
-    if (prevIdx !== nextIdx) {
-      preloadGalleryIndex(prevIdx, targetWidth, false);
-    }
+
+    runPreload();
     return undefined;
   }, [safeImageIndex, images.length, isLightboxOpen, preloadGalleryIndex]);
 
@@ -1147,10 +1160,13 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   const mainImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 960);
   const mainImageSrcSet = useMemo(() => {
     if (isActiveGif || isActiveVideo || !activeMediaUrl) return undefined;
-    const w640 = optimizeImageUrl(activeMediaUrl, 640);
+    const w480 = optimizeImageUrl(activeMediaUrl, 480);
+    const w750 = optimizeImageUrl(activeMediaUrl, 750);
     const w960 = optimizeImageUrl(activeMediaUrl, 960);
     const w1200 = optimizeImageUrl(activeMediaUrl, 1200);
-    return w640 !== w960 ? `${w640} 640w, ${w960} 960w, ${w1200} 1200w` : undefined;
+    return w750 !== w960
+      ? `${w480} 480w, ${w750} 750w, ${w960} 960w, ${w1200} 1200w`
+      : undefined;
   }, [isActiveGif, isActiveVideo, activeMediaUrl]);
   const lightboxImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600);
 
@@ -1356,7 +1372,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                   className="product-gallery__arrow product-gallery__arrow--prev"
                   onMouseEnter={() => {
                     const prevIdx = safeImageIndex === 0 ? images.length - 1 : safeImageIndex - 1;
-                    preloadGalleryIndex(prevIdx, 1200, true);
+                    preloadGalleryIndex(prevIdx, 960, true);
                   }}
                   onClick={handlePrevImage}
                   aria-label="Previous product image"
@@ -1370,7 +1386,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                   className="product-gallery__arrow product-gallery__arrow--next"
                   onMouseEnter={() => {
                     const nextIdx = (safeImageIndex + 1) % images.length;
-                    preloadGalleryIndex(nextIdx, 1200, true);
+                    preloadGalleryIndex(nextIdx, 960, true);
                   }}
                   onClick={handleNextImage}
                   aria-label="Next product image"
@@ -3166,7 +3182,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         }}
                         onMouseEnter={() => {
                           setCachedProduct(rel.handle, rel);
-                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 1200));
+                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 960));
                         }}
                       >
                         {rel.title}
