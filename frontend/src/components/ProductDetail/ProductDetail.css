@@ -34,8 +34,14 @@
   min-height: 100vh;
   background-color: #ffffff;
   color: #111111;
-  padding-bottom: 80px;
+  padding-bottom: 28px;
   border-bottom: none !important;
+}
+
+@media (max-width: 768px) {
+  .product-page {
+    padding-bottom: 16px;
+  }
 }
 
 /* Remove bottom dividing line on product details page */
