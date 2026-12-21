@@ -15,6 +15,13 @@ const app = express();
 
 // Trust reverse proxy hops (e.g. Vercel, AWS) so rate-limiter and req.ip accurately read real client IP
 app.set('trust proxy', 1);
+
+// Prevent search engines from indexing backend API responses while allowing crawling to read this directive
+app.use((_req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
 app.use(createCompressionMiddleware({ threshold: 1024 }));
 
 // Baseline Security Headers via Helmet
