@@ -14,6 +14,45 @@ import './Navbar.css';
 
 const searchQueryCache = new Map();
 
+function formatQuickLinkLabel(tag) {
+  return String(tag || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function SearchQuickLinks({ tags, centered = false, onSelect }) {
+  return (
+    <div className={`navbar__search-tags ${centered ? 'navbar__search-tags--centered' : ''}`}>
+      {tags.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          className="navbar__search-tag"
+          onClick={() => onSelect(tag)}
+        >
+          <svg
+            className="navbar__search-tag-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+            <polyline points="16 7 22 7 22 13" />
+          </svg>
+          <span>{formatQuickLinkLabel(tag)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCategory }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -983,18 +1022,7 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
               {popularTags.length > 0 && (
                 <div className="navbar__search-popular-wrap">
                   <p className="navbar__search-section-title">Popular Searches</p>
-                  <div className="navbar__search-tags">
-                    {popularTags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className="navbar__search-tag"
-                        onClick={() => handleTagClick(tag)}
-                      >
-                        {tag}
-                      </button>
-                    ))}
-                  </div>
+                  <SearchQuickLinks tags={popularTags} onSelect={handleTagClick} />
                 </div>
               )}
 
@@ -1119,18 +1147,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
               <p className="navbar__search-no-results-hint">
                 Try searching fits, categories, or select from popular tags:
               </p>
-              <div className="navbar__search-tags navbar__search-tags--centered">
-                {popularTags.slice(0, 6).map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    className="navbar__search-tag"
-                    onClick={() => handleTagClick(tag)}
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+              <SearchQuickLinks
+                tags={popularTags.slice(0, 6)}
+                centered
+                onSelect={handleTagClick}
+              />
             </div>
           )}
         </div>
