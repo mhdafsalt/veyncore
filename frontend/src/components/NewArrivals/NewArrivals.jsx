@@ -7,8 +7,8 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -149,10 +149,18 @@ function ProductCard({
           prefetch={false}
           className="product-card__link"
           aria-label={product.title}
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <div className="product-card__image-container">
@@ -305,10 +313,18 @@ function ProductCard({
           href={`/products/${product.handle}`}
           prefetch={false}
           className="product-card__title-link"
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <h3 className="product-card__title">{product.title}</h3>
@@ -347,6 +363,7 @@ export default function NewArrivals({
     seedProductsCache(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, ssrProducts);
   }
 
+  const router = useRouter();
   const sectionRef = useRef(null);
   const readyNotifiedRef = useRef(false);
   const [inView, setInView] = useState(false);
@@ -459,6 +476,12 @@ export default function NewArrivals({
       controller.abort();
     };
   }, [shouldFetch, onDataReady]);
+
+  const firstProductHandle = products[0]?.handle || '';
+  useEffect(() => {
+    if (!firstProductHandle) return undefined;
+    return prefetchProductRouteShell(router, firstProductHandle);
+  }, [router, firstProductHandle]);
 
   if (!isLoading && (!products || products.length === 0)) {
     return null;

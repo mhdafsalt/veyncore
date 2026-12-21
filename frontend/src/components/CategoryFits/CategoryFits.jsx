@@ -7,8 +7,8 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
@@ -142,6 +142,10 @@ function FitProductCard({
   };
 
   const displaySizes = getProductDisplaySizes(product);
+  useEffect(() => {
+    if (!product?.handle) return undefined;
+    return prefetchProductRouteShell(router, product.handle);
+  }, [router, product?.handle]);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
   const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
@@ -155,10 +159,18 @@ function FitProductCard({
           prefetch={false}
           className="fit-card__link"
           aria-label={product.title}
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <div className="fit-card__image-container">
@@ -300,10 +312,18 @@ function FitProductCard({
           href={`/products/${product.handle}`}
           prefetch={false}
           className="fit-card__title-link"
-          onMouseEnter={() => {
-            setCachedProduct(product.handle, product);
-            prefetchProductOnHover(router, `/products/${product.handle}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <h3 className="fit-card__title">{product.title}</h3>

@@ -7,8 +7,8 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
@@ -139,6 +139,11 @@ function ObjectProductCard({
   };
 
   const displaySizes = getProductDisplaySizes(product);
+  useEffect(() => {
+    const targetHandle = product?.handle || product?.id;
+    if (!targetHandle) return undefined;
+    return prefetchProductRouteShell(router, targetHandle);
+  }, [router, product?.handle, product?.id]);
   const invSummary = computeInventorySummary(product);
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
   const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
@@ -150,10 +155,18 @@ function ObjectProductCard({
           href={`/products/${product.handle || product.id}`}
           prefetch={false}
           className="obj-drop-card__link"
-          onMouseEnter={() => {
-            setCachedProduct(product.handle || product.id, product);
-            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+              previewSrc,
+            });
           }}
         >
           <div className="obj-drop-card__image-container">
@@ -288,10 +301,18 @@ function ObjectProductCard({
           href={`/products/${product.handle || product.id}`}
           prefetch={false}
           className="obj-drop-card__title-link"
-          onMouseEnter={() => {
-            setCachedProduct(product.handle || product.id, product);
-            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
-            preloadProductImage(optimizeImageUrl(images[0], 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+              previewSrc,
+            });
           }}
         >
           <h3 className="obj-drop-card__title">{product.title}</h3>

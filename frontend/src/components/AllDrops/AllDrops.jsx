@@ -12,6 +12,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
@@ -81,6 +82,11 @@ function DropsProductCard({ product }) {
   const isAllSoldOut = !invSummary.inStock || invSummary.totalAvailableStock <= 0;
   const displayBadge = resolveCardDisplayBadge(product.badge, isAllSoldOut);
 
+  useEffect(() => {
+    if (!product?.handle) return undefined;
+    return prefetchProductRouteShell(router, product.handle);
+  }, [router, product?.handle]);
+
   const showHoverSecondImage = isHovered && images.length > 1 && currentImageIdx === 0;
   const activeDotIndex = showHoverSecondImage ? 1 : currentImageIdx;
 
@@ -104,8 +110,19 @@ function DropsProductCard({ product }) {
           className="all-drops-card__image-link"
           aria-label={product.title}
           onClick={handleImageLinkClick}
-          onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
-          onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, images[0], {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle, product, images[0], {
+              previewSrc,
+            });
+          }}
         >
           <div className="all-drops-card__image-wrapper">
             <img
@@ -289,8 +306,19 @@ function DropsProductCard({ product }) {
             href={`/products/${product.handle}`}
             prefetch={false}
             className="all-drops-card__title-link"
-            onPointerDown={() => warmProductNavigation(router, product.handle, product, images[0], { prefetchRoute: false })}
-            onMouseEnter={() => warmProductNavigation(router, product.handle, product, images[0])}
+            onPointerDown={(e) => {
+              const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+              warmProductNavigation(router, product.handle, product, images[0], {
+                onIntent: true,
+                previewSrc,
+              });
+            }}
+            onMouseEnter={(e) => {
+              const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+              warmProductNavigation(router, product.handle, product, images[0], {
+                previewSrc,
+              });
+            }}
           >
             {product.title}
           </Link>

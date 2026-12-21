@@ -9,6 +9,7 @@ import { fetchProducts } from '@/lib/productsApi';
 import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct } from '@/lib/productCache';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { API_BASE_URL } from '@/lib/constants';
 import './Navbar.css';
 
@@ -1036,6 +1037,21 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                         href={product.href}
                         prefetch={false}
                         className="navbar__search-product-card"
+                        onPointerDown={(e) => {
+                          const handle = String(product.href || '').replace(/^\/products\//, '');
+                          const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                          warmProductNavigation(router, handle, null, product.image, {
+                            onIntent: true,
+                            previewSrc,
+                          });
+                        }}
+                        onMouseEnter={(e) => {
+                          const handle = String(product.href || '').replace(/^\/products\//, '');
+                          const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                          warmProductNavigation(router, handle, null, product.image, {
+                            previewSrc,
+                          });
+                        }}
                         onClick={() => setIsSearchOpen(false)}
                       >
                         <div className="navbar__search-product-image-wrap">
@@ -1094,6 +1110,21 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     href={product.href}
                     prefetch={false}
                     className="navbar__search-product-card"
+                    onPointerDown={(e) => {
+                      const handle = String(product.href || '').replace(/^\/products\//, '');
+                      const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                      warmProductNavigation(router, handle, null, product.image, {
+                        onIntent: true,
+                        previewSrc,
+                      });
+                    }}
+                    onMouseEnter={(e) => {
+                      const handle = String(product.href || '').replace(/^\/products\//, '');
+                      const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                      warmProductNavigation(router, handle, null, product.image, {
+                        previewSrc,
+                      });
+                    }}
                     onClick={() => setIsSearchOpen(false)}
                   >
                     <div className="navbar__search-product-image-wrap">

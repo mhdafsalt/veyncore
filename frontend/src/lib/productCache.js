@@ -7,8 +7,10 @@
 
 const memoryCache = new Map();
 const preloadedImages = new Set();
+const previewImageCache = new Map();
 const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL to ensure freshness
 const MAX_CACHE_ENTRIES = 100;
+const MAX_PREVIEW_ENTRIES = 100;
 
 /**
  * Store a product object in memory with timestamp
@@ -63,10 +65,43 @@ export function invalidateCachedProduct(handleOrId = null) {
   if (!handleOrId) {
     memoryCache.clear();
     preloadedImages.clear();
+    previewImageCache.clear();
     return;
   }
   const key = String(handleOrId).trim().toLowerCase();
   memoryCache.delete(key);
+  previewImageCache.delete(key);
+}
+
+/**
+ * Record the exact rendered card image URL (`img.currentSrc`) for a product handle
+ * or source media URL so the PDP gallery can display that already-cached bitmap at Frame 0
+ * while the higher-resolution PDP asset finishes loading.
+ */
+export function setCachedPreviewImage(keyOrUrl, renderedUrl) {
+  if (typeof window === 'undefined' || !keyOrUrl || !renderedUrl) return;
+  const key = String(keyOrUrl).trim().toLowerCase();
+  const val = String(renderedUrl).trim();
+  if (!key || !val) return;
+
+  while (previewImageCache.size >= MAX_PREVIEW_ENTRIES) {
+    const oldestKey = previewImageCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    previewImageCache.delete(oldestKey);
+  }
+  previewImageCache.set(key, val);
+}
+
+export function getCachedPreviewImage(...keysOrUrls) {
+  if (typeof window === 'undefined') return '';
+  for (const candidate of keysOrUrls) {
+    if (!candidate) continue;
+    const key = String(candidate).trim().toLowerCase();
+    if (!key) continue;
+    const hit = previewImageCache.get(key);
+    if (hit) return hit;
+  }
+  return '';
 }
 
 /**

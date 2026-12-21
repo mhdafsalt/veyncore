@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { setCachedProduct, setCachedPreviewImage, preloadProductImage } from '@/lib/productCache';
+import { prefetchProductOnHover, prefetchProductOnIntent } from '@/lib/routePrefetch';
 
 const TOUCH_SYNTHETIC_MOUSE_GUARD_MS = 900;
 const POST_SWIPE_CLICK_GUARD_MS = 350;
@@ -249,17 +249,33 @@ export function useTouchSafeCardGallery({ imagesCount = 1, enableSwipe = false }
 }
 
 /**
- * Seeds client product cache, prefetches Next.js route on hover devices, and warms the exact
- * 960px primary PDP image URL without over-fetching unrelated products.
+ * Seeds client product cache + already-cached card preview bitmap, prefetches Next.js route
+ * immediately on explicit intent or hover devices, and warms the single 960px primary PDP image.
  */
-export function warmProductNavigation(router, handle, product, primaryImageUrl, { prefetchRoute = true } = {}) {
+export function warmProductNavigation(
+  router,
+  handle,
+  product,
+  primaryImageUrl,
+  { prefetchRoute = true, onIntent = false, previewSrc = '' } = {}
+) {
   const cleanHandle = String(handle || '').trim();
   if (!cleanHandle) return;
   if (product) {
     setCachedProduct(cleanHandle, product);
   }
+  if (previewSrc) {
+    setCachedPreviewImage(cleanHandle, previewSrc);
+    if (primaryImageUrl) {
+      setCachedPreviewImage(primaryImageUrl, previewSrc);
+    }
+  }
   if (prefetchRoute && router) {
-    prefetchProductOnHover(router, `/products/${cleanHandle}`);
+    if (onIntent) {
+      prefetchProductOnIntent(router, `/products/${cleanHandle}`);
+    } else {
+      prefetchProductOnHover(router, `/products/${cleanHandle}`);
+    }
   }
   if (primaryImageUrl) {
     preloadProductImage(optimizeImageUrl(primaryImageUrl, 960));

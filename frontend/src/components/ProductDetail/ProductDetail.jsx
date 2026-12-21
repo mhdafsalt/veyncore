@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { API_BASE_URL } from '@/lib/constants';
 import { trackWhatsAppClick } from '@/lib/trackWhatsApp';
@@ -12,8 +13,14 @@ import { DEFAULT_SELECT_STORY, DEFAULT_DETAILS } from '@/data/productsData';
 import { OBJECTS_BRAND_STORY, OBJECTS_DETAILS } from '@/data/objectsData';
 import { resolveProductShippingDisplay } from '@/lib/shippingPolicies';
 import { optimizeImageUrl, isGifUrl, isMp4Url, getProductMediaType } from '@/lib/imageUtils';
-import { setCachedProduct, getCachedProduct, preloadProductImage } from '@/lib/productCache';
+import {
+  setCachedProduct,
+  getCachedProduct,
+  preloadProductImage,
+  getCachedPreviewImage,
+} from '@/lib/productCache';
 import { fetchProducts, getCachedProducts } from '@/lib/productsApi';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { filterAndRankRelatedProducts } from '@/lib/categoryFilterUtils';
 import {
   prepareYmalForwardNavigation,
@@ -176,6 +183,28 @@ const StructuredDescription = ({ text }) => {
 
 const EMPTY_ARRAY = [];
 
+const PDP_CRITICAL_LAYOUT_CSS = `
+:where(.product-page){width:100%;min-height:100vh;background-color:#ffffff;color:#111111;padding-bottom:28px;}
+:where(.product-page__container){max-width:1360px;margin:0 auto;padding:0 24px;box-sizing:border-box;}
+:where(.product-layout){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:56px;align-items:start;padding-top:24px;}
+:where(.product-layout__media,.product-layout__info){width:100%;min-width:0;}
+:where(.product-gallery){position:sticky;top:calc(var(--navbar-height,56px) + var(--maincat-height,44px) + var(--subcat-height,41px) + 12px);display:flex;flex-direction:column;gap:16px;}
+:where(.product-gallery__viewer){position:relative;width:100%;aspect-ratio:3/4;background-color:#f6f6f6;border-radius:4px;overflow:hidden;}
+:where(.product-gallery__shimmer){position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,#f6f6f6 25%,#ececec 50%,#f6f6f6 75%);background-size:200% 100%;pointer-events:none;}
+:where(.product-gallery__badge){position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;background-color:#000000;color:#ffffff;font-size:10px;font-weight:700;line-height:1;border-radius:2px;}
+:where(.product-gallery__counter){position:absolute;top:14px;right:14px;z-index:4;background-color:rgba(0,0,0,0.76);color:#ffffff;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;}
+:where(.product-gallery__mobile-share-btn){display:none;}
+:where(.product-details){display:flex;flex-direction:column;}
+:where(.product-details__vendor){font-size:13px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#111111;margin-bottom:8px;}
+:where(.product-details__title){font-size:26px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#000000;line-height:1.25;margin:0 0 14px;}
+:where(.product-details__pricing){display:flex;align-items:baseline;flex-wrap:nowrap;gap:12px;margin-bottom:20px;white-space:nowrap;}
+:where(.product-details__sale-price){font-size:20px;font-weight:700;color:#000000;letter-spacing:0.02em;white-space:nowrap;}
+:where(.product-details__compare-price){font-size:15px;color:#888888;text-decoration:line-through;white-space:nowrap;}
+@media (max-width:991px){:where(.product-layout){grid-template-columns:1fr;gap:36px;}}
+@media (min-width:1200px){:where(.product-details__title){font-size:30px;}}
+@media (max-width:768px){:where(.product-page){padding-bottom:16px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:#ffffff;color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
+`;
+
 const RELATED_PRODUCTS_LIMIT = 4;
 
 const isRelatedCandidateAvailable = (cand) => {
@@ -272,6 +301,7 @@ const lockPageScroll = () => {
  */
 const ProductGallerySection = React.memo(function ProductGallerySection({
   productKey,
+  productHandle,
   productTitle,
   productBadge,
   isAllSoldOut = false,
@@ -297,6 +327,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   const touchStartYRef = useRef(null);
   const inlineMultiTouchAtRef = useRef(0);
   const galleryViewerRef = useRef(null);
+  const mainImgRef = useRef(null);
   const galleryVideoRef = useRef(null);
   const lightboxVideoRef = useRef(null);
   const lightboxModalRef = useRef(null);
@@ -312,6 +343,8 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   const [failedMediaUrls, setFailedMediaUrls] = useState([]);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isGalleryVideoLoading, setIsGalleryVideoLoading] = useState(false);
+  const [mainImageReady, setMainImageReady] = useState(false);
+  const [dismissedPreviewKey, setDismissedPreviewKey] = useState('');
 
   const clearVideoLoading = useCallback(() => {
     if (videoLoadingTimerRef.current) {
@@ -502,11 +535,14 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     setCurrentImageIndex(0);
   }, [productKey]);
 
-  // Preload & async-decode adjacent gallery slides without competing with the initial LCP image.
-  // On initial view (index 0, lightbox closed), defer preloading to browser idle / after first paint.
+  // Preload & async-decode adjacent gallery slides ONLY after primary image is ready
+  // so slide preloads never steal Slow-4G bandwidth from the initial hero image.
   useEffect(() => {
     const total = images.length;
     if (total <= 1) return undefined;
+    if (!isLightboxOpen && safeImageIndex === 0 && !mainImageReady) {
+      return undefined;
+    }
 
     const targetWidth = isLightboxOpen ? 1600 : 960;
     const prevIdx = safeImageIndex === 0 ? total - 1 : safeImageIndex - 1;
@@ -527,13 +563,13 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
         const idleId = window.requestIdleCallback(runPreload, { timeout: 900 });
         return () => window.cancelIdleCallback?.(idleId);
       }
-      const timerId = setTimeout(runPreload, 350);
+      const timerId = setTimeout(runPreload, 250);
       return () => clearTimeout(timerId);
     }
 
     runPreload();
     return undefined;
-  }, [safeImageIndex, images.length, isLightboxOpen, preloadGalleryIndex]);
+  }, [safeImageIndex, images.length, isLightboxOpen, mainImageReady, preloadGalleryIndex]);
 
   // Autoplay active gallery MP4 & pause videos when switching slides, toggling lightbox, leaving tab, or scrolling out of view
   useEffect(() => {
@@ -1158,17 +1194,62 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   }, [images.length, safeImageIndex, preloadGalleryIndex]);
 
   const mainImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 960);
+  const mobileImageSrcSet = useMemo(() => {
+    if (isActiveGif || isActiveVideo || !activeMediaUrl) return undefined;
+    const w480 = optimizeImageUrl(activeMediaUrl, 480);
+    const w960 = optimizeImageUrl(activeMediaUrl, 960);
+    return w480 !== w960 ? `${w480} 480w, ${w960} 960w` : undefined;
+  }, [isActiveGif, isActiveVideo, activeMediaUrl]);
   const mainImageSrcSet = useMemo(() => {
     if (isActiveGif || isActiveVideo || !activeMediaUrl) return undefined;
     const w480 = optimizeImageUrl(activeMediaUrl, 480);
-    const w750 = optimizeImageUrl(activeMediaUrl, 750);
     const w960 = optimizeImageUrl(activeMediaUrl, 960);
     const w1200 = optimizeImageUrl(activeMediaUrl, 1200);
-    return w750 !== w960
-      ? `${w480} 480w, ${w750} 750w, ${w960} 960w, ${w1200} 1200w`
+    return w480 !== w960
+      ? `${w480} 480w, ${w960} 960w, ${w1200} 1200w`
       : undefined;
   }, [isActiveGif, isActiveVideo, activeMediaUrl]);
   const lightboxImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600);
+
+  const cachedPreviewSrc = useMemo(() => {
+    if (safeImageIndex !== 0 || isActiveGif || isActiveVideo || !activeMediaUrl) return '';
+    const hit = getCachedPreviewImage(productHandle, activeMediaUrl);
+    if (!hit || hit === mainImageSrc) return '';
+    return hit;
+  }, [safeImageIndex, isActiveGif, isActiveVideo, activeMediaUrl, productHandle, mainImageSrc]);
+
+  const activeImageKey = `${productKey}::${safeImageIndex}::${mainImageSrc || activeMediaUrl || ''}`;
+  const [prevImageStateKey, setPrevImageStateKey] = useState(activeImageKey);
+  if (prevImageStateKey !== activeImageKey) {
+    setPrevImageStateKey(activeImageKey);
+    if (mainImageReady) {
+      setMainImageReady(false);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (isActiveVideo) return;
+    const imgEl = mainImgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setMainImageReady(true);
+      setDismissedPreviewKey(activeImageKey);
+    } else if (mainImageSrc && decodedImagesRef.current.get(mainImageSrc)?.status === 'ready') {
+      setMainImageReady(true);
+      setDismissedPreviewKey(activeImageKey);
+    }
+  }, [activeImageKey, isActiveVideo, mainImageSrc]);
+
+  useEffect(() => {
+    if (!mainImageReady || dismissedPreviewKey === activeImageKey) return undefined;
+    const timer = setTimeout(() => {
+      setDismissedPreviewKey(activeImageKey);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [mainImageReady, dismissedPreviewKey, activeImageKey]);
+
+  const showPreviewUnderlay = Boolean(
+    cachedPreviewSrc && dismissedPreviewKey !== activeImageKey
+  );
 
   return (
     <>
@@ -1329,38 +1410,80 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                   )}
                 </>
               ) : (
-                <img
-                  src={mainImageSrc}
-                  srcSet={mainImageSrcSet}
-                  sizes={mainImageSrcSet ? '(max-width: 767px) 100vw, 50vw' : undefined}
-                  alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
-                  className="product-gallery__main-image"
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'block',
-                    width: '100%',
-                    height: '100%',
-                    maxWidth: '100%',
-                    objectFit: 'cover',
-                    objectPosition: 'center top',
-                  }}
-                  loading="eager"
-                  fetchPriority="high"
-                  decoding="async"
-                  width={800}
-                  height={1067}
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                      setFailedMediaUrls((prev) =>
-                        prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                      );
-                    } else {
-                      e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
-                    }
-                  }}
-                />
+                <>
+                  {!mainImageReady && !showPreviewUnderlay && (
+                    <div className="product-gallery__shimmer" aria-hidden="true" />
+                  )}
+                  {showPreviewUnderlay && (
+                    <img
+                      src={cachedPreviewSrc}
+                      alt=""
+                      aria-hidden="true"
+                      className="product-gallery__preview-image"
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'block',
+                        width: '100%',
+                        height: '100%',
+                        maxWidth: '100%',
+                        objectFit: 'cover',
+                        objectPosition: 'center top',
+                      }}
+                      loading="eager"
+                      decoding="sync"
+                    />
+                  )}
+                  <picture style={{ display: 'contents' }}>
+                    {mobileImageSrcSet && (
+                      <source
+                        media="(max-width: 767px)"
+                        srcSet={mobileImageSrcSet}
+                        sizes="(max-width: 767px) 96vw, 50vw"
+                      />
+                    )}
+                    <img
+                      key={activeImageKey}
+                      ref={mainImgRef}
+                      src={mainImageSrc}
+                      srcSet={mainImageSrcSet}
+                      sizes={mainImageSrcSet ? '(max-width: 767px) 96vw, 50vw' : undefined}
+                      alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
+                      className={`product-gallery__main-image ${
+                        showPreviewUnderlay && !mainImageReady
+                          ? 'product-gallery__main-image--pending-preview'
+                          : 'product-gallery__main-image--visible'
+                      }`}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'block',
+                        width: '100%',
+                        height: '100%',
+                        maxWidth: '100%',
+                        objectFit: 'cover',
+                        objectPosition: 'center top',
+                      }}
+                      loading="eager"
+                      fetchPriority="high"
+                      decoding="async"
+                      width={800}
+                      height={1067}
+                      onLoad={() => setMainImageReady(true)}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
+                          setFailedMediaUrls((prev) =>
+                            prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
+                          );
+                        } else {
+                          e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                        }
+                        setMainImageReady(true);
+                      }}
+                    />
+                  </picture>
+                </>
               )}
             </div>
 
@@ -1490,7 +1613,8 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
                           objectFit: 'cover',
                           objectPosition: 'center top',
                         }}
-                        loading={idx < 5 ? 'eager' : 'lazy'}
+                        loading="lazy"
+                        fetchPriority="low"
                         decoding="async"
                         onError={(e) => {
                           e.currentTarget.onerror = null;
@@ -1709,6 +1833,7 @@ const LaunchSaleCountdown = React.memo(function LaunchSaleCountdown({ endDateTim
  * pincode estimator, collapsible accordions, social sharing, and related denims.
  */
 export default function ProductDetail({ product: initialProduct, activeLaunchSale = null }) {
+  const router = useRouter();
   const [product, setProduct] = useState(() => {
     const key = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
     const cached = key ? getCachedProduct(key) : null;
@@ -1751,41 +1876,56 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     let active = true;
     const controller = new AbortController();
 
-    fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookupKey)}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!active || !json?.success || !json?.data) return;
-        const fresh = json.data;
-        setCachedProduct(lookupKey, fresh);
-        if (Object.prototype.hasOwnProperty.call(fresh, 'activeLaunchSale')) {
-          setLiveSale(fresh.activeLaunchSale || null);
-        }
-        setProduct((prev) => {
-          if (!prev) return fresh;
-          const changed =
-            prev.updatedAt !== fresh.updatedAt ||
-            prev.price !== fresh.price ||
-            prev.inStock !== fresh.inStock ||
-            prev.stock !== fresh.stock ||
-            prev.reservedStock !== fresh.reservedStock ||
-            prev.availableStock !== fresh.availableStock ||
-            prev.inventoryMode !== fresh.inventoryMode ||
-            (prev.productGif || '') !== (fresh.productGif || '') ||
-            (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
-            (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
-            (prev.images?.length || 0) !== (fresh.images?.length || 0) ||
-            (prev.productMedia?.length || 0) !== (fresh.productMedia?.length || 0) ||
-            (prev.sizeVariants?.length || 0) !== (fresh.sizeVariants?.length || 0);
-          return changed ? fresh : prev;
-        });
+    const runSwrRevalidate = () => {
+      if (!active) return;
+      fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookupKey)}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
       })
-      .catch(() => {});
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (!active || !json?.success || !json?.data) return;
+          const fresh = json.data;
+          setCachedProduct(lookupKey, fresh);
+          if (Object.prototype.hasOwnProperty.call(fresh, 'activeLaunchSale')) {
+            setLiveSale(fresh.activeLaunchSale || null);
+          }
+          setProduct((prev) => {
+            if (!prev) return fresh;
+            const changed =
+              prev.updatedAt !== fresh.updatedAt ||
+              prev.price !== fresh.price ||
+              prev.inStock !== fresh.inStock ||
+              prev.stock !== fresh.stock ||
+              prev.reservedStock !== fresh.reservedStock ||
+              prev.availableStock !== fresh.availableStock ||
+              prev.inventoryMode !== fresh.inventoryMode ||
+              (prev.productGif || '') !== (fresh.productGif || '') ||
+              (prev.productMediaType || '') !== (fresh.productMediaType || '') ||
+              (prev.thumbnail || '') !== (fresh.thumbnail || '') ||
+              (prev.images?.length || 0) !== (fresh.images?.length || 0) ||
+              (prev.productMedia?.length || 0) !== (fresh.productMedia?.length || 0) ||
+              (prev.sizeVariants?.length || 0) !== (fresh.sizeVariants?.length || 0);
+            return changed ? fresh : prev;
+          });
+        })
+        .catch(() => {});
+    };
+
+    let idleId = null;
+    let timerId = null;
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(runSwrRevalidate, { timeout: 1100 });
+    } else {
+      timerId = setTimeout(runSwrRevalidate, 550);
+    }
 
     return () => {
       active = false;
+      if (idleId !== null && typeof window !== 'undefined') {
+        window.cancelIdleCallback?.(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
       controller.abort();
     };
   }, [initialProduct?._id, initialProduct?.id, initialProduct?.handle]);
@@ -2076,29 +2216,44 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     const fallbackUrl = `https://api.veyncore.in/api/products/${encodeURIComponent(lookup)}/related?limit=${RELATED_PRODUCTS_LIMIT}`;
     const controller = new AbortController();
 
-    fetchProducts(relatedUrl, {
-      maxAttempts: 2,
-      backoffDelays: [600],
-      retryOnEmpty: false,
-      signal: controller.signal,
-      fallbackUrl,
-    })
-      .then((list) => {
-        if (!isMounted || !Array.isArray(list)) return;
-        const matched = filterAndRankRelatedProducts(
-          product,
-          list,
-          RELATED_PRODUCTS_LIMIT,
-          isRelatedCandidateAvailable
-        );
-        setRelatedProducts(matched);
+    const fetchRelatedDeferred = () => {
+      if (!isMounted) return;
+      fetchProducts(relatedUrl, {
+        maxAttempts: 2,
+        backoffDelays: [600],
+        retryOnEmpty: false,
+        signal: controller.signal,
+        fallbackUrl,
       })
-      .catch(() => {
-        // Silently ignore abort/network errors
-      });
+        .then((list) => {
+          if (!isMounted || !Array.isArray(list)) return;
+          const matched = filterAndRankRelatedProducts(
+            product,
+            list,
+            RELATED_PRODUCTS_LIMIT,
+            isRelatedCandidateAvailable
+          );
+          setRelatedProducts(matched);
+        })
+        .catch(() => {
+          // Silently ignore abort/network errors
+        });
+    };
+
+    let idleId = null;
+    let timerId = null;
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(fetchRelatedDeferred, { timeout: 900 });
+    } else {
+      timerId = setTimeout(fetchRelatedDeferred, 450);
+    }
 
     return () => {
       isMounted = false;
+      if (idleId !== null && typeof window !== 'undefined') {
+        window.cancelIdleCallback?.(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
       controller.abort();
     };
   }, [
@@ -2433,6 +2588,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
 
   return (
     <div className="product-page">
+      <style dangerouslySetInnerHTML={{ __html: PDP_CRITICAL_LAYOUT_CSS }} />
       {/* Toast Notification */}
       {copyToast && (
         <div className="product-page__toast" role="status">
@@ -2451,6 +2607,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
               ========================================================= */}
           <ProductGallerySection
             productKey={galleryProductKey}
+            productHandle={product?.handle}
             productTitle={product?.title}
             productBadge={effectiveProductBadge}
             isAllSoldOut={isAllSoldOut}
@@ -3135,9 +3292,18 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                       prepareYmalForwardNavigation(rel.handle);
                     }}
-                    onMouseEnter={() => {
-                      setCachedProduct(rel.handle, rel);
-                      preloadProductImage(optimizeImageUrl(rel.images?.[0], 960));
+                    onPointerDown={(e) => {
+                      const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                      warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                        onIntent: true,
+                        previewSrc,
+                      });
+                    }}
+                    onMouseEnter={(e) => {
+                      const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+                      warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                        previewSrc,
+                      });
                     }}
                   >
                     <img
@@ -3180,9 +3346,18 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                           prepareYmalForwardNavigation(rel.handle);
                         }}
-                        onMouseEnter={() => {
-                          setCachedProduct(rel.handle, rel);
-                          preloadProductImage(optimizeImageUrl(rel.images?.[0], 960));
+                        onPointerDown={(e) => {
+                          const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+                          warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                            onIntent: true,
+                            previewSrc,
+                          });
+                        }}
+                        onMouseEnter={(e) => {
+                          const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+                          warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                            previewSrc,
+                          });
                         }}
                       >
                         {rel.title}

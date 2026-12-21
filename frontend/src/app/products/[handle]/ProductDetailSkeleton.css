@@ -52,9 +52,9 @@
   }
 }
 
-@media (max-width: 480px) {
-  .pdp-skeleton .product-page__container {
-    padding: 0 16px;
+@media (max-width: 768px) {
+  .pdp-skeleton__thumbs {
+    display: none;
   }
 }
 

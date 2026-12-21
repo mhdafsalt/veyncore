@@ -7,8 +7,8 @@ import { useCart } from '@/context/CartContext';
 import MobileQuickBuyDrawer from '@/components/QuickBuy/LazyMobileQuickBuyDrawer';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
-import { setCachedProduct, preloadProductImage } from '@/lib/productCache';
-import { prefetchProductOnHover } from '@/lib/routePrefetch';
+import { warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import {
   fetchProductsWithRetry,
   getCachedProducts,
@@ -120,6 +120,12 @@ const ObjectCard = React.memo(function ObjectCard({
     }
   }, [cardImgSrc]);
 
+  const isFirstCard = priorityIndex === 0;
+  useEffect(() => {
+    if (!isFirstCard) return undefined;
+    return prefetchProductRouteShell(router, product.handle || product.id);
+  }, [isFirstCard, router, product.handle, product.id]);
+
   const handleQuickAddClick = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -168,10 +174,18 @@ const ObjectCard = React.memo(function ObjectCard({
           prefetch={false}
           className="product-card__link"
           aria-label={product.title}
-          onMouseEnter={() => {
-            setCachedProduct(product.handle || product.id, product);
-            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <div className="product-card__image-container">
@@ -318,10 +332,18 @@ const ObjectCard = React.memo(function ObjectCard({
           href={`/products/${product.handle || product.id}`}
           prefetch={false}
           className="product-card__title-link"
-          onMouseEnter={() => {
-            setCachedProduct(product.handle || product.id, product);
-            prefetchProductOnHover(router, `/products/${product.handle || product.id}`);
-            preloadProductImage(optimizeImageUrl(mainImage, 1200));
+          onPointerDown={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+              onIntent: true,
+              previewSrc,
+            });
+          }}
+          onMouseEnter={(e) => {
+            const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
+            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+              previewSrc,
+            });
           }}
         >
           <h3 className="product-card__title">{product.title}</h3>
