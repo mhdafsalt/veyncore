@@ -422,6 +422,8 @@ function CategorySwipeRow({
   activeSizeCardKey,
   onToggleSizeSelector,
   onCloseSizeSelector,
+  launchSaleLookup = null,
+  initialNowMs = null,
 }) {
   const isRowLoading = isLoading || !products || products.length === 0;
   const safeProducts = Array.isArray(products) ? products : [];
