@@ -11,14 +11,14 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 
 export const revalidate = 30;
 
-async function fetchInitialSelectsProducts() {
+async function fetchInitialJson(path) {
   const candidates = [API_BASE_URL];
   if (API_BASE_URL !== 'https://api.veyncore.in') {
     candidates.push('https://api.veyncore.in');
   }
   for (const base of candidates) {
     try {
-      const res = await fetch(`${base}/api/products?category=VEYN-SELECTS&limit=100&view=cards`, {
+      const res = await fetch(`${base}${path}`, {
         next: { revalidate: 30, tags: ['products'] },
         signal: AbortSignal.timeout(1500),
         headers: { Accept: 'application/json' },
@@ -110,7 +110,19 @@ function AllDropsFallback({ initialProducts = null }) {
 }
 
 export default async function AllDropsPage() {
-  const initialProducts = await fetchInitialSelectsProducts();
+  const [productsRes, launchSalesRes] = await Promise.allSettled([
+    fetchInitialJson('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
+    fetchInitialJson('/api/launch-sales/active'),
+  ]);
+  const initialProducts =
+    productsRes.status === 'fulfilled' && Array.isArray(productsRes.value)
+      ? productsRes.value
+      : null;
+  const initialLaunchSales =
+    launchSalesRes.status === 'fulfilled' && Array.isArray(launchSalesRes.value)
+      ? launchSalesRes.value
+      : null;
+  const initialNowMs = Date.now();
   const schema = buildCollectionPageSchema({
     name: 'VEYN-SELECTS All Drops',
     url: `${SITE_URL}/collections/all-drops`,
@@ -133,7 +145,11 @@ export default async function AllDropsPage() {
 
       {/* 2. Collection View */}
       <Suspense fallback={<AllDropsFallback initialProducts={initialProducts} />}>
-        <AllDrops initialProducts={initialProducts} />
+        <AllDrops
+          initialProducts={initialProducts}
+          initialLaunchSales={initialLaunchSales}
+          initialNowMs={initialNowMs}
+        />
       </Suspense>
 
       {/* 3. Footer */}

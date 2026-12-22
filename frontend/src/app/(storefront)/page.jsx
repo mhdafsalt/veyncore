@@ -75,9 +75,10 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const [contentResult, selectsProductsResult] = await Promise.allSettled([
+  const [contentResult, selectsProductsResult, launchSalesResult] = await Promise.allSettled([
     fetchInitialStorefrontContent(),
     fetchJsonWithFallback('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
+    fetchJsonWithFallback('/api/launch-sales/active'),
   ]);
 
   const selectsHeroSlides =
@@ -88,6 +89,11 @@ export default async function HomePage() {
     selectsProductsResult.status === 'fulfilled' && Array.isArray(selectsProductsResult.value)
       ? selectsProductsResult.value
       : null;
+  const initialLaunchSales =
+    launchSalesResult.status === 'fulfilled' && Array.isArray(launchSalesResult.value)
+      ? launchSalesResult.value
+      : null;
+  const initialNowMs = Date.now();
 
   const primaryHeroSources = selectsHeroSlides[0]?.image
     ? buildHeroImageSources(selectsHeroSlides[0].image)
@@ -119,6 +125,8 @@ export default async function HomePage() {
       <SelectsPageClient
         initialHeroSlides={selectsHeroSlides}
         initialSelectsProducts={initialSelectsProducts}
+        initialLaunchSales={initialLaunchSales}
+        initialNowMs={initialNowMs}
       />
     </>
   );

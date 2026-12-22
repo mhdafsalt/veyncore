@@ -11,14 +11,14 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 
 export const revalidate = 30;
 
-async function fetchInitialObjectsProducts() {
+async function fetchInitialJson(path) {
   const candidates = [API_BASE_URL];
   if (API_BASE_URL !== 'https://api.veyncore.in') {
     candidates.push('https://api.veyncore.in');
   }
   for (const base of candidates) {
     try {
-      const res = await fetch(`${base}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`, {
+      const res = await fetch(`${base}${path}`, {
         next: { revalidate: 30, tags: ['products'] },
         signal: AbortSignal.timeout(1500),
         headers: { Accept: 'application/json' },
@@ -112,7 +112,19 @@ function ObjectsDropsFallback({ initialProducts = null }) {
 }
 
 export default async function ObjectsDropsPage() {
-  const initialProducts = await fetchInitialObjectsProducts();
+  const [productsRes, launchSalesRes] = await Promise.allSettled([
+    fetchInitialJson('/api/products?category=VEYN-OBJECTS&limit=100&view=cards'),
+    fetchInitialJson('/api/launch-sales/active'),
+  ]);
+  const initialProducts =
+    productsRes.status === 'fulfilled' && Array.isArray(productsRes.value)
+      ? productsRes.value
+      : null;
+  const initialLaunchSales =
+    launchSalesRes.status === 'fulfilled' && Array.isArray(launchSalesRes.value)
+      ? launchSalesRes.value
+      : null;
+  const initialNowMs = Date.now();
   const schema = buildCollectionPageSchema({
     name: 'VEYN-OBJECTS All Drops',
     url: `${SITE_URL}/collections/objects-drops`,
@@ -135,7 +147,11 @@ export default async function ObjectsDropsPage() {
 
       {/* 2. Collection View */}
       <Suspense fallback={<ObjectsDropsFallback initialProducts={initialProducts} />}>
-        <ObjectsAllDrops initialProducts={initialProducts} />
+        <ObjectsAllDrops
+          initialProducts={initialProducts}
+          initialLaunchSales={initialLaunchSales}
+          initialNowMs={initialNowMs}
+        />
       </Suspense>
 
       {/* 3. Footer */}

@@ -15,53 +15,25 @@ import {
   getSizeInventoryStatus,
   buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
+import {
+  invalidateLaunchSalesCache,
+  useActiveLaunchSales,
+  useSharedLaunchSaleNow,
+  computeLaunchSaleRingMetrics,
+} from '@/lib/launchSaleUtils';
+import {
+  LaunchSaleTimerBar,
+  LaunchSaleChooseRing,
+} from '@/components/Common/LaunchSaleCardControls';
 import '@/components/AllDrops/AllDrops.css';
 import './LaunchSale.css';
+
+export { invalidateLaunchSalesCache };
 
 /**
  * Format price to ensure Rs. and amount stay joined by non-breaking space
  */
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
-
-const RING_SIZE = 44;
-const RING_CENTER = 22;
-const RING_RADIUS = 19.75;
-const RING_STROKE = 2;
-const RING_CIRCUMFERENCE = Number((2 * Math.PI * RING_RADIUS).toFixed(3));
-
-/**
- * Formats remaining time compactly on a single line for desktop cards
- */
-function formatDesktopCountdown(remainingMs) {
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
-    return 'SALE ENDED';
-  }
-  const totalSeconds = Math.floor(remainingMs / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (n) => String(n).padStart(2, '0');
-
-  return `${days > 0 ? `${days}d : ` : ''}${pad(hours)}h : ${pad(minutes)}m : ${pad(seconds)}s`;
-}
-
-/**
- * Computes real remaining progress (0..1) from actual campaign start and end timestamps
- */
-function computeLaunchSaleRingMetrics(startDateTime, endDateTime, nowMs) {
-  const startMs = startDateTime ? Date.parse(startDateTime) : NaN;
-  const endMs = endDateTime ? Date.parse(endDateTime) : NaN;
-  const remainingMs = Number.isFinite(endMs) ? Math.max(0, endMs - nowMs) : 0;
-
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    return { hasWindow: false, remainingMs, progress: 0 };
-  }
-
-  const totalMs = endMs - startMs;
-  const progress = remainingMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
-  return { hasWindow: true, remainingMs, progress };
-}
 
 /**
  * Individual Launch Sale Product Card
@@ -178,9 +150,6 @@ function LaunchSaleCard({ saleItem, nowMs }) {
     saleItem.endDateTime,
     nowMs
   );
-  const ringDashOffset = Number(
-    (RING_CIRCUMFERENCE * (1 - ringMetrics.progress)).toFixed(3)
-  );
   const showHoverSecondImage = isHovered && images.length > 1 && currentImageIdx === 0;
   const targetHandle = saleItem.handle || saleItem.productId || saleItem._id;
 
@@ -260,24 +229,7 @@ function LaunchSaleCard({ saleItem, nowMs }) {
 
         {/* Individual Countdown Timer Pill (Strict single line, non-wrapping) */}
         {saleItem.endDateTime && (
-          <div className="launch-card__timer-bar" aria-label="Sale Countdown">
-            <svg
-              className="launch-card__timer-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
-            <span className="launch-card__timer-text">
-              {formatDesktopCountdown(ringMetrics.remainingMs)}
-            </span>
-          </div>
+          <LaunchSaleTimerBar remainingMs={ringMetrics.remainingMs} hidden={showSizes} />
         )}
 
         {/* Quick Actions / Choose Button Overlay matching AllDrops */}
@@ -287,34 +239,7 @@ function LaunchSaleCard({ saleItem, nowMs }) {
           }`}
         >
           {!showSizes ? (
-            <div className="launch-card__choose-ring-wrap">
-              {ringMetrics.hasWindow && ringMetrics.remainingMs > 0 && (
-                <svg
-                  className="launch-card__progress-ring"
-                  width={RING_SIZE}
-                  height={RING_SIZE}
-                  viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    className="launch-card__progress-ring-track"
-                    cx={RING_CENTER}
-                    cy={RING_CENTER}
-                    r={RING_RADIUS}
-                    strokeWidth={RING_STROKE}
-                  />
-                  <circle
-                    className="launch-card__progress-ring-fill"
-                    cx={RING_CENTER}
-                    cy={RING_CENTER}
-                    r={RING_RADIUS}
-                    strokeWidth={RING_STROKE}
-                    strokeDasharray={RING_CIRCUMFERENCE}
-                    strokeDashoffset={ringDashOffset}
-                  />
-                </svg>
-              )}
+            <LaunchSaleChooseRing ringMetrics={ringMetrics}>
               <button
                 type="button"
                 className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''}`}
@@ -366,7 +291,7 @@ function LaunchSaleCard({ saleItem, nowMs }) {
                   </>
                 )}
               </button>
-            </div>
+            </LaunchSaleChooseRing>
           ) : (
             <div className="all-drops-card__sizes-overlay">
               <div className="all-drops-card__sizes-header">
@@ -459,165 +384,25 @@ function LaunchSaleCard({ saleItem, nowMs }) {
   );
 }
 
-// Module-level in-memory cache for fast transitions without re-fetching flashes
-let memoryLaunchSales = null;
-let lastFetchTime = 0;
-const CACHE_TTL_MS = 60000; // 60 seconds TTL
-
-/**
- * Clears the in-memory Launch Sale cache after Admin changes
- */
-export function invalidateLaunchSalesCache() {
-  memoryLaunchSales = null;
-  lastFetchTime = 0;
-}
-
 /**
  * Main Storefront Launch Sale Collection Component
- * Strict layout and architecture parity with AllDrops
+ * Uses shared Launch Sale state & timer so card UI matches everywhere identically
  */
 export default function LaunchSale({ initialSales = null, initialNowMs = null }) {
-  const [saleProducts, setSaleProducts] = useState(() => {
-    if (Array.isArray(memoryLaunchSales) && Date.now() - lastFetchTime < CACHE_TTL_MS) {
-      const clientNow = Date.now();
-      return memoryLaunchSales.filter(
-        (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > clientNow
-      );
-    }
-    if (Array.isArray(initialSales) && initialSales.length > 0) {
-      const refNow = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
-      return initialSales.filter(
-        (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > refNow
-      );
-    }
-    return [];
+  const { launchSales, hasLoaded, loadError, refresh } = useActiveLaunchSales({
+    initialSales,
+    initialNowMs,
+    retry: true,
   });
-  const [loading, setLoading] = useState(() => {
-    if (Array.isArray(memoryLaunchSales) && Date.now() - lastFetchTime < CACHE_TTL_MS) {
-      return memoryLaunchSales.length === 0;
-    }
-    if (Array.isArray(initialSales) && initialSales.length > 0) {
-      return false;
-    }
-    return true;
-  });
-  const [loadError, setLoadError] = useState(false);
-  const [nowMs, setNowMs] = useState(() =>
-    Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+  const nowMs = useSharedLaunchSaleNow(launchSales.length > 0, initialNowMs);
+  const saleProducts = useMemo(
+    () =>
+      launchSales.filter(
+        (item) => !item.endDateTime || new Date(item.endDateTime).getTime() > nowMs
+      ),
+    [launchSales, nowMs]
   );
-  const abortControllerRef = useRef(null);
-
-  const fetchActiveSales = useCallback(async (isManualRefresh = false) => {
-    if (isManualRefresh) {
-      invalidateLaunchSalesCache();
-    } else if (
-      Array.isArray(memoryLaunchSales) &&
-      memoryLaunchSales.length > 0 &&
-      Date.now() - lastFetchTime < CACHE_TTL_MS
-    ) {
-      setLoading(false);
-      return;
-    }
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-
-    const maxAttempts = 3;
-    const delays = [800, 1600, 2500];
-    let succeeded = false;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (abortController.signal.aborted) return;
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/launch-sales/active`, {
-          signal: abortController.signal,
-          headers: { Accept: 'application/json' },
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.data)) {
-            const nowMs = Date.now();
-            const seenProductIds = new Set();
-            const activeSelectedSales = [];
-
-            for (const item of data.data) {
-              if (!item || !item._id || !item.productId || !item.handle) continue;
-              if (item.status && item.status !== 'active') continue;
-              if (item.startDateTime && new Date(item.startDateTime).getTime() > nowMs) continue;
-              if (item.endDateTime && new Date(item.endDateTime).getTime() <= nowMs) continue;
-
-              const productKey = String(item.productId);
-              if (seenProductIds.has(productKey)) continue;
-              seenProductIds.add(productKey);
-
-              activeSelectedSales.push(item);
-            }
-
-            memoryLaunchSales = activeSelectedSales;
-            lastFetchTime = Date.now();
-            setSaleProducts(activeSelectedSales);
-            setLoadError(false);
-            setLoading(false);
-            succeeded = true;
-            break;
-          }
-        }
-
-        // Retry if 503, 500, or temporary connection delay
-        if (attempt < maxAttempts && !abortController.signal.aborted) {
-          await new Promise((r) => setTimeout(r, delays[attempt - 1]));
-        }
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-        if (attempt < maxAttempts && !abortController.signal.aborted) {
-          await new Promise((r) => setTimeout(r, delays[attempt - 1]));
-        }
-      }
-    }
-
-    if (!succeeded && !abortController.signal.aborted) {
-      // Never fall back to general catalog products; preserve valid cached active launch sales only or show error state
-      if (!memoryLaunchSales || memoryLaunchSales.length === 0) {
-        setLoadError(true);
-      }
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchActiveSales();
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, [fetchActiveSales]);
-
-  useEffect(() => {
-    if (loading || saleProducts.length === 0) return undefined;
-    const syncClock = () => {
-      const currentNow = Date.now();
-      setNowMs(currentNow);
-      setSaleProducts((prev) => {
-        const activeOnly = prev.filter((item) => {
-          if (!item?.endDateTime) return true;
-          const endMs = Date.parse(item.endDateTime);
-          return !Number.isFinite(endMs) || endMs > currentNow;
-        });
-        if (activeOnly.length !== prev.length) {
-          memoryLaunchSales = activeOnly;
-          return activeOnly;
-        }
-        return prev;
-      });
-    };
-    syncClock();
-    const timer = setInterval(syncClock, 1000);
-    return () => clearInterval(timer);
-  }, [loading, saleProducts.length]);
+  const loading = !hasLoaded && !loadError;
 
   return (
     <section className="all-drops">
@@ -655,9 +440,7 @@ export default function LaunchSale({ initialSales = null, initialNowMs = null })
             <button
               type="button"
               onClick={() => {
-                setLoading(true);
-                setLoadError(false);
-                fetchActiveSales(true);
+                refresh(true);
               }}
               className="all-drops__empty-btn"
             >

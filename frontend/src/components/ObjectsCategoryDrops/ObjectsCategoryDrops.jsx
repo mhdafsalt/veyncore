@@ -21,6 +21,17 @@ import {
   extractProductInventoryFields,
   buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
+import {
+  useActiveLaunchSales,
+  useSharedLaunchSaleNow,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+  buildProductWithLaunchSale,
+} from '@/lib/launchSaleUtils';
+import {
+  LaunchSaleTimerBar,
+  LaunchSaleChooseRing,
+} from '@/components/Common/LaunchSaleCardControls';
 import './ObjectsCategoryDrops.css';
 
 const SUBCATEGORIES_VERSION_KEY = 'veyncore_subcategories_version';
@@ -93,12 +104,28 @@ function ObjectProductCard({
   isSizeSelectorOpen = false,
   onToggleSizeSelector,
   onCloseSizeSelector,
+  launchSaleLookup = null,
+  initialNowMs = null,
 }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
   const showSizes = Boolean(isSizeSelectorOpen);
+
+  const hasPotentialLaunchSale = Boolean(
+    launchSaleLookup &&
+      resolveProductLaunchSale(
+        product,
+        launchSaleLookup,
+        Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+      )
+  );
+  const nowMs = useSharedLaunchSaleNow(hasPotentialLaunchSale, initialNowMs);
+  const activeSale = hasPotentialLaunchSale
+    ? resolveProductLaunchSale(product, launchSaleLookup, nowMs)
+    : null;
+  const effectiveProduct = activeSale ? buildProductWithLaunchSale(product, activeSale) : product;
 
   const images = product?.images && product.images.length > 0
     ? product.images
@@ -118,13 +145,13 @@ function ObjectProductCard({
     e.preventDefault();
     e.stopPropagation();
 
-    const status = getSizeInventoryStatus(product, size);
+    const status = getSizeInventoryStatus(effectiveProduct, size);
     if (!status.canPurchase) return;
 
     const addResult = addItem(
-      buildCartItemFromVariantStatus(product, status, size, {
+      buildCartItemFromVariantStatus(effectiveProduct, status, size, {
         isObject: true,
-        category: product.category || 'VEYN-OBJECTS',
+        category: effectiveProduct.category || 'VEYN-OBJECTS',
         image: images[0],
         quantity: 1,
       })
@@ -157,14 +184,14 @@ function ObjectProductCard({
           className="obj-drop-card__link"
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, images[0], {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, images[0], {
               previewSrc,
             });
           }}
@@ -182,18 +209,31 @@ function ObjectProductCard({
           </div>
         </Link>
 
-        {displayBadge && (
-          <span
-            className={`obj-drop-card__badge ${
-              isAllSoldOut ? 'obj-drop-card__badge--sold-out' : ''
-            }`.trim()}
-          >
-            <ProductBadgeContent badge={displayBadge} />
+        {isAllSoldOut ? (
+          <span className="obj-drop-card__badge obj-drop-card__badge--sold-out">
+            <ProductBadgeContent badge="SOLD OUT" />
           </span>
+        ) : activeSale ? (
+          <span className="obj-drop-card__badge launch-sale-card__badge">
+            <ProductBadgeContent badge={`${activeSale.discountPercentage}% OFF`} />
+          </span>
+        ) : (
+          displayBadge && (
+            <span className="obj-drop-card__badge">
+              <ProductBadgeContent badge={displayBadge} />
+            </span>
+          )
         )}
 
+        {/* Launch Sale Desktop Countdown Timer Strip (hidden on mobile <= 768px) */}
+        <LaunchSaleTimerBar remainingMs={activeSale?.ringMetrics?.remainingMs} hidden={showSizes} />
+
         {/* Quick Add Pill on Laptop, Circular Trigger on Mobile */}
-        <div className={`obj-drop-card__quick-add ${showSizes ? 'obj-drop-card__quick-add--open' : ''}`}>
+        <div
+          className={`obj-drop-card__quick-add ${showSizes ? 'obj-drop-card__quick-add--open' : ''} ${
+            activeSale ? 'launch-card__quick-actions' : ''
+          }`.trim()}
+        >
           {showSizes ? (
             <div className="obj-drop-card__size-drawer" onClick={(e) => e.stopPropagation()}>
               <div className="obj-drop-card__size-drawer-header">
@@ -239,58 +279,60 @@ function ObjectProductCard({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className={`obj-drop-card__choose-button ${addedStatus ? 'obj-drop-card__choose-button--added' : ''
-                }`}
-              onClick={handleQuickAddClick}
-              aria-label={`Choose options for ${product.title}`}
-            >
-              {addedStatus ? (
-                <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="obj-drop-card__choose-icon"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <svg
-                    className="obj-drop-card__choose-icon"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
+            <LaunchSaleChooseRing ringMetrics={activeSale?.ringMetrics}>
+              <button
+                type="button"
+                className={`obj-drop-card__choose-button ${addedStatus ? 'obj-drop-card__choose-button--added' : ''
+                  }`}
+                onClick={handleQuickAddClick}
+                aria-label={`Choose options for ${product.title}`}
+              >
+                {addedStatus ? (
+                  <>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
                       stroke="currentColor"
+                      strokeWidth="2.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth="1.2"
-                      d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
-                    />
-                    <path
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeWidth="1.2"
-                      d="M14.608 12.563v5m2.5-2.5h-5"
-                    />
-                  </svg>
-                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                </>
-              )}
-            </button>
+                      className="obj-drop-card__choose-icon"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      className="obj-drop-card__choose-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.2"
+                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
+                      />
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.2"
+                        d="M14.608 12.563v5m2.5-2.5h-5"
+                      />
+                    </svg>
+                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
+                  </>
+                )}
+              </button>
+            </LaunchSaleChooseRing>
           )}
         </div>
       </div>
@@ -303,14 +345,14 @@ function ObjectProductCard({
           className="obj-drop-card__title-link"
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, images[0], {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, images[0], {
               previewSrc,
             });
           }}
@@ -318,9 +360,9 @@ function ObjectProductCard({
           <h3 className="obj-drop-card__title">{product.title}</h3>
         </Link>
         <div className="obj-drop-card__pricing">
-          <span className="obj-drop-card__sale-price">{formatPrice(product.salePrice)}</span>
-          {product.regularPrice && (
-            <span className="obj-drop-card__regular-price">{formatPrice(product.regularPrice)}</span>
+          <span className="obj-drop-card__sale-price">{formatPrice(effectiveProduct.salePrice)}</span>
+          {effectiveProduct.regularPrice && (
+            <span className="obj-drop-card__regular-price">{formatPrice(effectiveProduct.regularPrice)}</span>
           )}
         </div>
       </div>
@@ -329,7 +371,7 @@ function ObjectProductCard({
       <MobileQuickBuyDrawer
         isOpen={isMobileQuickBuyOpen}
         onClose={() => setIsMobileQuickBuyOpen(false)}
-        product={product}
+        product={effectiveProduct}
       />
     </article>
   );
@@ -532,6 +574,8 @@ function CategorySwipeRow({
                       isSizeSelectorOpen={activeSizeCardKey === cardKey}
                       onToggleSizeSelector={onToggleSizeSelector}
                       onCloseSizeSelector={onCloseSizeSelector}
+                      launchSaleLookup={launchSaleLookup}
+                      initialNowMs={initialNowMs}
                     />
                   </div>
                 );
@@ -582,10 +626,22 @@ function CategorySwipeRow({
 export default function ObjectsCategoryDrops({
   activeSizeCardKey,
   onSizeCardChange,
+  initialProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
   canFetch = true,
 } = {}) {
   const sectionRef = useRef(null);
   const [inView, setInView] = useState(false);
+  const { launchSales } = useActiveLaunchSales({
+    initialSales: initialLaunchSales,
+    initialNowMs,
+    enabled: canFetch || inView || Boolean(initialProducts) || Boolean(initialLaunchSales),
+  });
+  const launchSaleLookup = React.useMemo(
+    () => buildLaunchSaleLookupMap(launchSales),
+    [launchSales]
+  );
   const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
   const isControlled = activeSizeCardKey !== undefined && typeof onSizeCardChange === 'function';
   const resolvedActiveKey = isControlled ? activeSizeCardKey : localActiveSizeCardKey;
@@ -758,6 +814,8 @@ export default function ObjectsCategoryDrops({
 
         const prodPromise = latestProducts && !forceRefresh
           ? Promise.resolve(latestProducts)
+          : Array.isArray(initialProducts) && initialProducts.length > 0 && !forceRefresh
+          ? Promise.resolve(initialProducts)
           : fetchProductsWithRetry(
               `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`,
               {
@@ -881,6 +939,8 @@ export default function ObjectsCategoryDrops({
                 activeSizeCardKey={resolvedActiveKey}
                 onToggleSizeSelector={handleToggleSizeSelector}
                 onCloseSizeSelector={handleCloseSizeSelector}
+                launchSaleLookup={launchSaleLookup}
+                initialNowMs={initialNowMs}
               />
             );
           })

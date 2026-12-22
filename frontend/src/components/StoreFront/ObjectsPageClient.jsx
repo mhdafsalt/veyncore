@@ -7,6 +7,8 @@ import { useStorefront } from '@/context/StorefrontContext';
 export default function ObjectsPageClient({
   initialHeroSlides = null,
   initialObjectsProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
 }) {
   const {
     activeSizeCardKey,
@@ -18,6 +20,8 @@ export default function ObjectsPageClient({
     <VeynObjects
       initialHeroSlides={initialHeroSlides}
       initialObjectsProducts={initialObjectsProducts}
+      initialLaunchSales={initialLaunchSales}
+      initialNowMs={initialNowMs}
       activeSizeCardKey={activeSizeCardKey}
       onSizeCardChange={onSizeCardChange}
       onHeroPrimaryImageReady={onHeroPrimaryImageReady}

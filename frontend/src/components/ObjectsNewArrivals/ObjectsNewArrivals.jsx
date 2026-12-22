@@ -23,6 +23,17 @@ import {
   extractProductInventoryFields,
   buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
+import {
+  useActiveLaunchSales,
+  useSharedLaunchSaleNow,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+  buildProductWithLaunchSale,
+} from '@/lib/launchSaleUtils';
+import {
+  LaunchSaleTimerBar,
+  LaunchSaleChooseRing,
+} from '@/components/Common/LaunchSaleCardControls';
 import './ObjectsNewArrivals.css';
 
 const OBJECTS_PRODUCTS_API_PATH = 'category=VEYN-OBJECTS&limit=100&view=cards';
@@ -96,6 +107,8 @@ const ObjectCard = React.memo(function ObjectCard({
   isSizeSelectorOpen = false,
   onToggleSizeSelector,
   onCloseSizeSelector,
+  launchSaleLookup = null,
+  initialNowMs = null,
 }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
@@ -104,6 +117,20 @@ const ObjectCard = React.memo(function ObjectCard({
   const [imageLoaded, setImageLoaded] = useState(false);
   const imgRef = useRef(null);
   const showSizes = Boolean(isSizeSelectorOpen);
+
+  const hasPotentialLaunchSale = Boolean(
+    launchSaleLookup &&
+      resolveProductLaunchSale(
+        product,
+        launchSaleLookup,
+        Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+      )
+  );
+  const nowMs = useSharedLaunchSaleNow(hasPotentialLaunchSale, initialNowMs);
+  const activeSale = hasPotentialLaunchSale
+    ? resolveProductLaunchSale(product, launchSaleLookup, nowMs)
+    : null;
+  const effectiveProduct = activeSale ? buildProductWithLaunchSale(product, activeSale) : product;
   const isPriorityCard = priorityIndex < 4;
 
   const images = product.images && product.images.length > 0
@@ -140,13 +167,13 @@ const ObjectCard = React.memo(function ObjectCard({
     e.preventDefault();
     e.stopPropagation();
 
-    const status = getSizeInventoryStatus(product, size);
+    const status = getSizeInventoryStatus(effectiveProduct, size);
     if (!status.canPurchase) return;
 
     const addResult = addItem(
-      buildCartItemFromVariantStatus(product, status, size, {
+      buildCartItemFromVariantStatus(effectiveProduct, status, size, {
         isObject: true,
-        category: product.category || 'VEYN-OBJECTS',
+        category: effectiveProduct.category || 'VEYN-OBJECTS',
         image: mainImage,
         quantity: 1,
       })
@@ -176,14 +203,14 @@ const ObjectCard = React.memo(function ObjectCard({
           aria-label={product.title}
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, mainImage, {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, mainImage, {
               previewSrc,
             });
           }}
@@ -212,19 +239,32 @@ const ObjectCard = React.memo(function ObjectCard({
           </div>
         </Link>
 
-        {/* Badge matching exact VEYN SELECTS style */}
-        {displayBadge && (
-          <span
-            className={`product-card__badge ${
-              isAllSoldOut ? 'product-card__badge--sold-out' : 'product-card__badge--sale'
-            }`}
-          >
-            <ProductBadgeContent badge={displayBadge} />
+        {/* Badge matching exact VEYN SELECTS style (or active Launch Sale discount) */}
+        {isAllSoldOut ? (
+          <span className="product-card__badge product-card__badge--sold-out">
+            <ProductBadgeContent badge="SOLD OUT" />
           </span>
+        ) : activeSale ? (
+          <span className="product-card__badge launch-sale-card__badge">
+            <ProductBadgeContent badge={`${activeSale.discountPercentage}% OFF`} />
+          </span>
+        ) : (
+          displayBadge && (
+            <span className="product-card__badge product-card__badge--sale">
+              <ProductBadgeContent badge={displayBadge} />
+            </span>
+          )
         )}
 
+        {/* Launch Sale Desktop Countdown Timer Strip (hidden on mobile <= 768px) */}
+        <LaunchSaleTimerBar remainingMs={activeSale?.ringMetrics?.remainingMs} hidden={showSizes} />
+
         {/* Quick Add "Choose" Pill Button */}
-        <div className={`product-card__quick-add ${showSizes ? 'product-card__quick-add--open' : ''}`}>
+        <div
+          className={`product-card__quick-add ${showSizes ? 'product-card__quick-add--open' : ''} ${
+            activeSale ? 'launch-card__quick-actions' : ''
+          }`.trim()}
+        >
           {showSizes ? (
             <div className="product-card__size-drawer" onClick={(e) => e.stopPropagation()}>
               <div className="product-card__size-drawer-header">
@@ -270,58 +310,60 @@ const ObjectCard = React.memo(function ObjectCard({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className={`product-card__choose-button ${addedStatus ? 'product-card__choose-button--added' : ''
-                }`}
-              onClick={handleQuickAddClick}
-              aria-label={`Choose options for ${product.title}`}
-            >
-              {addedStatus ? (
-                <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="product-card__choose-icon"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <svg
-                    className="product-card__choose-icon"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
+            <LaunchSaleChooseRing ringMetrics={activeSale?.ringMetrics}>
+              <button
+                type="button"
+                className={`product-card__choose-button ${addedStatus ? 'product-card__choose-button--added' : ''
+                  }`}
+                onClick={handleQuickAddClick}
+                aria-label={`Choose options for ${product.title}`}
+              >
+                {addedStatus ? (
+                  <>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
                       stroke="currentColor"
+                      strokeWidth="2.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth="1.2"
-                      d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
-                    />
-                    <path
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeWidth="1.2"
-                      d="M14.608 12.563v5m2.5-2.5h-5"
-                    />
-                  </svg>
-                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                </>
-              )}
-            </button>
+                      className="product-card__choose-icon"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      className="product-card__choose-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.2"
+                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
+                      />
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.2"
+                        d="M14.608 12.563v5m2.5-2.5h-5"
+                      />
+                    </svg>
+                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
+                  </>
+                )}
+              </button>
+            </LaunchSaleChooseRing>
           )}
         </div>
       </div>
@@ -334,14 +376,14 @@ const ObjectCard = React.memo(function ObjectCard({
           className="product-card__title-link"
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, mainImage, {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle || product.id, product, mainImage, {
+            warmProductNavigation(router, effectiveProduct.handle || effectiveProduct.id, effectiveProduct, mainImage, {
               previewSrc,
             });
           }}
@@ -349,9 +391,9 @@ const ObjectCard = React.memo(function ObjectCard({
           <h3 className="product-card__title">{product.title}</h3>
         </Link>
         <div className="product-card__pricing">
-          <span className="product-card__sale-price">{formatPrice(product.salePrice)}</span>
-          {product.regularPrice && (
-            <span className="product-card__regular-price">{formatPrice(product.regularPrice)}</span>
+          <span className="product-card__sale-price">{formatPrice(effectiveProduct.salePrice)}</span>
+          {effectiveProduct.regularPrice && (
+            <span className="product-card__regular-price">{formatPrice(effectiveProduct.regularPrice)}</span>
           )}
         </div>
       </div>
@@ -360,7 +402,7 @@ const ObjectCard = React.memo(function ObjectCard({
       <MobileQuickBuyDrawer
         isOpen={isMobileQuickBuyOpen}
         onClose={() => setIsMobileQuickBuyOpen(false)}
-        product={product}
+        product={effectiveProduct}
       />
     </article>
   );
@@ -370,8 +412,19 @@ export default function ObjectsNewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
   canFetch = true,
 } = {}) {
+  const { launchSales } = useActiveLaunchSales({
+    initialSales: initialLaunchSales,
+    initialNowMs,
+    enabled: canFetch || Boolean(initialProducts) || Boolean(initialLaunchSales),
+  });
+  const launchSaleLookup = React.useMemo(
+    () => buildLaunchSaleLookupMap(launchSales),
+    [launchSales]
+  );
   const ssrProducts =
     Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
   if (ssrProducts) {
@@ -486,6 +539,8 @@ export default function ObjectsNewArrivals({
                     isSizeSelectorOpen={resolvedActiveKey === cardKey}
                     onToggleSizeSelector={handleToggleSizeSelector}
                     onCloseSizeSelector={handleCloseSizeSelector}
+                    launchSaleLookup={launchSaleLookup}
+                    initialNowMs={initialNowMs}
                   />
                 </div>
               );

@@ -47,6 +47,13 @@ import {
   resolveSelectedAccessoriesFromQuantities,
 } from '@/lib/shadesAccessories';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
+import {
+  useActiveLaunchSales,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+  buildProductWithLaunchSale,
+} from '@/lib/launchSaleUtils';
+import '@/components/Common/LaunchSaleCardControls.css';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -2197,6 +2204,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const [relatedProducts, setRelatedProducts] = useState(
     () => getCachedRelatedState(initialProduct).items
   );
+  const { launchSales: relatedLaunchSales } = useActiveLaunchSales({
+    enabled: relatedProducts.length > 0,
+  });
+  const relatedLaunchSaleLookup = useMemo(
+    () => buildLaunchSaleLookupMap(relatedLaunchSales),
+    [relatedLaunchSales]
+  );
 
   useEffect(() => {
     if (!product) return undefined;
@@ -3281,37 +3295,44 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
               {relatedProducts.map((rel) => {
                 const relInv = computeInventorySummary(rel);
                 const isRelSoldOut = !relInv.inStock || relInv.totalAvailableStock <= 0;
-                const relBadge = resolveCardDisplayBadge(getEffectiveProductBadge(rel), isRelSoldOut);
+                const relSale = !isRelSoldOut
+                  ? resolveProductLaunchSale(rel, relatedLaunchSaleLookup)
+                  : null;
+                const effectiveRel = relSale ? buildProductWithLaunchSale(rel, relSale) : rel;
+                const relBadge = resolveCardDisplayBadge(
+                  getEffectiveProductBadge(effectiveRel),
+                  isRelSoldOut
+                );
                 return (
-                <article key={rel.handle} className="product-related-card">
+                <article key={effectiveRel.handle} className="product-related-card">
                   <Link
-                    href={`/products/${rel.handle}`}
+                    href={`/products/${effectiveRel.handle}`}
                     prefetch={false}
                     className="product-related-card__media"
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                      prepareYmalForwardNavigation(rel.handle);
+                      prepareYmalForwardNavigation(effectiveRel.handle);
                     }}
                     onPointerDown={(e) => {
                       const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-                      warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                      warmProductNavigation(router, effectiveRel.handle, effectiveRel, effectiveRel.images?.[0], {
                         onIntent: true,
                         previewSrc,
                       });
                     }}
                     onMouseEnter={(e) => {
                       const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-                      warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                      warmProductNavigation(router, effectiveRel.handle, effectiveRel, effectiveRel.images?.[0], {
                         previewSrc,
                       });
                     }}
                   >
                     <img
                       src={optimizeImageUrl(
-                        rel.images?.[0] || rel.thumbnail || '/images/products/artic-blue-wide.jpg',
+                        effectiveRel.images?.[0] || effectiveRel.thumbnail || '/images/products/artic-blue-wide.jpg',
                         700
                       )}
-                      alt={rel.title}
+                      alt={effectiveRel.title}
                       width={300}
                       height={400}
                       className="product-related-card__image"
@@ -3320,53 +3341,65 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                       onError={(e) => {
                         e.currentTarget.onerror = null;
                         e.currentTarget.src =
-                          rel.isObject || rel.category === 'VEYN-OBJECTS'
+                          effectiveRel.isObject || effectiveRel.category === 'VEYN-OBJECTS'
                             ? '/images/hero/hero-card-3.jpg'
                             : '/images/products/artic-blue-wide.jpg';
                       }}
                     />
-                    {relBadge && (
-                      <span
-                        className={`product-related-card__badge ${
-                          isRelSoldOut ? 'product-related-card__badge--sold-out' : ''
-                        }`.trim()}
-                      >
-                        <ProductBadgeContent badge={relBadge} />
+                    {isRelSoldOut ? (
+                      <span className="product-related-card__badge product-related-card__badge--sold-out">
+                        <ProductBadgeContent badge="SOLD OUT" />
                       </span>
+                    ) : relSale ? (
+                      <span className="product-related-card__badge launch-sale-card__badge">
+                        <ProductBadgeContent badge={`${relSale.discountPercentage}% OFF`} />
+                      </span>
+                    ) : (
+                      relBadge && (
+                        <span className="product-related-card__badge">
+                          <ProductBadgeContent badge={relBadge} />
+                        </span>
+                      )
                     )}
                   </Link>
 
                   <div className="product-related-card__content">
                     <h3 className="product-related-card__title">
                       <Link
-                        href={`/products/${rel.handle}`}
+                        href={`/products/${effectiveRel.handle}`}
                         prefetch={false}
                         className="product-related-card__title-link"
                         onClick={(e) => {
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                          prepareYmalForwardNavigation(rel.handle);
+                          prepareYmalForwardNavigation(effectiveRel.handle);
                         }}
                         onPointerDown={(e) => {
                           const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-                          warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                          warmProductNavigation(router, effectiveRel.handle, effectiveRel, effectiveRel.images?.[0], {
                             onIntent: true,
                             previewSrc,
                           });
                         }}
                         onMouseEnter={(e) => {
                           const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-                          warmProductNavigation(router, rel.handle, rel, rel.images?.[0], {
+                          warmProductNavigation(router, effectiveRel.handle, effectiveRel, effectiveRel.images?.[0], {
                             previewSrc,
                           });
                         }}
                       >
-                        {rel.title}
+                        {effectiveRel.title}
                       </Link>
                     </h3>
                     <div className="product-related-card__prices">
-                      <span className="product-related-card__price">{rel.salePrice}</span>
-                      {rel.comparePrice && (
-                        <span className="product-related-card__compare">{rel.regularPrice}</span>
+                      <span
+                        className={`product-related-card__price ${
+                          relSale ? 'product-related-card__price--launch-sale' : ''
+                        }`.trim()}
+                      >
+                        {effectiveRel.salePrice}
+                      </span>
+                      {(effectiveRel.comparePrice > effectiveRel.price || (relSale && effectiveRel.regularPrice)) && (
+                        <span className="product-related-card__compare">{effectiveRel.regularPrice}</span>
                       )}
                     </div>
                   </div>

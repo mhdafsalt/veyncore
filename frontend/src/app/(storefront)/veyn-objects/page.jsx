@@ -73,9 +73,10 @@ async function fetchJsonWithFallback(path) {
 }
 
 export default async function VeynObjectsPage() {
-  const [contentResult, productsResult] = await Promise.allSettled([
+  const [contentResult, productsResult, launchSalesResult] = await Promise.allSettled([
     fetchInitialStorefrontContent(),
     fetchJsonWithFallback('/api/products?category=VEYN-OBJECTS&limit=100&view=cards'),
+    fetchJsonWithFallback('/api/launch-sales/active'),
   ]);
 
   const content =
@@ -88,6 +89,11 @@ export default async function VeynObjectsPage() {
     productsResult.status === 'fulfilled' && Array.isArray(productsResult.value)
       ? productsResult.value
       : null;
+  const initialLaunchSales =
+    launchSalesResult.status === 'fulfilled' && Array.isArray(launchSalesResult.value)
+      ? launchSalesResult.value
+      : null;
+  const initialNowMs = Date.now();
 
   const primaryHeroSources = content.objectsHeroSlides[0]?.image
     ? buildHeroImageSources(content.objectsHeroSlides[0].image)
@@ -122,6 +128,8 @@ export default async function VeynObjectsPage() {
       <ObjectsPageClient
         initialHeroSlides={content.objectsHeroSlides}
         initialObjectsProducts={initialObjectsProducts}
+        initialLaunchSales={initialLaunchSales}
+        initialNowMs={initialNowMs}
       />
     </>
   );

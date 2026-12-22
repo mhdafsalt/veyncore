@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -10,7 +10,18 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
+import {
+  useActiveLaunchSales,
+  useSharedLaunchSaleNow,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+  buildProductWithLaunchSale,
+} from '@/lib/launchSaleUtils';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
+import {
+  LaunchSaleTimerBar,
+  LaunchSaleChooseRing,
+} from '@/components/Common/LaunchSaleCardControls';
 import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
@@ -88,6 +99,8 @@ function ProductCard({
   isSizeSelectorOpen = false,
   onToggleSizeSelector,
   onCloseSizeSelector,
+  launchSaleLookup = null,
+  initialNowMs = null,
 }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
@@ -95,6 +108,27 @@ function ProductCard({
   const [addedStatus, setAddedStatus] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const showSizes = Boolean(isSizeSelectorOpen);
+
+  const hasPotentialLaunchSale = Boolean(
+    launchSaleLookup &&
+      resolveProductLaunchSale(
+        product,
+        launchSaleLookup,
+        Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+      )
+  );
+  const nowMs = useSharedLaunchSaleNow(hasPotentialLaunchSale, initialNowMs);
+  const activeSale = useMemo(
+    () =>
+      hasPotentialLaunchSale
+        ? resolveProductLaunchSale(product, launchSaleLookup, nowMs)
+        : null,
+    [hasPotentialLaunchSale, product, launchSaleLookup, nowMs]
+  );
+  const effectiveProduct = useMemo(
+    () => (activeSale ? buildProductWithLaunchSale(product, activeSale) : product),
+    [product, activeSale]
+  );
 
   const images = product.images && product.images.length > 0
     ? product.images
@@ -115,13 +149,13 @@ function ProductCard({
     e.preventDefault();
     e.stopPropagation();
 
-    const status = getSizeInventoryStatus(product, size);
+    const status = getSizeInventoryStatus(effectiveProduct, size);
     if (!status.canPurchase) return;
 
     const addResult = addItem(
-      buildCartItemFromVariantStatus(product, status, size, {
-        price: product.price || 1099,
-        comparePrice: product.comparePrice || 1499,
+      buildCartItemFromVariantStatus(effectiveProduct, status, size, {
+        price: effectiveProduct.price || 1099,
+        comparePrice: effectiveProduct.comparePrice || 1499,
         image: mainImage,
         quantity: 1,
       })
@@ -143,7 +177,7 @@ function ProductCard({
   return (
     <article className="product-card">
       {/* Product Image Zone (Only View Main Thumbnail) */}
-      <div className="product-card__gallery">
+      <div className={`product-card__gallery ${showSizes ? 'launch-sale-card__quick-open' : ''}`}>
         <Link
           href={`/products/${product.handle}`}
           prefetch={false}
@@ -151,14 +185,14 @@ function ProductCard({
           aria-label={product.title}
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, mainImage, {
+            warmProductNavigation(router, product.handle, effectiveProduct, mainImage, {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, mainImage, {
+            warmProductNavigation(router, product.handle, effectiveProduct, mainImage, {
               previewSrc,
             });
           }}
@@ -193,19 +227,41 @@ function ProductCard({
           </div>
         </Link>
 
-        {/* Product / Sold Out Badge */}
-        {displayBadge && (
+        {/* Product / Launch Sale / Sold Out Badge */}
+        {(isAllSoldOut || activeSale || displayBadge) && (
           <span
             className={`product-card__badge ${
-              isAllSoldOut ? 'product-card__badge--sold-out' : 'product-card__badge--sale'
+              isAllSoldOut
+                ? 'product-card__badge--sold-out'
+                : activeSale
+                ? 'launch-sale-card__badge'
+                : 'product-card__badge--sale'
             }`}
           >
-            <ProductBadgeContent badge={displayBadge} />
+            {isAllSoldOut ? (
+              'SOLD OUT'
+            ) : activeSale ? (
+              `${activeSale.discountPercentage}% OFF`
+            ) : (
+              <ProductBadgeContent badge={displayBadge} />
+            )}
           </span>
         )}
 
+        {/* Launch Sale Desktop Countdown Bar */}
+        {activeSale?.endDateTime && (
+          <LaunchSaleTimerBar
+            remainingMs={activeSale.ringMetrics?.remainingMs}
+            hidden={showSizes}
+          />
+        )}
+
         {/* Quick Add "Choose" Pill Button */}
-        <div className={`product-card__quick-add ${showSizes ? 'product-card__quick-add--open' : ''}`}>
+        <div
+          className={`product-card__quick-add ${showSizes ? 'product-card__quick-add--open' : ''} ${
+            activeSale ? 'launch-card__quick-actions' : ''
+          }`.trim()}
+        >
           {showSizes ? (
             <div className="product-card__size-drawer" onClick={(e) => e.stopPropagation()}>
               <div className="product-card__size-drawer-header">
@@ -251,58 +307,60 @@ function ProductCard({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className={`product-card__choose-button ${addedStatus ? 'product-card__choose-button--added' : ''
-                }`}
-              onClick={handleQuickAddClick}
-              aria-label={`Choose options for ${product.title}`}
-            >
-              {addedStatus ? (
-                <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="product-card__choose-icon"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <svg
-                    className="product-card__choose-icon"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
+            <LaunchSaleChooseRing ringMetrics={activeSale?.ringMetrics}>
+              <button
+                type="button"
+                className={`product-card__choose-button ${addedStatus ? 'product-card__choose-button--added' : ''
+                  }`}
+                onClick={handleQuickAddClick}
+                aria-label={`Choose options for ${product.title}`}
+              >
+                {addedStatus ? (
+                  <>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
                       stroke="currentColor"
+                      strokeWidth="2.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth="1.2"
-                      d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
-                    />
-                    <path
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeWidth="1.2"
-                      d="M14.608 12.563v5m2.5-2.5h-5"
-                    />
-                  </svg>
-                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                </>
-              )}
-            </button>
+                      className="product-card__choose-icon"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      className="product-card__choose-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.2"
+                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
+                      />
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.2"
+                        d="M14.608 12.563v5m2.5-2.5h-5"
+                      />
+                    </svg>
+                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
+                  </>
+                )}
+              </button>
+            </LaunchSaleChooseRing>
           )}
         </div>
       </div>
@@ -315,14 +373,14 @@ function ProductCard({
           className="product-card__title-link"
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, mainImage, {
+            warmProductNavigation(router, product.handle, effectiveProduct, mainImage, {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, mainImage, {
+            warmProductNavigation(router, product.handle, effectiveProduct, mainImage, {
               previewSrc,
             });
           }}
@@ -330,9 +388,9 @@ function ProductCard({
           <h3 className="product-card__title">{product.title}</h3>
         </Link>
         <div className="product-card__pricing">
-          <span className="product-card__sale-price">{formatPrice(product.salePrice)}</span>
-          {product.regularPrice && (
-            <span className="product-card__regular-price">{formatPrice(product.regularPrice)}</span>
+          <span className="product-card__sale-price">{formatPrice(effectiveProduct.salePrice)}</span>
+          {effectiveProduct.regularPrice && (
+            <span className="product-card__regular-price">{formatPrice(effectiveProduct.regularPrice)}</span>
           )}
         </div>
       </div>
@@ -341,7 +399,7 @@ function ProductCard({
       <MobileQuickBuyDrawer
         isOpen={isMobileQuickBuyOpen}
         onClose={() => setIsMobileQuickBuyOpen(false)}
-        product={product}
+        product={effectiveProduct}
       />
     </article>
   );
@@ -354,6 +412,8 @@ export default function NewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
   canFetch = true,
   onDataReady = null,
 } = {}) {
@@ -426,6 +486,16 @@ export default function NewArrivals({
   }, [canFetch, inView]);
 
   const shouldFetch = canFetch || inView;
+
+  const { launchSales } = useActiveLaunchSales({
+    initialSales: initialLaunchSales,
+    initialNowMs,
+    enabled: shouldFetch || Boolean(initialLaunchSales),
+  });
+  const launchSaleLookup = useMemo(
+    () => buildLaunchSaleLookupMap(launchSales),
+    [launchSales]
+  );
 
   useEffect(() => {
     const notifyReady = () => {
@@ -511,6 +581,8 @@ export default function NewArrivals({
                     isSizeSelectorOpen={resolvedActiveKey === cardKey}
                     onToggleSizeSelector={handleToggleSizeSelector}
                     onCloseSizeSelector={handleCloseSizeSelector}
+                    launchSaleLookup={launchSaleLookup}
+                    initialNowMs={initialNowMs}
                   />
                 </div>
               );

@@ -713,6 +713,27 @@
   color: #111827;
 }
 
+.navbar__search-product-sale-price--launch {
+  color: #b11e1e;
+  font-weight: 600;
+}
+
+.navbar__search-product-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  background-color: #dc2626;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  line-height: 1;
+  text-transform: uppercase;
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+
 /* Popular Searches & Minimal Quick Links */
 .navbar__search-popular-wrap {
   margin-bottom: 22px;

@@ -11,6 +11,11 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct } from '@/lib/productCache';
 import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { API_BASE_URL } from '@/lib/constants';
+import {
+  useActiveLaunchSales,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+} from '@/lib/launchSaleUtils';
 import './Navbar.css';
 
 const searchQueryCache = new Map();
@@ -81,6 +86,25 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
 
+  const { launchSales: searchLaunchSales } = useActiveLaunchSales({
+    enabled: isSearchOpen,
+  });
+  const searchLaunchSaleLookup = useMemo(
+    () => buildLaunchSaleLookupMap(searchLaunchSales),
+    [searchLaunchSales]
+  );
+
+  const resolveSearchDisplayProduct = (product) => {
+    const activeSale = resolveProductLaunchSale(product, searchLaunchSaleLookup);
+    if (!activeSale) return product;
+    return {
+      ...product,
+      originalPrice: activeSale.regularPriceText,
+      salePrice: activeSale.salePriceText,
+      launchSaleBadge: `${activeSale.discountPercentage}% OFF`,
+    };
+  };
+
   const searchInputRef = useRef(null);
   const searchCatalogLoadedRef = useRef(false);
   const drawerSubcatsLoadedRef = useRef(false);
@@ -107,8 +131,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             const rawCompare = p.comparePrice ?? p.regularPrice ?? null;
             return {
               id: p._id || p.id,
+              _id: p._id || p.id,
               title: p.title,
               handle: p.handle || String(p.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+              price: Number(rawPrice) || 0,
+              comparePrice: rawCompare ? Number(rawCompare) : null,
               originalPrice: rawCompare ? `Rs. ${Number(rawCompare).toLocaleString('en-IN')}.00` : null,
               salePrice: `Rs. ${Number(rawPrice).toLocaleString('en-IN')}.00`,
               image: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
@@ -177,8 +204,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
             if (handle) setCachedProduct(handle, p);
             return {
               id: p._id || p.id,
+              _id: p._id || p.id,
               title: p.title,
               handle,
+              price: Number(rawPrice) || 0,
+              comparePrice: rawCompare ? Number(rawCompare) : null,
               originalPrice: rawCompare ? `Rs. ${Number(rawCompare).toLocaleString('en-IN')}.00` : null,
               salePrice: `Rs. ${Number(rawPrice).toLocaleString('en-IN')}.00`,
               image: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
@@ -1031,7 +1061,9 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                 <div className="navbar__search-trending-wrap">
                   <p className="navbar__search-section-title">Trending Now</p>
                   <div className="navbar__search-products-grid">
-                    {trendingProducts.map((product) => (
+                    {trendingProducts.map((rawProduct) => {
+                      const product = resolveSearchDisplayProduct(rawProduct);
+                      return (
                       <Link
                         key={product.id}
                         href={product.href}
@@ -1055,6 +1087,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                         onClick={() => setIsSearchOpen(false)}
                       >
                         <div className="navbar__search-product-image-wrap">
+                          {product.launchSaleBadge && (
+                            <span className="navbar__search-product-badge">
+                              {product.launchSaleBadge}
+                            </span>
+                          )}
                           <img
                             src={optimizeImageUrl(product.image, 240)}
                             alt={product.title}
@@ -1077,13 +1114,18 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                                 {product.originalPrice}
                               </span>
                             )}
-                            <span className="navbar__search-product-sale-price">
+                            <span
+                              className={`navbar__search-product-sale-price ${
+                                product.launchSaleBadge ? 'navbar__search-product-sale-price--launch' : ''
+                              }`.trim()}
+                            >
                               {product.salePrice}
                             </span>
                           </div>
                         </div>
                       </Link>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1104,7 +1146,9 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
               </div>
 
               <div className="navbar__search-products-grid">
-                {searchResults.map((product) => (
+                {searchResults.map((rawProduct) => {
+                  const product = resolveSearchDisplayProduct(rawProduct);
+                  return (
                   <Link
                     key={product.id}
                     href={product.href}
@@ -1128,6 +1172,11 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                     onClick={() => setIsSearchOpen(false)}
                   >
                     <div className="navbar__search-product-image-wrap">
+                      {product.launchSaleBadge && (
+                        <span className="navbar__search-product-badge">
+                          {product.launchSaleBadge}
+                        </span>
+                      )}
                       <img
                         src={optimizeImageUrl(product.image, 240)}
                         alt={product.title}
@@ -1150,13 +1199,18 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
                             {product.originalPrice}
                           </span>
                         )}
-                        <span className="navbar__search-product-sale-price">
+                        <span
+                          className={`navbar__search-product-sale-price ${
+                            product.launchSaleBadge ? 'navbar__search-product-sale-price--launch' : ''
+                          }`.trim()}
+                        >
                           {product.salePrice}
                         </span>
                       </div>
                     </div>
                   </Link>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="navbar__search-footer">

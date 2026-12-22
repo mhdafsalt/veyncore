@@ -1,0 +1,146 @@
+/* ==========================================================================
+   Shared Launch Sale Product Card Controls & Styling
+   Reuses exact Launch Sale badge, desktop countdown pill, and mobile ring.
+   ========================================================================== */
+
+.launch-sale-card__badge {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.04em !important;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.35);
+}
+
+.launch-card__timer-bar {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, monospace !important;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  border-radius: 2px;
+  z-index: 3;
+  pointer-events: none;
+  text-transform: uppercase;
+  transition: opacity 0.2s ease;
+  white-space: nowrap !important;
+  flex-wrap: nowrap !important;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.launch-card__timer-bar span,
+.launch-card__timer-text {
+  white-space: nowrap !important;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.product-card, .fit-card, .all-drops-card, .obj-drop-card, .obj-all-card):hover
+    .launch-card__timer-bar {
+    opacity: 0.2;
+  }
+}
+
+.launch-sale-card__quick-open .launch-card__timer-bar,
+.all-drops-card__quick-actions--open ~ .launch-card__timer-bar {
+  opacity: 0 !important;
+}
+
+.launch-card__timer-icon {
+  width: 12px;
+  height: 12px;
+  color: #f87171;
+  flex-shrink: 0;
+}
+
+/* Transparent on desktop so centered Choose pill works cleanly */
+.launch-card__choose-ring-wrap {
+  display: contents;
+}
+
+.launch-card__progress-ring {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .launch-sale-card__badge {
+    font-weight: 600 !important;
+    letter-spacing: 0.04em !important;
+  }
+
+  .launch-card__timer-bar {
+    display: none !important;
+  }
+
+  .launch-card__quick-actions {
+    right: 5px !important;
+    bottom: 5px !important;
+    left: auto !important;
+    width: auto !important;
+  }
+
+  .launch-card__choose-ring-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .launch-card__progress-ring {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 44px;
+    height: 44px;
+    transform: rotate(-90deg);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .launch-card__progress-ring-track {
+    stroke: rgba(220, 38, 38, 0.16);
+  }
+
+  .launch-card__progress-ring-fill {
+    stroke: #dc2626;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.35s linear;
+  }
+
+  .launch-card__choose-ring-wrap > button {
+    position: relative;
+    z-index: 2;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .launch-card__timer-bar {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-card__progress-ring-fill {
+    transition: none;
+  }
+}

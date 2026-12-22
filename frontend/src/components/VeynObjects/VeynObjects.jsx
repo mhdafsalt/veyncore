@@ -12,6 +12,8 @@ export default function VeynObjects({
   onSizeCardChange,
   initialHeroSlides = null,
   initialObjectsProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
   onHeroPrimaryImageReady = null,
 } = {}) {
   const [heroPrimaryReady, setHeroPrimaryReady] = useState(false);
@@ -42,6 +44,8 @@ export default function VeynObjects({
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
         initialProducts={initialObjectsProducts}
+        initialLaunchSales={initialLaunchSales}
+        initialNowMs={initialNowMs}
         canFetch={heroPrimaryReady}
       />
 
@@ -50,6 +54,9 @@ export default function VeynObjects({
       <ObjectsCategoryDrops
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
+        initialProducts={initialObjectsProducts}
+        initialLaunchSales={initialLaunchSales}
+        initialNowMs={initialNowMs}
         canFetch={false}
       />
 

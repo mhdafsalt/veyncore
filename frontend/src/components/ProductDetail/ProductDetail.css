@@ -1867,6 +1867,10 @@
   color: #000000;
 }
 
+.product-related-card__price--launch-sale {
+  color: #b11e1e;
+}
+
 .product-related-card__compare {
   font-size: 10px;
   color: #888888;

@@ -24,18 +24,43 @@ import {
   extractProductInventoryFields,
   buildCartItemFromVariantStatus,
 } from '@/lib/inventoryUtils';
+import {
+  useActiveLaunchSales,
+  useSharedLaunchSaleNow,
+  buildLaunchSaleLookupMap,
+  resolveProductLaunchSale,
+  buildProductWithLaunchSale,
+} from '@/lib/launchSaleUtils';
+import {
+  LaunchSaleTimerBar,
+  LaunchSaleChooseRing,
+} from '@/components/Common/LaunchSaleCardControls';
 import './AllDrops.css';
 
 
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 
 
-function DropsProductCard({ product }) {
+function DropsProductCard({ product, launchSaleLookup = null, initialNowMs = null }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
   const [isMobileQuickBuyOpen, setIsMobileQuickBuyOpen] = useState(false);
   const [addedStatus, setAddedStatus] = useState(false);
+
+  const hasPotentialLaunchSale = Boolean(
+    launchSaleLookup &&
+      resolveProductLaunchSale(
+        product,
+        launchSaleLookup,
+        Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
+      )
+  );
+  const nowMs = useSharedLaunchSaleNow(hasPotentialLaunchSale, initialNowMs);
+  const activeSale = hasPotentialLaunchSale
+    ? resolveProductLaunchSale(product, launchSaleLookup, nowMs)
+    : null;
+  const effectiveProduct = activeSale ? buildProductWithLaunchSale(product, activeSale) : product;
 
   const images = product.images && product.images.length > 0
     ? product.images
@@ -59,11 +84,11 @@ function DropsProductCard({ product }) {
     e.preventDefault();
     e.stopPropagation();
 
-    const status = getSizeInventoryStatus(product, size);
+    const status = getSizeInventoryStatus(effectiveProduct, size);
     if (!status.canPurchase) return;
 
     const addResult = addItem(
-      buildCartItemFromVariantStatus(product, status, size, {
+      buildCartItemFromVariantStatus(effectiveProduct, status, size, {
         image: images[0],
         quantity: 1,
       })
@@ -112,14 +137,14 @@ function DropsProductCard({ product }) {
           onClick={handleImageLinkClick}
           onPointerDown={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle, effectiveProduct, images[0], {
               onIntent: true,
               previewSrc,
             });
           }}
           onMouseEnter={(e) => {
             const previewSrc = e.currentTarget.querySelector('img')?.currentSrc || '';
-            warmProductNavigation(router, product.handle, product, images[0], {
+            warmProductNavigation(router, effectiveProduct.handle, effectiveProduct, images[0], {
               previewSrc,
             });
           }}
@@ -154,22 +179,30 @@ function DropsProductCard({ product }) {
         </Link>
 
         {/* Badges */}
-        {displayBadge && (
-          <span
-            className={`all-drops-card__badge ${
-              isAllSoldOut
-                ? 'all-drops-card__badge--sold-out'
-                : displayBadge === 'SALE'
-                ? 'all-drops-card__badge--sale'
-                : 'all-drops-card__badge--new'
-            }`}
-          >
-            <ProductBadgeContent badge={displayBadge} />
+        {isAllSoldOut ? (
+          <span className="all-drops-card__badge all-drops-card__badge--sold-out">
+            <ProductBadgeContent badge="SOLD OUT" />
           </span>
+        ) : activeSale ? (
+          <span className="all-drops-card__badge launch-sale-card__badge">
+            <ProductBadgeContent badge={`${activeSale.discountPercentage}% OFF`} />
+          </span>
+        ) : (
+          displayBadge && (
+            <span
+              className={`all-drops-card__badge ${
+                displayBadge === 'SALE'
+                  ? 'all-drops-card__badge--sale'
+                  : 'all-drops-card__badge--new'
+              }`}
+            >
+              <ProductBadgeContent badge={displayBadge} />
+            </span>
+          )
         )}
 
-        {/* Multi-image indicators if multiple images */}
-        {images.length > 1 && (
+        {/* Multi-image indicators if multiple images (hidden during active Launch Sale countdown bar) */}
+        {images.length > 1 && !activeSale && (
           <div className="all-drops-card__dots">
             {images.map((_, idx) => (
               <button
@@ -188,8 +221,15 @@ function DropsProductCard({ product }) {
           </div>
         )}
 
+        {/* Launch Sale Desktop Countdown Timer Strip (hidden on mobile <= 768px) */}
+        <LaunchSaleTimerBar remainingMs={activeSale?.ringMetrics?.remainingMs} hidden={showSizes} />
+
         {/* Quick Add Button / Trigger */}
-        <div className={`all-drops-card__quick-actions ${showSizes ? 'all-drops-card__quick-actions--open' : ''}`}>
+        <div
+          className={`all-drops-card__quick-actions ${showSizes ? 'all-drops-card__quick-actions--open' : ''} ${
+            activeSale ? 'launch-card__quick-actions' : ''
+          }`.trim()}
+        >
           {showSizes ? (
             <div className="all-drops-card__sizes-overlay" onClick={(e) => e.stopPropagation()}>
               <div className="all-drops-card__sizes-header">
@@ -235,66 +275,68 @@ function DropsProductCard({ product }) {
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''
-                }`}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-                  setIsMobileQuickBuyOpen(true);
-                } else {
-                  setShowSizes(true);
-                }
-              }}
-              aria-label={`Choose options for ${product.title}`}
-            >
-              {addedStatus ? (
-                <>
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="all-drops-card__choose-icon"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Added</span>
-                </>
-              ) : (
-                <>
-                  <svg
-                    className="all-drops-card__choose-icon"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
+            <LaunchSaleChooseRing ringMetrics={activeSale?.ringMetrics}>
+              <button
+                type="button"
+                className={`all-drops-card__choose-btn ${addedStatus ? 'all-drops-card__choose-btn--added' : ''
+                  }`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                    setIsMobileQuickBuyOpen(true);
+                  } else {
+                    setShowSizes(true);
+                  }
+                }}
+                aria-label={`Choose options for ${product.title}`}
+              >
+                {addedStatus ? (
+                  <>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
                       stroke="currentColor"
+                      strokeWidth="2.5"
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth="1.2"
-                      d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
-                    />
-                    <path
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeWidth="1.2"
-                      d="M14.608 12.563v5m2.5-2.5h-5"
-                    />
-                  </svg>
-                  <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                </>
-              )}
-            </button>
+                      className="all-drops-card__choose-icon"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Added</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      className="all-drops-card__choose-icon"
+                      width="15"
+                      height="15"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.2"
+                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
+                      />
+                      <path
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.2"
+                        d="M14.608 12.563v5m2.5-2.5h-5"
+                      />
+                    </svg>
+                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
+                  </>
+                )}
+              </button>
+            </LaunchSaleChooseRing>
           )}
         </div>
       </div>
@@ -308,14 +350,14 @@ function DropsProductCard({ product }) {
             className="all-drops-card__title-link"
             onPointerDown={(e) => {
               const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-              warmProductNavigation(router, product.handle, product, images[0], {
+              warmProductNavigation(router, effectiveProduct.handle, effectiveProduct, images[0], {
                 onIntent: true,
                 previewSrc,
               });
             }}
             onMouseEnter={(e) => {
               const previewSrc = e.currentTarget.closest('article')?.querySelector('img')?.currentSrc || '';
-              warmProductNavigation(router, product.handle, product, images[0], {
+              warmProductNavigation(router, effectiveProduct.handle, effectiveProduct, images[0], {
                 previewSrc,
               });
             }}
@@ -325,9 +367,9 @@ function DropsProductCard({ product }) {
         </h3>
 
         <div className="all-drops-card__price-row">
-          <span className="all-drops-card__sale-price">{formatPrice(product.salePrice)}</span>
-          {product.comparePrice > product.price && (
-            <span className="all-drops-card__compare-price">{formatPrice(product.regularPrice)}</span>
+          <span className="all-drops-card__sale-price">{formatPrice(effectiveProduct.salePrice)}</span>
+          {effectiveProduct.comparePrice > effectiveProduct.price && (
+            <span className="all-drops-card__compare-price">{formatPrice(effectiveProduct.regularPrice)}</span>
           )}
         </div>
       </div>
@@ -336,7 +378,7 @@ function DropsProductCard({ product }) {
       <MobileQuickBuyDrawer
         isOpen={isMobileQuickBuyOpen}
         onClose={() => setIsMobileQuickBuyOpen(false)}
-        product={product}
+        product={effectiveProduct}
       />
     </article>
   );
@@ -345,9 +387,17 @@ function DropsProductCard({ product }) {
 /**
  * Main ALL DROPS Collection View
  */
-function AllDropsContent({ initialProducts = null }) {
+function AllDropsContent({ initialProducts = null, initialLaunchSales = null, initialNowMs = null }) {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { launchSales } = useActiveLaunchSales({
+    initialSales: initialLaunchSales,
+    initialNowMs,
+  });
+  const launchSaleLookup = useMemo(
+    () => buildLaunchSaleLookupMap(launchSales),
+    [launchSales]
+  );
 
   const selectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100&view=cards`;
 
@@ -718,23 +768,28 @@ function AllDropsContent({ initialProducts = null }) {
       }
     }
 
+    const resolveEffectivePrice = (p) => {
+      const sale = resolveProductLaunchSale(p, launchSaleLookup);
+      return sale ? sale.discountedPrice : Number(p.price) || 0;
+    };
+
     // Filter by price
     const minVal = parseFloat(minPrice);
     if (!isNaN(minVal)) {
-      result = result.filter((p) => p.price >= minVal);
+      result = result.filter((p) => resolveEffectivePrice(p) >= minVal);
     }
     const maxVal = parseFloat(maxPrice);
     if (!isNaN(maxVal)) {
-      result = result.filter((p) => p.price <= maxVal);
+      result = result.filter((p) => resolveEffectivePrice(p) <= maxVal);
     }
 
     // Sort
     switch (sortBy) {
       case 'price-asc':
-        result.sort((a, b) => a.price - b.price);
+        result.sort((a, b) => resolveEffectivePrice(a) - resolveEffectivePrice(b));
         break;
       case 'price-desc':
-        result.sort((a, b) => b.price - a.price);
+        result.sort((a, b) => resolveEffectivePrice(b) - resolveEffectivePrice(a));
         break;
       case 'date-asc':
         result.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
@@ -746,7 +801,7 @@ function AllDropsContent({ initialProducts = null }) {
     }
 
     return result;
-  }, [productsList, selectedCategory, searchParams, selectedAvailability, minPrice, maxPrice, sortBy]);
+  }, [productsList, selectedCategory, searchParams, selectedAvailability, minPrice, maxPrice, sortBy, launchSaleLookup]);
 
   const visibleProducts = filteredProducts.slice(0, displayCount);
   const remainingCount = filteredProducts.length - visibleProducts.length;
@@ -1261,7 +1316,12 @@ function AllDropsContent({ initialProducts = null }) {
             className={`all-drops__grid all-drops__grid--${desktopColumns}col all-drops__grid--m${mobileColumns}col`}
           >
             {visibleProducts.map((product) => (
-              <DropsProductCard key={product.handle || product.id} product={product} />
+              <DropsProductCard
+                key={product.handle || product.id}
+                product={product}
+                launchSaleLookup={launchSaleLookup}
+                initialNowMs={initialNowMs}
+              />
             ))}
           </div>
         )}
@@ -1430,10 +1490,18 @@ export function AllDropsSkeleton() {
   );
 }
 
-export default function AllDrops({ initialProducts = null }) {
+export default function AllDrops({
+  initialProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
+}) {
   return (
     <Suspense fallback={<AllDropsSkeleton />}>
-      <AllDropsContent initialProducts={initialProducts} />
+      <AllDropsContent
+        initialProducts={initialProducts}
+        initialLaunchSales={initialLaunchSales}
+        initialNowMs={initialNowMs}
+      />
     </Suspense>
   );
 }
