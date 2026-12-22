@@ -191,7 +191,7 @@ const StructuredDescription = ({ text }) => {
 const EMPTY_ARRAY = [];
 
 const PDP_CRITICAL_LAYOUT_CSS = `
-:where(.product-page){width:100%;min-height:100vh;background-color:#ffffff;color:#111111;padding-bottom:28px;}
+:where(.product-page){width:100%;min-height:100vh;background-color:#ffffff;color:#111111;padding-bottom:20px;}
 :where(.product-page__container){max-width:1360px;margin:0 auto;padding:0 24px;box-sizing:border-box;}
 :where(.product-layout){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:56px;align-items:start;padding-top:24px;}
 :where(.product-layout__media,.product-layout__info){width:100%;min-width:0;}
@@ -209,7 +209,7 @@ const PDP_CRITICAL_LAYOUT_CSS = `
 :where(.product-details__compare-price){font-size:15px;color:#888888;text-decoration:line-through;white-space:nowrap;}
 @media (max-width:991px){:where(.product-layout){grid-template-columns:1fr;gap:36px;}}
 @media (min-width:1200px){:where(.product-details__title){font-size:30px;}}
-@media (max-width:768px){:where(.product-page){padding-bottom:16px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:#ffffff;color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
+@media (max-width:768px){:where(.product-page){padding-bottom:8px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:#ffffff;color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
 `;
 
 const RELATED_PRODUCTS_LIMIT = 4;
@@ -2043,11 +2043,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     });
   };
 
-  // Accordions state
-  const [isBrandStoryOpen, setIsBrandStoryOpen] = useState(false);
+  // Accordions & desktop tabs state
+  const [openAccordions, setOpenAccordions] = useState({
+    veynSelects: false,
+    description: false,
+    shippingReturns: false,
+  });
   const [activeTab, setActiveTab] = useState('description'); // 'description' | 'shipping' (Desktop)
-  const [mobileOpenSection, setMobileOpenSection] = useState(null); // null | 'description' | 'shipping' | 'returns' (Mobile)
-  const [isDescExpanded, setIsDescExpanded] = useState(true);
 
   // Toast notification for clipboard copy / share
   const [copyToast, setCopyToast] = useState(false);
@@ -2196,9 +2198,12 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     ]
   );
 
-  const toggleMobileSection = (key) => {
-    setMobileOpenSection((prev) => (prev === key ? null : key));
-  };
+  const toggleAccordionSection = useCallback((key) => {
+    setOpenAccordions((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  }, []);
 
   // Get Related Products dynamically from category-matched backend endpoint using shared memory cache
   const [relatedProducts, setRelatedProducts] = useState(
@@ -2988,20 +2993,20 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 <button
                   type="button"
                   className="product-accordion__header"
-                  onClick={() => setIsBrandStoryOpen((prev) => !prev)}
-                  aria-expanded={isBrandStoryOpen}
+                  onClick={() => toggleAccordionSection('veynSelects')}
+                  aria-expanded={openAccordions.veynSelects}
                 >
                   <span className="product-accordion__title">
                     {isObject ? 'WHAT IS VEYN-OBJECTS?' : 'WHAT IS VEYN-SELECTS?'}
                   </span>
-                  <span className={`product-accordion__icon ${isBrandStoryOpen ? 'product-accordion__icon--open' : ''}`}>
+                  <span className={`product-accordion__icon ${openAccordions.veynSelects ? 'product-accordion__icon--open' : ''}`}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <polyline points="6 9 12 15 18 9" />
                     </svg>
                   </span>
                 </button>
 
-                {isBrandStoryOpen && (
+                {openAccordions.veynSelects && (
                   <div className="product-accordion__content">
                     <p className="product-accordion__text">
                       {brandStoryText.startsWith('VEYN OBJECTS:') ? (
@@ -3091,13 +3096,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   <button
                     type="button"
                     className="product-accordion__header"
-                    onClick={() => toggleMobileSection('description')}
-                    aria-expanded={mobileOpenSection === 'description'}
+                    onClick={() => toggleAccordionSection('description')}
+                    aria-expanded={openAccordions.description}
                   >
                     <span className="product-accordion__title">DESCRIPTION</span>
                     <span
                       className={`product-accordion__icon ${
-                        mobileOpenSection === 'description' ? 'product-accordion__icon--open' : ''
+                        openAccordions.description ? 'product-accordion__icon--open' : ''
                       }`}
                       aria-hidden="true"
                     >
@@ -3107,7 +3112,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </span>
                   </button>
 
-                  {mobileOpenSection === 'description' && (
+                  {openAccordions.description && (
                     <div className="product-accordion__content">
                       {product.description ? (
                         <StructuredDescription text={product.description} />
@@ -3145,13 +3150,13 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   <button
                     type="button"
                     className="product-accordion__header"
-                    onClick={() => toggleMobileSection('shipping')}
-                    aria-expanded={mobileOpenSection === 'shipping'}
+                    onClick={() => toggleAccordionSection('shippingReturns')}
+                    aria-expanded={openAccordions.shippingReturns}
                   >
                     <span className="product-accordion__title">SHIPPING &amp; RETURN</span>
                     <span
                       className={`product-accordion__icon ${
-                        mobileOpenSection === 'shipping' ? 'product-accordion__icon--open' : ''
+                        openAccordions.shippingReturns ? 'product-accordion__icon--open' : ''
                       }`}
                       aria-hidden="true"
                     >
@@ -3161,7 +3166,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </span>
                   </button>
 
-                  {mobileOpenSection === 'shipping' && (
+                  {openAccordions.shippingReturns && (
                     <div className="product-accordion__content">
                       <ul className="product-tabs__list" data-testid="pdp-shipping-list-mobile">
                         {(productShipping || []).map((item, idx) => (

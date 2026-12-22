@@ -34,20 +34,30 @@
   min-height: 100vh;
   background-color: #ffffff;
   color: #111111;
-  padding-bottom: 28px;
+  padding-bottom: 20px;
   border-bottom: none !important;
 }
 
 @media (max-width: 768px) {
   .product-page {
-    padding-bottom: 16px;
+    padding-bottom: 8px;
   }
 }
 
-/* Remove bottom dividing line on product details page */
+/* Remove bottom dividing line and tighten top footer gap on product details page */
 .product-page-wrapper .modern-footer,
 .product-page-wrapper .modern-footer__nav-wrapper {
   border-top: none !important;
+}
+
+.product-page-wrapper .modern-footer__surface {
+  padding-top: 28px;
+}
+
+@media (max-width: 768px) {
+  .product-page-wrapper .modern-footer__surface {
+    padding-top: 22px;
+  }
 }
 
 .product-page__container {
@@ -1626,7 +1636,7 @@
    FEATURE HIGHLIGHTS BAR
    ========================================================================== */
 .product-highlights {
-  margin: 64px 0;
+  margin: 56px 0 48px;
   padding: 28px 24px;
   border-top: 1px solid #e8e8e8;
   border-bottom: 1px solid #e8e8e8;
@@ -1637,7 +1647,7 @@
 
 @media (max-width: 991px) {
   .product-highlights {
-    margin: 24px 0 48px;
+    margin: 24px 0 36px;
   }
 }
 
@@ -1650,8 +1660,12 @@
   .product-highlights {
     grid-template-columns: 1fr;
     gap: 20px;
-    margin: 16px 0 36px;
+    margin: 16px 0 28px;
   }
+}
+
+.product-highlights:last-child {
+  margin-bottom: 0;
 }
 
 .product-highlights__item {
