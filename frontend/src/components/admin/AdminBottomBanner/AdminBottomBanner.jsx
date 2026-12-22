@@ -40,6 +40,8 @@ const isValidImageUrlInput = (rawUrl) => {
   return /^(\/(?!\/)|https?:\/\/|data:image\/)/i.test(val);
 };
 
+const DEFAULT_BANNER_HEADING = 'THE VEYN EDIT.';
+
 function buildInitialSectionForm(data, isObjects) {
   const fallbackAlt = isObjects ? 'VEYN-OBJECTS Artifacts Campaign' : 'VEYNCORE Denim Campaign';
 
@@ -49,6 +51,8 @@ function buildInitialSectionForm(data, isObjects) {
       isLegacyImported: false,
       altText: fallbackAlt,
       buttonLink: '',
+      headingEnabled: true,
+      headingText: DEFAULT_BANNER_HEADING,
       active: true,
     };
   }
@@ -97,11 +101,15 @@ function buildInitialSectionForm(data, isObjects) {
     isLegacyImported = items.length > 0;
   }
 
+  const hasHeadingText = data.headingText !== undefined && data.headingText !== null;
+
   return {
     galleryImages: items,
     isLegacyImported,
     altText: data.altText || fallbackAlt,
     buttonLink: data.buttonLink || '',
+    headingEnabled: data.headingEnabled !== undefined ? Boolean(data.headingEnabled) : true,
+    headingText: hasHeadingText ? String(data.headingText) : DEFAULT_BANNER_HEADING,
     active: data.active !== false,
   };
 }
@@ -140,13 +148,24 @@ export default function AdminBottomBanner({
   const multiFileInputRef = useRef(null);
   const replaceFileInputRef = useRef(null);
 
-  useEffect(() => {
-    setSelectsForm(buildInitialSectionForm(bannerData, false));
-  }, [bannerData]);
+  const selectsSyncKey = useMemo(() => JSON.stringify(bannerData || null), [bannerData]);
+  const objectsSyncKey = useMemo(() => JSON.stringify(bannerDataObjects || null), [bannerDataObjects]);
+  const prevSelectsSyncKeyRef = useRef(selectsSyncKey);
+  const prevObjectsSyncKeyRef = useRef(objectsSyncKey);
 
   useEffect(() => {
-    setObjectsForm(buildInitialSectionForm(bannerDataObjects, true));
-  }, [bannerDataObjects]);
+    if (prevSelectsSyncKeyRef.current !== selectsSyncKey) {
+      prevSelectsSyncKeyRef.current = selectsSyncKey;
+      setSelectsForm(buildInitialSectionForm(bannerData, false));
+    }
+  }, [selectsSyncKey, bannerData]);
+
+  useEffect(() => {
+    if (prevObjectsSyncKeyRef.current !== objectsSyncKey) {
+      prevObjectsSyncKeyRef.current = objectsSyncKey;
+      setObjectsForm(buildInitialSectionForm(bannerDataObjects, true));
+    }
+  }, [objectsSyncKey, bannerDataObjects]);
 
   useEffect(() => {
     setFeedbackError('');
@@ -438,6 +457,12 @@ export default function AdminBottomBanner({
       }
     }
 
+    const trimmedHeadingText = String(currentForm.headingText ?? '').trim();
+    if (trimmedHeadingText.length > 120) {
+      setFeedbackError('Banner heading text must be 120 characters or fewer.');
+      return;
+    }
+
     const payload = {
       galleryImages: galleryImages.map((item, idx) => {
         const destType = normalizeDestinationType(item.destinationType);
@@ -456,6 +481,8 @@ export default function AdminBottomBanner({
       }),
       altText: currentForm.altText,
       buttonLink: currentForm.buttonLink || '',
+      headingEnabled: currentForm.headingEnabled !== false,
+      headingText: trimmedHeadingText,
       active: currentForm.active,
     };
 
@@ -532,6 +559,59 @@ export default function AdminBottomBanner({
                 Display Multi-Image Gallery Banner on {isObjects ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'} Homepage
               </span>
             </label>
+          </div>
+
+          {/* Section Heading Management */}
+          <div className="admin-banner-heading-box">
+            <div className="admin-banner-heading-box__top">
+              <div>
+                <h4 className="admin-banner-gallery__title">
+                  BANNER SECTION HEADING ({isObjects ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'})
+                </h4>
+                <p className="admin-banner-gallery__hint">
+                  Control whether a heading appears above this Image Banner gallery and customize its text.
+                </p>
+              </div>
+              <label className="admin-toggle-label admin-banner-heading-box__toggle">
+                <input
+                  type="checkbox"
+                  checked={currentForm.headingEnabled !== false}
+                  onChange={(e) =>
+                    setCurrentForm((prev) => ({ ...prev, headingEnabled: e.target.checked }))
+                  }
+                  style={{ display: 'none' }}
+                  aria-label={`Show heading for ${isObjects ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'} Image Banner`}
+                />
+                <span className="admin-toggle-switch__thumb" />
+                <span>
+                  Show Heading: {currentForm.headingEnabled !== false ? 'ON' : 'OFF'}
+                </span>
+              </label>
+            </div>
+
+            <div className="admin-form-group" style={{ marginBottom: 0 }}>
+              <label className="admin-form-label" htmlFor={`banner-heading-input-${activeSection}`}>
+                HEADING TEXT
+              </label>
+              <input
+                id={`banner-heading-input-${activeSection}`}
+                type="text"
+                className="admin-form-input"
+                value={currentForm.headingText ?? ''}
+                maxLength={120}
+                onChange={(e) =>
+                  setCurrentForm((prev) => ({ ...prev, headingText: e.target.value }))
+                }
+                placeholder={isObjects ? 'THE OBJECT EDIT.' : 'THE VEYN EDIT.'}
+              />
+              <p className="admin-banner-gallery__hint" style={{ marginTop: '6px' }}>
+                {currentForm.headingEnabled === false
+                  ? 'Heading is OFF — storefront hides the heading without extra whitespace while keeping all banner images visible.'
+                  : !String(currentForm.headingText ?? '').trim()
+                  ? 'Heading text is blank — no empty heading or blank space will render on the storefront.'
+                  : `Storefront preview text: "${String(currentForm.headingText).trim()}"`}
+              </p>
+            </div>
           </div>
 
           {/* Shared Multi-Image Gallery Manager */}
@@ -918,6 +998,16 @@ export default function AdminBottomBanner({
               <div className="admin-banner-summary__item">
                 <span className="admin-banner-summary__label">Mobile Display Mode</span>
                 <span className="admin-banner-summary__value">Mobile – Swipe Gallery</span>
+              </div>
+              <div className="admin-banner-summary__item">
+                <span className="admin-banner-summary__label">Section Heading</span>
+                <span className="admin-banner-summary__value">
+                  {currentForm.headingEnabled === false
+                    ? 'OFF (Hidden)'
+                    : String(currentForm.headingText ?? '').trim()
+                    ? `ON · ${String(currentForm.headingText).trim()}`
+                    : 'Empty (Hidden)'}
+                </span>
               </div>
             </div>
           </div>

@@ -84,7 +84,9 @@ export default async function VeynObjectsPage() {
       ? contentResult.value
       : {
           objectsHeroSlides: [],
+          bottomBannerObjects: null,
         };
+  const initialBottomBanner = content.bottomBannerObjects || null;
   const initialObjectsProducts =
     productsResult.status === 'fulfilled' && Array.isArray(productsResult.value)
       ? productsResult.value
@@ -129,6 +131,7 @@ export default async function VeynObjectsPage() {
         initialHeroSlides={content.objectsHeroSlides}
         initialObjectsProducts={initialObjectsProducts}
         initialLaunchSales={initialLaunchSales}
+        initialBottomBanner={initialBottomBanner}
         initialNowMs={initialNowMs}
       />
     </>

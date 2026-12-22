@@ -1688,7 +1688,7 @@ export default function AdminDashboard() {
         }));
         invalidateBottomBannerCache(targetSection);
         seedBottomBannerCache(targetSection, savedBanner);
-        revalidateSiteContentCache().catch(() => {});
+        await revalidateSiteContentCache().catch(() => {});
         showToast(
           `${targetSection === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS'} campaign banner saved live.`,
           'success'

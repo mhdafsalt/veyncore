@@ -27,6 +27,8 @@ export function seedBottomBannerCache(targetSection = 'VEYN-SELECTS', bannerObj 
     existing.imageMobile !== bannerObj.imageMobile ||
     existing.altText !== bannerObj.altText ||
     existing.buttonLink !== bannerObj.buttonLink ||
+    existing.headingEnabled !== bannerObj.headingEnabled ||
+    existing.headingText !== bannerObj.headingText ||
     existing.active !== bannerObj.active;
   if (changed) {
     bottomBannerCacheBySection.set(targetSection, {
@@ -127,8 +129,14 @@ export function seedSubcategoriesCache(items = [], versionKey = '') {
  * in one request with resilient cold-start timeout handling.
  */
 export const fetchInitialStorefrontContent = cache(async function fetchInitialStorefrontContent() {
-  const candidates = [API_BASE_URL];
-  if (API_BASE_URL !== 'https://api.veyncore.in') {
+  const candidates = [];
+  if (typeof window === 'undefined' && process.env.SSR_API_URL) {
+    candidates.push(process.env.SSR_API_URL.replace(/\/+$/, ''));
+  }
+  if (!candidates.includes(API_BASE_URL)) {
+    candidates.push(API_BASE_URL);
+  }
+  if (!candidates.includes('https://api.veyncore.in')) {
     candidates.push('https://api.veyncore.in');
   }
 

@@ -10,6 +10,7 @@ export default function SelectsHome({
   initialHeroSlides = null,
   initialSelectsProducts = null,
   initialLaunchSales = null,
+  initialBottomBanner = null,
   initialNowMs = null,
   activeSizeCardKey,
   onSizeCardChange,
@@ -71,6 +72,7 @@ export default function SelectsHome({
 
         <ImageBanner
           targetSection="VEYN-SELECTS"
+          initialBanner={initialBottomBanner}
           canFetch={false}
         />
       </Suspense>

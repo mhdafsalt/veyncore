@@ -13,6 +13,7 @@ export default function VeynObjects({
   initialHeroSlides = null,
   initialObjectsProducts = null,
   initialLaunchSales = null,
+  initialBottomBanner = null,
   initialNowMs = null,
   onHeroPrimaryImageReady = null,
 } = {}) {
@@ -63,6 +64,7 @@ export default function VeynObjects({
        {/* Stage 3: Below-the-fold Campaign Image Banner & Category Drops */}
       <ImageBanner
         targetSection="VEYN-OBJECTS"
+        initialBanner={initialBottomBanner}
         canFetch={false}
       />
 

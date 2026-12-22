@@ -8,6 +8,7 @@ export default function ObjectsPageClient({
   initialHeroSlides = null,
   initialObjectsProducts = null,
   initialLaunchSales = null,
+  initialBottomBanner = null,
   initialNowMs = null,
 }) {
   const {
@@ -21,6 +22,7 @@ export default function ObjectsPageClient({
       initialHeroSlides={initialHeroSlides}
       initialObjectsProducts={initialObjectsProducts}
       initialLaunchSales={initialLaunchSales}
+      initialBottomBanner={initialBottomBanner}
       initialNowMs={initialNowMs}
       activeSizeCardKey={activeSizeCardKey}
       onSizeCardChange={onSizeCardChange}

@@ -8,6 +8,7 @@ export default function SelectsPageClient({
   initialHeroSlides = null,
   initialSelectsProducts = null,
   initialLaunchSales = null,
+  initialBottomBanner = null,
   initialNowMs = null,
 }) {
   const {
@@ -22,6 +23,7 @@ export default function SelectsPageClient({
       initialHeroSlides={initialHeroSlides}
       initialSelectsProducts={initialSelectsProducts}
       initialLaunchSales={initialLaunchSales}
+      initialBottomBanner={initialBottomBanner}
       initialNowMs={initialNowMs}
       activeSizeCardKey={activeSizeCardKey}
       onSizeCardChange={onSizeCardChange}

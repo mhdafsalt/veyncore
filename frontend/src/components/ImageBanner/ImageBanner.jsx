@@ -19,7 +19,7 @@ const MAX_BANNER_GALLERY_IMAGES = 5;
 
 function normalizeBannerPayload(
   b,
-  { customImageDesktop, customImageMobile, customAltText, customButtonLink, isObjects }
+  { customImageDesktop, customImageMobile, customAltText, customButtonLink, defaultHeading, isObjects }
 ) {
   if (!b || typeof b !== 'object') return null;
 
@@ -76,9 +76,18 @@ function normalizeBannerPayload(
     }
   }
 
+  const hasExplicitHeadingEnabled = typeof b.headingEnabled === 'boolean';
+  const headingEnabled = hasExplicitHeadingEnabled ? b.headingEnabled : true;
+  const hasExplicitHeadingText = b.headingText !== undefined && b.headingText !== null;
+  const headingText = hasExplicitHeadingText
+    ? String(b.headingText).trim()
+    : String(defaultHeading || '').trim();
+
   return {
     galleryImages: normalizedGallery,
     altText: b.altText || customAltText || (isObjects ? 'VEYN-OBJECTS Campaign' : 'VEYNCORE Campaign'),
+    headingEnabled,
+    headingText,
     active: b.active !== false && normalizedGallery.length > 0,
   };
 }
@@ -94,6 +103,7 @@ function buildResponsiveBannerSrcSet(url) {
 export default function ImageBanner({
   targetSection = 'VEYN-SELECTS',
   heading = 'THE VEYN EDIT.',
+  initialBanner = null,
   buttonLink: customButtonLink,
   imageDesktop: customImageDesktop,
   imageMobile: customImageMobile,
@@ -106,6 +116,29 @@ export default function ImageBanner({
   const [inView, setInView] = useState(false);
 
   const [banner, setBanner] = useState(() => {
+    const cachedRaw = typeof window !== 'undefined' ? getCachedBottomBanner(targetSection) : null;
+    if (cachedRaw) {
+      const normalized = normalizeBannerPayload(cachedRaw, {
+        customImageDesktop,
+        customImageMobile,
+        customAltText,
+        customButtonLink,
+        defaultHeading: heading,
+        isObjects,
+      });
+      if (normalized) return normalized;
+    }
+    if (initialBanner && typeof initialBanner === 'object') {
+      const normalizedSsr = normalizeBannerPayload(initialBanner, {
+        customImageDesktop,
+        customImageMobile,
+        customAltText,
+        customButtonLink,
+        defaultHeading: heading,
+        isObjects,
+      });
+      if (normalizedSsr) return normalizedSsr;
+    }
     const cleanDesk = sanitizeBannerImageUrl(customImageDesktop);
     const cleanMob = sanitizeBannerImageUrl(customImageMobile);
     const seedList = [cleanDesk, cleanMob].filter(Boolean);
@@ -114,11 +147,19 @@ export default function ImageBanner({
         galleryImages: [...new Set(seedList)].map((url, idx) => ({ image: url, order: idx })),
         altText: customAltText || 'Campaign Banner',
         buttonLink: customButtonLink || (isObjects ? '/collections/objects-drops' : '/collections/all-drops'),
+        headingEnabled: Boolean(String(heading || '').trim()),
+        headingText: String(heading || '').trim(),
         active: true,
       };
     }
     return null;
   });
+
+  useEffect(() => {
+    if (initialBanner && typeof initialBanner === 'object') {
+      seedBottomBannerCache(targetSection, initialBanner);
+    }
+  }, [targetSection, initialBanner]);
 
   useEffect(() => {
     if (canFetch || inView) return undefined;
@@ -151,6 +192,7 @@ export default function ImageBanner({
         customImageMobile,
         customAltText,
         customButtonLink,
+        defaultHeading: heading,
         isObjects,
       });
       if (normalized) {
@@ -180,6 +222,7 @@ export default function ImageBanner({
             customImageMobile,
             customAltText,
             customButtonLink,
+            defaultHeading: heading,
             isObjects,
           });
 
@@ -197,7 +240,7 @@ export default function ImageBanner({
       isMounted = false;
       controller.abort();
     };
-  }, [shouldFetch, targetSection, isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink]);
+  }, [shouldFetch, targetSection, isObjects, customImageDesktop, customImageMobile, customAltText, customButtonLink, heading]);
 
   if (!banner || !banner.active || !Array.isArray(banner.galleryImages) || banner.galleryImages.length === 0) {
     return <div ref={sectionRef} style={{ height: 1, overflow: 'hidden' }} aria-hidden="true" />;
@@ -207,16 +250,17 @@ export default function ImageBanner({
   const count = galleryItems.length;
   const desktopSizes = count >= 5 ? '20vw' : count === 4 ? '25vw' : `${Math.round(100 / count)}vw`;
   const responsiveSizes = count === 1 ? '100vw' : `(max-width: 768px) 70vw, ${desktopSizes}`;
+  const resolvedHeading = banner.headingEnabled !== false ? String(banner.headingText || '').trim() : '';
 
   return (
     <section
       ref={sectionRef}
       className="image-banner"
-      aria-label={heading || banner.altText || 'VEYNCORE Campaign Gallery'}
+      aria-label={resolvedHeading || banner.altText || 'VEYNCORE Campaign Gallery'}
     >
-      {heading ? (
+      {resolvedHeading ? (
         <div className="image-banner__header">
-          <h2 className="image-banner__heading">{heading}</h2>
+          <h2 className="image-banner__heading">{resolvedHeading}</h2>
         </div>
       ) : null}
 

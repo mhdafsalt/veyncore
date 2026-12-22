@@ -20,6 +20,8 @@ const DEFAULT_CONTENT = {
     imageMobile: '',
     altText: '',
     buttonLink: '',
+    headingEnabled: true,
+    headingText: 'THE VEYN EDIT.',
     active: false,
   },
   bottomBannerObjects: {
@@ -28,6 +30,8 @@ const DEFAULT_CONTENT = {
     imageMobile: '',
     altText: '',
     buttonLink: '',
+    headingEnabled: true,
+    headingText: 'THE VEYN EDIT.',
     active: false,
   },
 };
@@ -501,9 +505,38 @@ export const updateSectionContent = async (req, res) => {
         normalizedGallery = content[section].galleryImages;
       }
 
+      if (obj.headingText !== undefined && obj.headingText !== null && typeof obj.headingText !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: 'Banner heading text must be a valid string.',
+        });
+      }
+
       const existingDesktop = String(content?.[section]?.imageDesktop || '').trim();
       const existingMobile = String(content?.[section]?.imageMobile || '').trim();
       const existingButtonLink = String(content?.[section]?.buttonLink || '').trim();
+      const existingHeadingEnabled =
+        content?.[section]?.headingEnabled !== undefined
+          ? Boolean(content[section].headingEnabled)
+          : true;
+      const existingHeadingText =
+        content?.[section]?.headingText !== undefined && content?.[section]?.headingText !== null
+          ? String(content[section].headingText).trim()
+          : 'THE VEYN EDIT.';
+
+      const nextHeadingEnabled =
+        obj.headingEnabled !== undefined ? Boolean(obj.headingEnabled) : existingHeadingEnabled;
+      const nextHeadingText =
+        obj.headingText !== undefined && obj.headingText !== null
+          ? String(obj.headingText).trim()
+          : existingHeadingText;
+
+      if (nextHeadingText.length > 120) {
+        return res.status(400).json({
+          success: false,
+          message: 'Banner heading text must be 120 characters or fewer.',
+        });
+      }
 
       sectionData = {
         galleryImages: normalizedGallery,
@@ -511,6 +544,8 @@ export const updateSectionContent = async (req, res) => {
         imageMobile: obj.imageMobile !== undefined ? String(obj.imageMobile || '').trim() : existingMobile,
         altText: String(obj.altText || fallbackAlt).trim(),
         buttonLink: obj.buttonLink !== undefined ? String(obj.buttonLink || '').trim() : existingButtonLink,
+        headingEnabled: nextHeadingEnabled,
+        headingText: nextHeadingText,
         active: obj.active !== false,
       };
     }
