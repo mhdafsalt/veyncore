@@ -10,7 +10,6 @@
   padding: 8px 0 14px;
   position: relative;
   overflow: hidden;
-  min-height: 520px;
   contain: layout;
 }
 

@@ -6,8 +6,7 @@
 .objects-drops {
   width: 100%;
   background-color: #ffffff;
-  padding: 16px 0 16px;
-  min-height: 540px;
+  padding: 16px 0 14px;
   contain: layout;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
 }
@@ -601,7 +600,7 @@
 
 @media screen and (max-width: 768px) {
   .objects-drops {
-    padding: 12px 0 16px;
+    padding: 12px 0 10px;
   }
 
   .objects-drops__container {

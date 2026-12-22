@@ -6,8 +6,7 @@
 .new-arrivals {
   width: 100%;
   background-color: #ffffff;
-  padding: 16px 0 16px;
-  min-height: 540px;
+  padding: 16px 0 14px;
   contain: layout;
 }
 
@@ -597,7 +596,7 @@
    -------------------------------------------------------------------------- */
 @media screen and (max-width: 768px) {
   .new-arrivals {
-    padding: 12px 0 16px;
+    padding: 12px 0 10px;
   }
 
   .new-arrivals__container {
