@@ -1,8 +1,4 @@
-/* ==========================================================================
-   ImageBanner - Responsive Shared Multi-Image Editorial Gallery
-   Renders one shared gallery: 4-5 edge-to-edge columns on desktop/tablet,
-   horizontal swipeable snap strip (70% width + peek) on mobile.
-   ========================================================================== */
+
 
 .image-banner {
   position: relative;
