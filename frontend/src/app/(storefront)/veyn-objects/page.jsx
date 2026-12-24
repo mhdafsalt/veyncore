@@ -50,8 +50,14 @@ export const metadata = {
 };
 
 async function fetchJsonWithFallback(path) {
-  const candidates = [API_BASE_URL];
-  if (API_BASE_URL !== 'https://api.veyncore.in') {
+  const candidates = [];
+  if (typeof window === 'undefined' && process.env.SSR_API_URL) {
+    candidates.push(process.env.SSR_API_URL.replace(/\/+$/, ''));
+  }
+  if (!candidates.includes(API_BASE_URL)) {
+    candidates.push(API_BASE_URL);
+  }
+  if (!candidates.includes('https://api.veyncore.in')) {
     candidates.push('https://api.veyncore.in');
   }
 
@@ -73,11 +79,13 @@ async function fetchJsonWithFallback(path) {
 }
 
 export default async function VeynObjectsPage() {
-  const [contentResult, productsResult, launchSalesResult] = await Promise.allSettled([
-    fetchInitialStorefrontContent(),
-    fetchJsonWithFallback('/api/products?category=VEYN-OBJECTS&limit=100&view=cards'),
-    fetchJsonWithFallback('/api/launch-sales/active'),
-  ]);
+  const [contentResult, productsResult, objectsNewArrivalsResult, launchSalesResult] =
+    await Promise.allSettled([
+      fetchInitialStorefrontContent(),
+      fetchJsonWithFallback('/api/products?category=VEYN-OBJECTS&limit=100&view=cards'),
+      fetchJsonWithFallback('/api/products?category=VEYN-OBJECTS&sort=published&limit=16&view=cards'),
+      fetchJsonWithFallback('/api/launch-sales/active'),
+    ]);
 
   const content =
     contentResult.status === 'fulfilled' && contentResult.value
@@ -90,6 +98,10 @@ export default async function VeynObjectsPage() {
   const initialObjectsProducts =
     productsResult.status === 'fulfilled' && Array.isArray(productsResult.value)
       ? productsResult.value
+      : null;
+  const initialObjectsNewArrivalsProducts =
+    objectsNewArrivalsResult.status === 'fulfilled' && Array.isArray(objectsNewArrivalsResult.value)
+      ? objectsNewArrivalsResult.value
       : null;
   const initialLaunchSales =
     launchSalesResult.status === 'fulfilled' && Array.isArray(launchSalesResult.value)
@@ -130,6 +142,7 @@ export default async function VeynObjectsPage() {
       <ObjectsPageClient
         initialHeroSlides={content.objectsHeroSlides}
         initialObjectsProducts={initialObjectsProducts}
+        initialObjectsNewArrivalsProducts={initialObjectsNewArrivalsProducts}
         initialLaunchSales={initialLaunchSales}
         initialBottomBanner={initialBottomBanner}
         initialNowMs={initialNowMs}

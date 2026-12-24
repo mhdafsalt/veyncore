@@ -12,6 +12,7 @@ export default function VeynObjects({
   onSizeCardChange,
   initialHeroSlides = null,
   initialObjectsProducts = null,
+  initialObjectsNewArrivalsProducts = null,
   initialLaunchSales = null,
   initialBottomBanner = null,
   initialNowMs = null,
@@ -44,7 +45,8 @@ export default function VeynObjects({
       <ObjectsNewArrivals
         activeSizeCardKey={activeSizeCardKey}
         onSizeCardChange={onSizeCardChange}
-        initialProducts={initialObjectsProducts}
+        initialProducts={initialObjectsNewArrivalsProducts}
+        fallbackProducts={initialObjectsProducts}
         initialLaunchSales={initialLaunchSales}
         initialNowMs={initialNowMs}
         canFetch={heroPrimaryReady}

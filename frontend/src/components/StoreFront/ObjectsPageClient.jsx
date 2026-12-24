@@ -7,6 +7,7 @@ import { useStorefront } from '@/context/StorefrontContext';
 export default function ObjectsPageClient({
   initialHeroSlides = null,
   initialObjectsProducts = null,
+  initialObjectsNewArrivalsProducts = null,
   initialLaunchSales = null,
   initialBottomBanner = null,
   initialNowMs = null,
@@ -21,6 +22,7 @@ export default function ObjectsPageClient({
     <VeynObjects
       initialHeroSlides={initialHeroSlides}
       initialObjectsProducts={initialObjectsProducts}
+      initialObjectsNewArrivalsProducts={initialObjectsNewArrivalsProducts}
       initialLaunchSales={initialLaunchSales}
       initialBottomBanner={initialBottomBanner}
       initialNowMs={initialNowMs}

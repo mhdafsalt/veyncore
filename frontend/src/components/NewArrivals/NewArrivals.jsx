@@ -22,7 +22,7 @@ import {
   LaunchSaleTimerBar,
   LaunchSaleChooseRing,
 } from '@/components/Common/LaunchSaleCardControls';
-import { getEffectiveProductBadge, isWithinNewTagWindow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, isProductPublishedNow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -32,34 +32,57 @@ import {
 } from '@/lib/inventoryUtils';
 import './NewArrivals.css';
 
-const NEW_ARRIVALS_API_PATH = 'category=VEYN-SELECTS&limit=100&view=cards';
+const NEW_ARRIVALS_LIMIT = 16;
+const NEW_ARRIVALS_API_PATH = `category=VEYN-SELECTS&sort=published&limit=${NEW_ARRIVALS_LIMIT}&view=cards`;
 const NEW_ARRIVALS_CARD_SIZES = '(max-width: 768px) 48vw, (max-width: 1440px) 24vw, 352px';
 
 // Module-level in-memory cache for instant Frame-0 render on subsequent visits / tab switches
 let cachedNewArrivalsProducts = null;
 
-function mapProductsToNewArrivals(dbItems) {
-  if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
-  const nowMs = Date.now();
+function parsePubTimestampMs(value) {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
 
-  // Deduplicate defensively and exclude soft-deleted/inactive/expired items (> 7 days)
+function resolvePublicationTimestampMs(product) {
+  if (!product || typeof product !== 'object') return 0;
+  const pubMs = parsePubTimestampMs(product.publishedAt);
+  if (pubMs > 0) return pubMs;
+  if (product.publishStatus === 'scheduled') {
+    const schedMs = parsePubTimestampMs(product.scheduledPublishAt);
+    if (schedMs > 0) return schedMs;
+  }
+  return parsePubTimestampMs(product.createdAt);
+}
+
+function mapProductsToNewArrivals(dbItems, nowMs = Date.now()) {
+  if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
+
+  // Deduplicate defensively and include only publicly eligible VEYN-SELECTS products
+  // regardless of 7-day NEW badge expiry (badge visibility is evaluated separately).
   const uniqueMap = new Map();
   for (const item of dbItems) {
-    if (!item || item.isDeleted === true || item.isActive === false) continue;
-    if (!isWithinNewTagWindow(item, nowMs)) continue;
+    if (!item || item.isObject === true) continue;
+    if (item.category && item.category !== 'VEYN-SELECTS') continue;
+    if (!isProductPublishedNow(item, nowMs)) continue;
+    if (item.publishStatus === 'scheduled' && !item.scheduledPublishAt) continue;
     const key = String(item._id || item.id || item.handle || '');
     if (key && !uniqueMap.has(key)) {
       uniqueMap.set(key, item);
     }
   }
 
-  // Order strictly by publication/creation timestamp descending (no 12-item cutoff)
-  const combined = Array.from(uniqueMap.values()).sort((a, b) => {
-    const dateA = (a.publishedAt || a.createdAt) ? new Date(a.publishedAt || a.createdAt).getTime() : 0;
-    const dateB = (b.publishedAt || b.createdAt) ? new Date(b.publishedAt || b.createdAt).getTime() : 0;
-    if (dateB !== dateA) return dateB - dateA;
+  // Sort strictly newest-first: publishedAt (or elapsed scheduledPublishAt) -> createdAt fallback -> _id tie-breaker
+  const sorted = Array.from(uniqueMap.values()).sort((a, b) => {
+    const pubDiff = resolvePublicationTimestampMs(b) - resolvePublicationTimestampMs(a);
+    if (pubDiff !== 0) return pubDiff;
+    const createdDiff = parsePubTimestampMs(b.createdAt) - parsePubTimestampMs(a.createdAt);
+    if (createdDiff !== 0) return createdDiff;
     return String(b._id || b.id || '').localeCompare(String(a._id || a.id || ''));
   });
+
+  const combined = sorted.slice(0, NEW_ARRIVALS_LIMIT);
 
   return combined.map((p) => ({
     id: p._id || p.id,
@@ -78,6 +101,8 @@ function mapProductsToNewArrivals(dbItems) {
     swipeCategory: p.swipeCategory || '',
     isObject: Boolean(p.isObject),
     availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['28', '30', '32', '34', '36'],
+    publishStatus: p.publishStatus || 'published',
+    scheduledPublishAt: p.scheduledPublishAt || null,
     publishedAt: p.publishedAt || null,
     createdAt: p.createdAt || null,
     ...extractProductInventoryFields(p),
@@ -412,15 +437,20 @@ export default function NewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
+  fallbackProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
   canFetch = true,
   onDataReady = null,
 } = {}) {
-  const ssrProducts =
+  const ssrDedicatedProducts =
     Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
-  if (ssrProducts) {
-    seedProductsCache(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, ssrProducts);
+  const ssrFallbackProducts =
+    Array.isArray(fallbackProducts) && fallbackProducts.length > 0 ? fallbackProducts : null;
+  const ssrProducts = ssrDedicatedProducts || ssrFallbackProducts;
+  const renderNowMs = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
+  if (ssrDedicatedProducts) {
+    seedProductsCache(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, ssrDedicatedProducts);
   }
 
   const router = useRouter();
@@ -442,27 +472,31 @@ export default function NewArrivals({
 
   const [products, setProducts] = useState(() => {
     if (ssrProducts) {
-      const mapped = mapProductsToNewArrivals(ssrProducts);
-      cachedNewArrivalsProducts = mapped;
+      const mapped = mapProductsToNewArrivals(ssrProducts, renderNowMs);
+      if (ssrDedicatedProducts) {
+        cachedNewArrivalsProducts = mapped;
+      }
       return mapped;
-    }
-    const nowMs = Date.now();
-    if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
-      return cachedNewArrivalsProducts.filter((item) => isWithinNewTagWindow(item, nowMs));
     }
     const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
     if (existing && Array.isArray(existing) && existing.length > 0) {
-      const mapped = mapProductsToNewArrivals(existing);
+      const mapped = mapProductsToNewArrivals(existing, renderNowMs);
       cachedNewArrivalsProducts = mapped;
       return mapped;
+    }
+    if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) {
+      return cachedNewArrivalsProducts
+        .filter((item) => isProductPublishedNow(item, renderNowMs))
+        .map((item) => ({ ...item, badge: getEffectiveProductBadge(item, renderNowMs) }))
+        .slice(0, NEW_ARRIVALS_LIMIT);
     }
     return [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (ssrProducts) return false;
-    if (cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0) return false;
     const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
-    return !(existing && Array.isArray(existing) && existing.length > 0);
+    if (existing && Array.isArray(existing) && existing.length > 0) return false;
+    return !(cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0);
   });
 
   useEffect(() => {
@@ -506,7 +540,7 @@ export default function NewArrivals({
     };
 
     if (!shouldFetch) return undefined;
-    if (ssrProducts && ssrProducts.length > 0) {
+    if (ssrDedicatedProducts && ssrDedicatedProducts.length > 0) {
       notifyReady();
       return undefined;
     }
@@ -525,7 +559,7 @@ export default function NewArrivals({
         });
 
         if (isMounted && Array.isArray(data)) {
-          const mapped = mapProductsToNewArrivals(data);
+          const mapped = mapProductsToNewArrivals(data, Date.now());
           cachedNewArrivalsProducts = mapped;
           setProducts(mapped);
         }
@@ -545,7 +579,7 @@ export default function NewArrivals({
       isMounted = false;
       controller.abort();
     };
-  }, [shouldFetch, onDataReady]);
+  }, [shouldFetch, ssrDedicatedProducts, onDataReady]);
 
   const firstProductHandle = products[0]?.handle || '';
   useEffect(() => {

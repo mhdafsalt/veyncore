@@ -15,8 +15,14 @@ import {
 export const revalidate = 30;
 
 async function fetchJsonWithFallback(path) {
-  const candidates = [API_BASE_URL];
-  if (API_BASE_URL !== 'https://api.veyncore.in') {
+  const candidates = [];
+  if (typeof window === 'undefined' && process.env.SSR_API_URL) {
+    candidates.push(process.env.SSR_API_URL.replace(/\/+$/, ''));
+  }
+  if (!candidates.includes(API_BASE_URL)) {
+    candidates.push(API_BASE_URL);
+  }
+  if (!candidates.includes('https://api.veyncore.in')) {
     candidates.push('https://api.veyncore.in');
   }
 
@@ -75,11 +81,13 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const [contentResult, selectsProductsResult, launchSalesResult] = await Promise.allSettled([
-    fetchInitialStorefrontContent(),
-    fetchJsonWithFallback('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
-    fetchJsonWithFallback('/api/launch-sales/active'),
-  ]);
+  const [contentResult, selectsProductsResult, newArrivalsResult, launchSalesResult] =
+    await Promise.allSettled([
+      fetchInitialStorefrontContent(),
+      fetchJsonWithFallback('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
+      fetchJsonWithFallback('/api/products?category=VEYN-SELECTS&sort=published&limit=16&view=cards'),
+      fetchJsonWithFallback('/api/launch-sales/active'),
+    ]);
 
   const selectsHeroSlides =
     contentResult.status === 'fulfilled' && Array.isArray(contentResult.value?.selectsHeroSlides)
@@ -92,6 +100,10 @@ export default async function HomePage() {
   const initialSelectsProducts =
     selectsProductsResult.status === 'fulfilled' && Array.isArray(selectsProductsResult.value)
       ? selectsProductsResult.value
+      : null;
+  const initialNewArrivalsProducts =
+    newArrivalsResult.status === 'fulfilled' && Array.isArray(newArrivalsResult.value)
+      ? newArrivalsResult.value
       : null;
   const initialLaunchSales =
     launchSalesResult.status === 'fulfilled' && Array.isArray(launchSalesResult.value)
@@ -129,6 +141,7 @@ export default async function HomePage() {
       <SelectsPageClient
         initialHeroSlides={selectsHeroSlides}
         initialSelectsProducts={initialSelectsProducts}
+        initialNewArrivalsProducts={initialNewArrivalsProducts}
         initialLaunchSales={initialLaunchSales}
         initialBottomBanner={initialBottomBanner}
         initialNowMs={initialNowMs}

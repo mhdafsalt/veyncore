@@ -716,28 +716,88 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    let query = Product.find(filter);
-
-    if (isCardView) {
-      query = query.select(CARD_VIEW_FIELDS);
-    }
-
-    // 5. Indexed Sorting
-    if (sort === 'price-low') {
-      query = query.sort({ price: 1, _id: -1 });
-    } else if (sort === 'price-high') {
-      query = query.sort({ price: -1, _id: -1 });
-    } else if (sort === 'newest') {
-      query = query.sort({ createdAt: -1, _id: -1 });
-    } else {
-      query = query.sort({ sortOrder: 1, createdAt: -1, _id: -1 });
-    }
-
-    // 6. Pagination & High-performance Lean Query Execution
+    // 5. Indexed Sorting & Published-Latest Mode
     const limitNum = Math.min(500, Math.max(1, requestedLimit || 100));
     const skip = (pageNum - 1) * limitNum;
 
-    const products = await query.skip(skip).limit(limitNum).lean();
+    let products;
+    if (sort === 'published') {
+      const candidateLimit = Math.min(500, skip + limitNum);
+      const nonNullPubFilter = { ...filter, publishedAt: { $ne: null } };
+      const nullPubFilter = {
+        ...filter,
+        $or: [{ publishedAt: null }, { publishedAt: { $exists: false } }],
+      };
+
+      const buildPublishedQuery = (qFilter, qSort, qLimit) => {
+        let q = Product.find(qFilter);
+        if (isCardView) {
+          q = q.select(CARD_VIEW_FIELDS);
+        }
+        return q.sort(qSort).limit(qLimit).lean();
+      };
+
+      // Query non-null publishedAt docs plus any legacy/newly-elapsed scheduled docs awaiting sweep
+      const [publishedDocs, fallbackDocs] = await Promise.all([
+        buildPublishedQuery(nonNullPubFilter, { publishedAt: -1, createdAt: -1, _id: -1 }, candidateLimit),
+        buildPublishedQuery(nullPubFilter, { scheduledPublishAt: -1, createdAt: -1, _id: -1 }, candidateLimit),
+      ]);
+
+      const mergedMap = new Map();
+      for (const doc of publishedDocs) {
+        if (doc?._id) mergedMap.set(String(doc._id), doc);
+      }
+      for (const doc of fallbackDocs) {
+        if (doc?._id && !mergedMap.has(String(doc._id))) {
+          mergedMap.set(String(doc._id), doc);
+        }
+      }
+
+      const toValidMs = (val) => {
+        if (!val) return 0;
+        const ms = new Date(val).getTime();
+        return Number.isFinite(ms) ? ms : 0;
+      };
+      const getEffectivePubMs = (doc) => {
+        const pubMs = toValidMs(doc.publishedAt);
+        if (pubMs > 0) return pubMs;
+        if (doc.publishStatus === 'scheduled') {
+          const schedMs = toValidMs(doc.scheduledPublishAt);
+          if (schedMs > 0) return schedMs;
+        }
+        return toValidMs(doc.createdAt);
+      };
+
+      products = Array.from(mergedMap.values())
+        .filter((p) => isProductPubliclyVisible(p, now))
+        .sort((a, b) => {
+          const pubDiff = getEffectivePubMs(b) - getEffectivePubMs(a);
+          if (pubDiff !== 0) return pubDiff;
+          const createdDiff = toValidMs(b.createdAt) - toValidMs(a.createdAt);
+          if (createdDiff !== 0) return createdDiff;
+          return String(b._id || '').localeCompare(String(a._id || ''));
+        })
+        .slice(skip, skip + limitNum);
+    } else {
+      let query = Product.find(filter);
+
+      if (isCardView) {
+        query = query.select(CARD_VIEW_FIELDS);
+      }
+
+      if (sort === 'price-low') {
+        query = query.sort({ price: 1, _id: -1 });
+      } else if (sort === 'price-high') {
+        query = query.sort({ price: -1, _id: -1 });
+      } else if (sort === 'newest') {
+        query = query.sort({ createdAt: -1, _id: -1 });
+      } else {
+        query = query.sort({ sortOrder: 1, createdAt: -1, _id: -1 });
+      }
+
+      // 6. Pagination & High-performance Lean Query Execution
+      products = await query.skip(skip).limit(limitNum).lean();
+    }
     const cleanedProducts = products
       .filter((p) => isProductPubliclyVisible(p, now))
       .map((p) =>

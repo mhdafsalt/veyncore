@@ -7,6 +7,7 @@ import { useStorefront } from '@/context/StorefrontContext';
 export default function SelectsPageClient({
   initialHeroSlides = null,
   initialSelectsProducts = null,
+  initialNewArrivalsProducts = null,
   initialLaunchSales = null,
   initialBottomBanner = null,
   initialNowMs = null,
@@ -22,6 +23,7 @@ export default function SelectsPageClient({
     <SelectsHome
       initialHeroSlides={initialHeroSlides}
       initialSelectsProducts={initialSelectsProducts}
+      initialNewArrivalsProducts={initialNewArrivalsProducts}
       initialLaunchSales={initialLaunchSales}
       initialBottomBanner={initialBottomBanner}
       initialNowMs={initialNowMs}

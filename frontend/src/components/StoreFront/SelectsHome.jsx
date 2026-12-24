@@ -9,6 +9,7 @@ import CategoryFits from '@/components/CategoryFits/CategoryFits';
 export default function SelectsHome({
   initialHeroSlides = null,
   initialSelectsProducts = null,
+  initialNewArrivalsProducts = null,
   initialLaunchSales = null,
   initialBottomBanner = null,
   initialNowMs = null,
@@ -54,7 +55,8 @@ export default function SelectsHome({
         <NewArrivals
           activeSizeCardKey={activeSizeCardKey}
           onSizeCardChange={onSizeCardChange}
-          initialProducts={initialSelectsProducts}
+          initialProducts={initialNewArrivalsProducts}
+          fallbackProducts={initialSelectsProducts}
           initialLaunchSales={initialLaunchSales}
           initialNowMs={initialNowMs}
           canFetch={heroPrimaryReady}

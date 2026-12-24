@@ -15,7 +15,7 @@ import {
   seedProductsCache,
 } from '@/lib/productsApi';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
-import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
+import { getEffectiveProductBadge, isProductPublishedNow, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
   computeInventorySummary,
   getProductDisplaySizes,
@@ -36,12 +36,30 @@ import {
 } from '@/components/Common/LaunchSaleCardControls';
 import './ObjectsNewArrivals.css';
 
-const OBJECTS_PRODUCTS_API_PATH = 'category=VEYN-OBJECTS&limit=100&view=cards';
+const OBJECTS_NEW_ARRIVALS_LIMIT = 16;
+const OBJECTS_PRODUCTS_API_PATH = `category=VEYN-OBJECTS&sort=published&limit=${OBJECTS_NEW_ARRIVALS_LIMIT}&view=cards`;
 const OBJECTS_PRODUCTS_API_URL = `${API_BASE_URL}/api/products?${OBJECTS_PRODUCTS_API_PATH}`;
 const OBJECTS_PRODUCTS_FALLBACK_URL = `https://api.veyncore.in/api/products?${OBJECTS_PRODUCTS_API_PATH}`;
 const OBJECT_CARD_SIZES_ATTR = '(max-width: 767px) 48vw, (max-width: 1024px) 32vw, 24vw';
 
 let cachedObjectsNewArrivals = null;
+
+function parsePubTimestampMs(value) {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function resolvePublicationTimestampMs(product) {
+  if (!product || typeof product !== 'object') return 0;
+  const pubMs = parsePubTimestampMs(product.publishedAt);
+  if (pubMs > 0) return pubMs;
+  if (product.publishStatus === 'scheduled') {
+    const schedMs = parsePubTimestampMs(product.scheduledPublishAt);
+    if (schedMs > 0) return schedMs;
+  }
+  return parsePubTimestampMs(product.createdAt);
+}
 
 function buildObjectCardImageSources(url) {
   if (!url) {
@@ -63,11 +81,32 @@ function buildObjectCardImageSources(url) {
 
 function mapObjectsProducts(dbItems, nowMs = Date.now()) {
   if (!Array.isArray(dbItems) || dbItems.length === 0) return [];
-  const combined = [...dbItems].sort((a, b) => {
-    const dateA = a.publishedAt || a.createdAt ? new Date(a.publishedAt || a.createdAt).getTime() : 0;
-    const dateB = b.publishedAt || b.createdAt ? new Date(b.publishedAt || b.createdAt).getTime() : 0;
-    return dateB - dateA;
+
+  // Deduplicate defensively and include only publicly eligible VEYN-OBJECTS products
+  // regardless of 7-day NEW badge expiry (badge visibility is evaluated separately).
+  const uniqueMap = new Map();
+  for (const item of dbItems) {
+    if (!item) continue;
+    const isObjectsItem = item.category === 'VEYN-OBJECTS' || item.isObject === true;
+    if (!isObjectsItem) continue;
+    if (!isProductPublishedNow(item, nowMs)) continue;
+    if (item.publishStatus === 'scheduled' && !item.scheduledPublishAt) continue;
+    const key = String(item._id || item.id || item.handle || '');
+    if (key && !uniqueMap.has(key)) {
+      uniqueMap.set(key, item);
+    }
+  }
+
+  // Sort strictly newest-first: publishedAt (or elapsed scheduledPublishAt) -> createdAt fallback -> _id tie-breaker
+  const sorted = Array.from(uniqueMap.values()).sort((a, b) => {
+    const pubDiff = resolvePublicationTimestampMs(b) - resolvePublicationTimestampMs(a);
+    if (pubDiff !== 0) return pubDiff;
+    const createdDiff = parsePubTimestampMs(b.createdAt) - parsePubTimestampMs(a.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+    return String(b._id || b.id || '').localeCompare(String(a._id || a.id || ''));
   });
+
+  const combined = sorted.slice(0, OBJECTS_NEW_ARRIVALS_LIMIT);
 
   return combined.map((p) => ({
     id: p._id || p.id,
@@ -85,6 +124,8 @@ function mapObjectsProducts(dbItems, nowMs = Date.now()) {
     images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
     thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
     badge: getEffectiveProductBadge(p, nowMs),
+    publishStatus: p.publishStatus || 'published',
+    scheduledPublishAt: p.scheduledPublishAt || null,
     publishedAt: p.publishedAt || null,
     createdAt: p.createdAt || null,
     availableSizes: p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
@@ -412,23 +453,28 @@ export default function ObjectsNewArrivals({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
+  fallbackProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
   canFetch = true,
 } = {}) {
+  const ssrDedicatedProducts =
+    Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
+  const ssrFallbackProducts =
+    Array.isArray(fallbackProducts) && fallbackProducts.length > 0 ? fallbackProducts : null;
+  const ssrProducts = ssrDedicatedProducts || ssrFallbackProducts;
+  const renderNowMs = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
   const { launchSales } = useActiveLaunchSales({
     initialSales: initialLaunchSales,
     initialNowMs,
-    enabled: canFetch || Boolean(initialProducts) || Boolean(initialLaunchSales),
+    enabled: canFetch || Boolean(ssrProducts) || Boolean(initialLaunchSales),
   });
   const launchSaleLookup = React.useMemo(
     () => buildLaunchSaleLookupMap(launchSales),
     [launchSales]
   );
-  const ssrProducts =
-    Array.isArray(initialProducts) && initialProducts.length > 0 ? initialProducts : null;
-  if (ssrProducts) {
-    seedProductsCache(OBJECTS_PRODUCTS_API_URL, ssrProducts);
+  if (ssrDedicatedProducts) {
+    seedProductsCache(OBJECTS_PRODUCTS_API_URL, ssrDedicatedProducts);
   }
 
   const [localActiveSizeCardKey, setLocalActiveSizeCardKey] = useState(null);
@@ -452,18 +498,23 @@ export default function ObjectsNewArrivals({
 
   const [products, setProducts] = useState(() => {
     if (ssrProducts) {
-      const mapped = mapObjectsProducts(ssrProducts);
-      cachedObjectsNewArrivals = mapped;
+      const mapped = mapObjectsProducts(ssrProducts, renderNowMs);
+      if (ssrDedicatedProducts) {
+        cachedObjectsNewArrivals = mapped;
+      }
       return mapped;
     }
     const existing = getCachedProducts(OBJECTS_PRODUCTS_API_URL);
     if (existing && Array.isArray(existing) && existing.length > 0) {
-      const mapped = mapObjectsProducts(existing);
+      const mapped = mapObjectsProducts(existing, renderNowMs);
       cachedObjectsNewArrivals = mapped;
       return mapped;
     }
     if (cachedObjectsNewArrivals && cachedObjectsNewArrivals.length > 0) {
-      return cachedObjectsNewArrivals;
+      return cachedObjectsNewArrivals
+        .filter((item) => isProductPublishedNow(item, renderNowMs))
+        .map((item) => ({ ...item, badge: getEffectiveProductBadge(item, renderNowMs) }))
+        .slice(0, OBJECTS_NEW_ARRIVALS_LIMIT);
     }
     return [];
   });
@@ -475,7 +526,7 @@ export default function ObjectsNewArrivals({
   });
 
   useEffect(() => {
-    if (ssrProducts && ssrProducts.length > 0) {
+    if (ssrDedicatedProducts && ssrDedicatedProducts.length > 0) {
       return undefined;
     }
     if (!canFetch) return undefined;
@@ -492,7 +543,7 @@ export default function ObjectsNewArrivals({
           fallbackUrl: OBJECTS_PRODUCTS_FALLBACK_URL,
         });
         if (isMounted && Array.isArray(dbItems)) {
-          const mapped = mapObjectsProducts(dbItems);
+          const mapped = mapObjectsProducts(dbItems, Date.now());
           cachedObjectsNewArrivals = mapped;
           setProducts(mapped);
         }
@@ -511,7 +562,7 @@ export default function ObjectsNewArrivals({
       isMounted = false;
       controller.abort();
     };
-  }, [ssrProducts, canFetch]);
+  }, [ssrDedicatedProducts, canFetch]);
 
   if (!isLoading && products.length === 0) {
     return null;
