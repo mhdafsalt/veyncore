@@ -24,9 +24,11 @@
   will-change: transform;
 }
 
-/* Pause marquee when hovered on desktop for easy readability */
-.announcement-bar:hover .announcement-bar__track {
-  animation-play-state: paused;
+/* Pause marquee only during genuine desktop mouse hover (prevents touch sticky :hover freeze) */
+@media (hover: hover) and (pointer: fine) {
+  .announcement-bar.announcement-bar--hover-paused .announcement-bar__track {
+    animation-play-state: paused;
+  }
 }
 
 .announcement-bar__group {

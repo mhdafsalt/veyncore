@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { API_BASE_URL } from '@/lib/constants';
 import './AnnouncementBar.css';
@@ -38,6 +38,56 @@ export default function AnnouncementBar() {
   const isAdminRoute = Boolean(pathname && pathname.startsWith('/admin'));
 
   const [announcements, setAnnouncements] = useState(() => cachedAnnouncements || []);
+  const barRef = useRef(null);
+
+  const clearHoverPause = useCallback(() => {
+    barRef.current?.classList.remove('announcement-bar--hover-paused');
+  }, []);
+
+  const handlePointerEnter = useCallback(
+    (event) => {
+      if (event.pointerType === 'mouse') {
+        barRef.current?.classList.add('announcement-bar--hover-paused');
+      } else {
+        clearHoverPause();
+      }
+    },
+    [clearHoverPause]
+  );
+
+  const handlePointerDown = useCallback(
+    (event) => {
+      if (event.pointerType !== 'mouse') {
+        clearHoverPause();
+      }
+    },
+    [clearHoverPause]
+  );
+
+  useEffect(() => {
+    clearHoverPause();
+  }, [pathname, clearHoverPause]);
+
+  useEffect(() => {
+    if (isAdminRoute) {
+      clearHoverPause();
+      return undefined;
+    }
+
+    const handleVisibilityOrPageEvent = () => {
+      clearHoverPause();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrPageEvent);
+    window.addEventListener('blur', handleVisibilityOrPageEvent);
+    window.addEventListener('pageshow', handleVisibilityOrPageEvent);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrPageEvent);
+      window.removeEventListener('blur', handleVisibilityOrPageEvent);
+      window.removeEventListener('pageshow', handleVisibilityOrPageEvent);
+    };
+  }, [isAdminRoute, clearHoverPause]);
 
   // Fetch dynamic announcements from backend once on mount (skips redundant initial call when freshly SSR-seeded)
   useEffect(() => {
@@ -108,41 +158,49 @@ export default function AnnouncementBar() {
     return null;
   }
 
-  // If no dynamic announcements exist in database, reserve layout space to prevent CLS
-  if (!announcements || announcements.length === 0) {
-    return <aside className="announcement-bar" role="region" aria-label="Announcement Ticker" />;
-  }
-
+  const hasAnnouncements = Array.isArray(announcements) && announcements.length > 0;
   // Duplicate array so each group is wide enough to seamlessly loop on all screens
-  const marqueeItems = [...announcements, ...announcements];
+  const marqueeItems = hasAnnouncements ? [...announcements, ...announcements] : [];
 
   return (
-    <aside className="announcement-bar" role="region" aria-label="Announcement Ticker">
-      <div className="announcement-bar__track">
-        {/* Track Group 1 */}
-        <div className="announcement-bar__group" aria-hidden="false">
-          {marqueeItems.map((text, idx) => (
-            <span key={`group1-${idx}`} className="announcement-bar__item">
-              <span className="announcement-bar__text">{text}</span>
-              <span className="announcement-bar__separator" aria-hidden="true">
-                ✦
+    <aside
+      ref={barRef}
+      className="announcement-bar"
+      role="region"
+      aria-label="Announcement Ticker"
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={clearHoverPause}
+      onPointerCancel={clearHoverPause}
+      onPointerDown={handlePointerDown}
+    >
+      {/* If no dynamic announcements exist in database, empty <aside> reserves layout space to prevent CLS */}
+      {hasAnnouncements && (
+        <div className="announcement-bar__track">
+          {/* Track Group 1 */}
+          <div className="announcement-bar__group" aria-hidden="false">
+            {marqueeItems.map((text, idx) => (
+              <span key={`group1-${idx}`} className="announcement-bar__item">
+                <span className="announcement-bar__text">{text}</span>
+                <span className="announcement-bar__separator" aria-hidden="true">
+                  ✦
+                </span>
               </span>
-            </span>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        {/* Track Group 2 (Exact duplicate for seamless looping) */}
-        <div className="announcement-bar__group" aria-hidden="true">
-          {marqueeItems.map((text, idx) => (
-            <span key={`group2-${idx}`} className="announcement-bar__item">
-              <span className="announcement-bar__text">{text}</span>
-              <span className="announcement-bar__separator" aria-hidden="true">
-                ✦
+          {/* Track Group 2 (Exact duplicate for seamless looping) */}
+          <div className="announcement-bar__group" aria-hidden="true">
+            {marqueeItems.map((text, idx) => (
+              <span key={`group2-${idx}`} className="announcement-bar__item">
+                <span className="announcement-bar__text">{text}</span>
+                <span className="announcement-bar__separator" aria-hidden="true">
+                  ✦
+                </span>
               </span>
-            </span>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </aside>
   );
 }

@@ -25,6 +25,7 @@ import {
   LaunchSaleTimerBar,
   LaunchSaleChooseRing,
 } from '@/components/Common/LaunchSaleCardControls';
+import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/AllDrops/AllDrops.css';
 import './LaunchSale.css';
 
@@ -39,7 +40,7 @@ const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
  * Individual Launch Sale Product Card
  * Strict 100% visual, layout & functional parity with DropsProductCard in AllDrops
  */
-function LaunchSaleCard({ saleItem, nowMs }) {
+function LaunchSaleCard({ saleItem, nowMs, priority = false }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
@@ -194,7 +195,8 @@ function LaunchSaleCard({ saleItem, nowMs }) {
               width={300}
               height={400}
               className="all-drops-card__image all-drops-card__image--primary"
-              loading="lazy"
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
               onError={(e) => {
                 e.target.onerror = null;
@@ -420,17 +422,12 @@ export default function LaunchSale({ initialSales = null, initialNowMs = null })
         </header>
 
         {loading ? (
-          <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
-            {[1, 2, 3, 4].map((n) => (
-              <div key={n} className="all-drops-card all-drops-card--skeleton">
-                <div className="all-drops-card__media" />
-                <div className="all-drops-card__info">
-                  <div className="all-drops-card__skeleton-title" />
-                  <div className="all-drops-card__skeleton-price" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <ProductGridSkeleton
+            count={4}
+            desktopColumns="4"
+            mobileColumns="2"
+            className="launch-sale__skeleton-grid"
+          />
         ) : loadError && saleProducts.length === 0 ? (
           <div className="all-drops__empty">
             <h2 className="all-drops__empty-title">UNABLE TO LOAD LAUNCH SALES</h2>
@@ -449,11 +446,12 @@ export default function LaunchSale({ initialSales = null, initialNowMs = null })
           </div>
         ) : saleProducts.length > 0 ? (
           <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
-            {saleProducts.map((saleItem) => (
+            {saleProducts.map((saleItem, idx) => (
               <LaunchSaleCard
                 key={saleItem._id || saleItem.productId}
                 saleItem={saleItem}
                 nowMs={nowMs}
+                priority={idx < 4}
               />
             ))}
           </div>

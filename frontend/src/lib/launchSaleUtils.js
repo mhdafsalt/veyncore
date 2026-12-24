@@ -132,10 +132,10 @@ export function computeLaunchSaleRingMetrics(startDateTime, endDateTime, nowMs) 
   return { hasWindow: true, remainingMs, progress };
 }
 
-export function getCachedLaunchSales(nowMs = Date.now()) {
+export function getCachedLaunchSales(nowMs = Date.now(), { allowStale = false } = {}) {
   if (typeof window === 'undefined') return null;
   if (!Array.isArray(memoryLaunchSales)) return null;
-  if (Date.now() - lastFetchTime >= CACHE_TTL_MS) return null;
+  if (!allowStale && Date.now() - lastFetchTime >= CACHE_TTL_MS) return null;
   return memoryLaunchSales.filter((item) => isSaleActiveAt(item, nowMs));
 }
 
@@ -281,22 +281,25 @@ export function useActiveLaunchSales({
     seedLaunchSalesCache(ssrValid, ssrTimeMs, ssrTimeMs);
   }
 
+  const initNow = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
   const [launchSales, setLaunchSales] = useState(() => {
-    const cached = getCachedLaunchSales(
-      Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
-    );
+    const cached = getCachedLaunchSales(initNow);
     if (cached !== null) return cached;
     if (ssrValid !== null && ssrValid.length > 0) {
-      return normalizeActiveLaunchSalesList(
-        ssrValid,
-        Number.isFinite(initialNowMs) ? initialNowMs : Date.now()
-      );
+      return normalizeActiveLaunchSalesList(ssrValid, initNow);
+    }
+    const staleCached = getCachedLaunchSales(initNow, { allowStale: true });
+    if (staleCached !== null && staleCached.length > 0) {
+      return staleCached;
     }
     return [];
   });
-  const [hasLoaded, setHasLoaded] = useState(
-    () => getCachedLaunchSales() !== null || (ssrValid !== null && ssrValid.length > 0)
-  );
+  const [hasLoaded, setHasLoaded] = useState(() => {
+    if (getCachedLaunchSales() !== null) return true;
+    if (ssrValid !== null && ssrValid.length > 0) return true;
+    const staleCached = getCachedLaunchSales(Date.now(), { allowStale: true });
+    return staleCached !== null && staleCached.length > 0;
+  });
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
