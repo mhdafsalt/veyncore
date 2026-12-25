@@ -10,6 +10,7 @@ import {
   sanitizeBannerImageUrl,
 } from '@/lib/imageUtils';
 import {
+  isExternalDestinationUrl,
   normalizeDestinationType,
   sanitizeBannerDestinationPath,
 } from '@/lib/bannerDestinationUtils';
@@ -299,6 +300,21 @@ export default function ImageBanner({
               >
                 {imgElement}
               </div>
+            );
+          }
+
+          if (isExternalDestinationUrl(itemHref)) {
+            return (
+              <a
+                key={`${item.image}-${idx}`}
+                href={itemHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="image-banner__item"
+                aria-label={`${banner.altText || 'Campaign Gallery'} — Image ${idx + 1} of ${count}`}
+              >
+                {imgElement}
+              </a>
             );
           }
 

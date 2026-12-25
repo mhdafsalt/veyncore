@@ -47,10 +47,41 @@ export function isValidInternalDestinationPath(rawPath) {
   return /^\/(?!\/)/.test(val);
 }
 
+export function isExternalDestinationUrl(rawPath) {
+  if (typeof rawPath !== 'string') return false;
+  const val = rawPath.trim();
+  if (!val || val.length > 500) return false;
+  if (/\s/.test(val) || /[<>"'`\\]/.test(val)) return false;
+  if (!/^https?:\/\//i.test(val)) return false;
+  try {
+    const parsed = new URL(val);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function normalizeInternalPath(val) {
+  const qIdx = val.indexOf('?');
+  const hIdx = val.indexOf('#');
+  const splitIdx =
+    qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
+  const pathPart = splitIdx === -1 ? val : val.slice(0, splitIdx);
+  const suffix = splitIdx === -1 ? '' : val.slice(splitIdx);
+  const trimmedPath = pathPart.length > 1 ? pathPart.replace(/\/+$/, '') : pathPart;
+  return `${trimmedPath || '/'}${suffix}`;
+}
+
 export function sanitizeBannerDestinationPath(rawPath) {
   if (typeof rawPath !== 'string') return '';
   const trimmed = rawPath.trim();
-  return isValidInternalDestinationPath(trimmed) ? trimmed : '';
+  if (isValidInternalDestinationPath(trimmed)) {
+    return normalizeInternalPath(trimmed);
+  }
+  if (isExternalDestinationUrl(trimmed)) {
+    return trimmed;
+  }
+  return '';
 }
 
 export function buildDestinationCatalog({ subcategories = [], products = [] } = {}) {
@@ -144,9 +175,20 @@ export function buildDestinationCatalog({ subcategories = [], products = [] } = 
     }
   });
 
+  const nowMs = Date.now();
   const productSuggestions = Array.isArray(products)
     ? products
-        .filter((p) => p && p.handle && p.title)
+        .filter((p) => {
+          if (!p || !p.handle || !p.title) return false;
+          if (p.isDeleted === true || p.isActive === false) return false;
+          const status = p.publishStatus || 'published';
+          if (status === 'published') return true;
+          if (status === 'scheduled' && p.scheduledPublishAt) {
+            const schedMs = new Date(p.scheduledPublishAt).getTime();
+            return Number.isFinite(schedMs) && schedMs <= nowMs;
+          }
+          return false;
+        })
         .slice(0, 40)
         .map((p) => ({
           title: String(p.title).trim(),
