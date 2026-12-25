@@ -607,7 +607,7 @@
 
 .obj-drop-card__view-all-text {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -701,6 +701,10 @@
     width: 100%;
     aspect-ratio: 3 / 4;
     height: auto;
+  }
+
+  .obj-drop-card__view-all-text {
+    font-size: 11.5px;
   }
 
   /* Proportional Tag / Badge on mobile */
