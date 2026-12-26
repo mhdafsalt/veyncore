@@ -45,14 +45,14 @@
   width: 100%;
   margin: 0;
   padding: 0;
-  will-change: transform;
   transform: translateZ(0);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  perspective: 1000px;
+  touch-action: pan-y;
 }
 
 .objects-hero__track--animated {
+  will-change: transform;
   transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 

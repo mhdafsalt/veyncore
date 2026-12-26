@@ -54,7 +54,7 @@ export default function HeroTransitionOverlay({ transition }) {
                       width={1920}
                       height={800}
                       loading="eager"
-                      decoding="sync"
+                      decoding="async"
                     />
                   </picture>
                 )}

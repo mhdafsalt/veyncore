@@ -10,6 +10,7 @@ import {
   getHeroResponsiveImageSources,
   areHeroSlidesEqual,
   getVisibleHeroSlideCount,
+  preloadHeroSlideImages,
   scheduleOtherHeroWarmup,
 } from '@/lib/siteContentCache';
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
@@ -41,6 +42,8 @@ export default function HeroSection({
     return !(cached && cached.length > 0);
   });
   const [primaryImageReady, setPrimaryImageReady] = useState(false);
+  const [adjacentWarmed, setAdjacentWarmed] = useState(false);
+  const [autoplayReady, setAutoplayReady] = useState(false);
 
   const pathname = usePathname();
   const visibleImgRefs = useRef({});
@@ -60,6 +63,7 @@ export default function HeroSection({
     if (!imageNotifiedRef.current) {
       imageNotifiedRef.current = true;
       setPrimaryImageReady(true);
+      setAutoplayReady(true);
       scheduleOtherHeroWarmup('VEYN-SELECTS');
       if (typeof onHeroPrimaryImageReady === 'function') onHeroPrimaryImageReady();
     }
@@ -162,12 +166,19 @@ export default function HeroSection({
 
   const baseCount = slides.length;
 
+  // Ensure autoplay starts promptly after initial hero render even if primary image settles slowly
+  useEffect(() => {
+    if (baseCount <= 1 || autoplayReady) return undefined;
+    const timer = window.setTimeout(() => {
+      setAutoplayReady(true);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [baseCount, autoplayReady]);
+
   // Triplicate the slides [copy1, copy2, copy3] for an infinite continuous loop
   const extendedSlides = useMemo(() => {
     if (!slides || slides.length === 0) return [];
-    if (slides.length < 3) {
-      return [...slides, ...slides, ...slides, ...slides, ...slides, ...slides];
-    }
+    if (slides.length === 1) return [...slides];
     return [...slides, ...slides, ...slides];
   }, [slides]);
 
@@ -188,10 +199,34 @@ export default function HeroSection({
     baseCount,
     autoPlayInterval,
     pathname,
+    isReady: autoplayReady,
   });
 
   const activeSlideIndex =
     baseCount > 0 ? ((currentIndex % baseCount) + baseCount) % baseCount : 0;
+  const nextSlideIndex = baseCount > 1 ? (activeSlideIndex + 1) % baseCount : 0;
+  const prevSlideIndex = baseCount > 1 ? (activeSlideIndex - 1 + baseCount) % baseCount : 0;
+
+  // Preload only the upcoming viewport-appropriate hero slide once Slide 0 settles
+  useEffect(() => {
+    if (!primaryImageReady || baseCount <= 1) return;
+    preloadHeroSlideImages(slides, 1, nextSlideIndex).catch(() => {});
+  }, [primaryImageReady, baseCount, slides, nextSlideIndex]);
+
+  const warmAdjacentSlides = useCallback(() => {
+    if (baseCount <= 1) return;
+    setAdjacentWarmed(true);
+    preloadHeroSlideImages(slides, 1, prevSlideIndex).catch(() => {});
+    preloadHeroSlideImages(slides, 1, nextSlideIndex).catch(() => {});
+  }, [baseCount, slides, prevSlideIndex, nextSlideIndex]);
+
+  const handleViewportTouchStart = useCallback(
+    (e) => {
+      warmAdjacentSlides();
+      handleTouchStart(e);
+    },
+    [warmAdjacentSlides, handleTouchStart]
+  );
 
   const activeTransition = useHeroTransitionController({
     section: 'VEYN-SELECTS',
@@ -234,14 +269,12 @@ export default function HeroSection({
       className="hero-carousel-section"
       id="home"
       aria-label="Featured Collections Infinite Carousel"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
     >
       <div className="hero-carousel__container">
         {/* Slider Viewport Window */}
         <div
           className="hero-carousel__viewport"
-          onTouchStart={handleTouchStart}
+          onTouchStart={handleViewportTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchCancel}
@@ -259,16 +292,20 @@ export default function HeroSection({
             {extendedSlides.map((slide, idx) => {
               const isLCP = idx === 0;
               const isInitialVisibleSlot = idx === 0;
-              const isNearVisible =
-                idx >= currentIndex && idx <= currentIndex + itemsPerView;
+              const logicalIdx = baseCount > 0 ? idx % baseCount : idx;
               const isVisibleTransitionTarget =
                 Boolean(activeTransition) &&
                 idx >= currentIndex &&
                 idx < currentIndex + transitionVisibleCount;
+              const isImmediateOrTeleportActive =
+                primaryImageReady &&
+                (logicalIdx === activeSlideIndex ||
+                  logicalIdx === nextSlideIndex ||
+                  (adjacentWarmed && logicalIdx === prevSlideIndex));
               const shouldEagerLoad =
                 isLCP ||
                 isVisibleTransitionTarget ||
-                (primaryImageReady && isNearVisible);
+                isImmediateOrTeleportActive;
               const {
                 desktopSources,
                 mobileSources,
@@ -319,7 +356,7 @@ export default function HeroSection({
                             ? 'high'
                             : 'low'
                         }
-                        decoding={isLCP ? 'sync' : 'async'}
+                        decoding="async"
                         onLoad={
                           isInitialVisibleSlot
                             ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
@@ -337,7 +374,16 @@ export default function HeroSection({
           </div>
         </div>
         {baseCount > 1 && (
-          <div className="hero-carousel__indicators" role="tablist" aria-label="Hero slide pagination">
+          <div
+            className="hero-carousel__indicators"
+            role="tablist"
+            aria-label="Hero slide pagination"
+            onMouseEnter={() => {
+              warmAdjacentSlides();
+              setIsHovered(true);
+            }}
+            onMouseLeave={() => setIsHovered(false)}
+          >
             {slides.map((slide, idx) => {
               const isActive = idx === activeSlideIndex;
               return (
