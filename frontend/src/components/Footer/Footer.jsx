@@ -160,7 +160,7 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
               <div className="modern-footer__newsletter">
                 <h2 className="modern-footer__heading">IDENTITY RUNS DEEP.</h2>
                 <p className="modern-footer__subtext">
-                  Get new drops and exclusive offers straight to your WhatsApp.
+                  Get first access to new arrivals, drops and exclusive deals.
                 </p>
 
                 <form
