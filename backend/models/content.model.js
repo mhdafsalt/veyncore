@@ -41,6 +41,26 @@ const bottomBannerSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const promotionalBannerSchema = new mongoose.Schema(
+  {
+    id: {
+      type: String,
+      default: () => `promo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    },
+    desktopImage: { type: String, trim: true, default: '' },
+    mobileImage: { type: String, trim: true, default: '' },
+    heading: { type: String, trim: true, maxlength: 140, default: '' },
+    description: { type: String, trim: true, maxlength: 400, default: '' },
+    buttonText: { type: String, trim: true, maxlength: 60, default: '' },
+    buttonLink: { type: String, trim: true, maxlength: 500, default: '' },
+    desktopPosition: { type: String, trim: true, default: 'center center' },
+    mobilePosition: { type: String, trim: true, default: 'center center' },
+    isActive: { type: Boolean, default: true },
+    displayOrder: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const contentSchema = new mongoose.Schema(
   {
     key: {
@@ -134,6 +154,10 @@ const contentSchema = new mongoose.Schema(
         headingText: 'THE VEYN EDIT.',
         active: false,
       }),
+    },
+    promotionalBanners: {
+      type: [promotionalBannerSchema],
+      default: [],
     },
     shippingSender: {
       type: shippingSenderSchema,

@@ -8,7 +8,7 @@ import SubCategories from '@/components/SubCategories/SubCategories';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
-import { seedAllHeroSlidesCache, seedBottomBannerCache } from '@/lib/siteContentCache';
+import { seedAllHeroSlidesCache, seedBottomBannerCache, seedPromotionalBannersCache } from '@/lib/siteContentCache';
 import {
   beginCategoryHeroTransition,
   cancelCategoryHeroTransition,
@@ -35,6 +35,7 @@ export default function StoreFront({
   initialAnnouncements = null,
   initialBottomBanner = null,
   initialBottomBannerObjects = null,
+  initialPromotionalBanners = null,
   initialObjectsProducts = null,
   renderSelects = null,
   renderObjects = null,
@@ -59,11 +60,14 @@ export default function StoreFront({
     if (initialBottomBannerObjects) {
       seedBottomBannerCache('VEYN-OBJECTS', initialBottomBannerObjects);
     }
+    if (Array.isArray(initialPromotionalBanners)) {
+      seedPromotionalBannersCache(initialPromotionalBanners);
+    }
     if (hasSeenStorefrontIntroInSession()) {
       markStorefrontIntroCompleted();
       setShowIntroOverlay(false);
     }
-  }, [initialAnnouncements, initialBottomBanner, initialBottomBannerObjects]);
+  }, [initialAnnouncements, initialBottomBanner, initialBottomBannerObjects, initialPromotionalBanners]);
 
   const routeCategory =
     pathname === '/veyn-objects'

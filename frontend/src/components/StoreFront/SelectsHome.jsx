@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useEffect, Suspense, startTransition } from 'react';
 import HeroSection from '@/components/HeroSection/HeroSection';
 import NewArrivals from '@/components/NewArrivals/NewArrivals';
+import PromoBannerSection from '@/components/PromoBannerSection/PromoBannerSection';
 import ImageBanner from '@/components/ImageBanner/ImageBanner';
 import CategoryFits from '@/components/CategoryFits/CategoryFits';
 
@@ -12,6 +13,7 @@ export default function SelectsHome({
   initialNewArrivalsProducts = null,
   initialLaunchSales = null,
   initialBottomBanner = null,
+  initialPromotionalBanners = null,
   initialNowMs = null,
   activeSizeCardKey,
   onSizeCardChange,
@@ -61,6 +63,11 @@ export default function SelectsHome({
           initialNowMs={initialNowMs}
           canFetch={heroPrimaryReady}
           onDataReady={onNewArrivalsReady}
+        />
+
+        <PromoBannerSection
+          initialBanners={initialPromotionalBanners}
+          canFetch={heroPrimaryReady}
         />
 
         <CategoryFits

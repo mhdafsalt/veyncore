@@ -6,7 +6,7 @@
 
 import { cache } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
-import { optimizeImageUrl, isGifUrl, isMp4Url } from '@/lib/imageUtils';
+import { optimizeImageUrl, isGifUrl, isMp4Url, sanitizeBannerImageUrl } from '@/lib/imageUtils';
 
 export const HERO_DESKTOP_SIZES_ATTR = '100vw';
 export const HERO_MOBILE_SIZES_ATTR = '100vw';
@@ -15,7 +15,76 @@ const CONTENT_CACHE_TTL_MS = 60 * 1000;
 
 const heroSlidesCacheBySection = new Map();
 const bottomBannerCacheBySection = new Map();
+let promotionalBannersCacheEntry = null;
 let heroSlidesInFlightPromise = null;
+
+export function normalizePromotionalBannersList(rawList = [], { activeOnly = false } = {}) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const sorted = [...rawList]
+    .filter((b) => b && typeof b === 'object')
+    .map((b, idx) => ({
+      ...b,
+      desktopImage: sanitizeBannerImageUrl(b.desktopImage),
+      mobileImage: sanitizeBannerImageUrl(b.mobileImage),
+      isActive: b.isActive !== undefined ? Boolean(b.isActive) : b.active !== false,
+      displayOrder: Number.isFinite(Number(b.displayOrder)) ? Number(b.displayOrder) : idx,
+      _idx: idx,
+    }))
+    .sort((a, b) => (a.displayOrder !== b.displayOrder ? a.displayOrder - b.displayOrder : a._idx - b._idx))
+    .map(({ _idx, ...item }) => item);
+  return activeOnly
+    ? sorted.filter((b) => b.isActive !== false && (b.desktopImage || b.mobileImage))
+    : sorted;
+}
+
+export function seedPromotionalBannersCache(list = []) {
+  if (typeof window === 'undefined' || !Array.isArray(list)) return;
+  const normalized = normalizePromotionalBannersList(list);
+  const nextKey = JSON.stringify(normalized);
+  const prevKey = promotionalBannersCacheEntry ? JSON.stringify(promotionalBannersCacheEntry.data) : '';
+  if (!promotionalBannersCacheEntry || prevKey !== nextKey) {
+    promotionalBannersCacheEntry = {
+      data: normalized,
+      timestamp: Date.now(),
+    };
+  }
+}
+
+export function invalidatePromotionalBannersCache() {
+  promotionalBannersCacheEntry = null;
+}
+
+export function getCachedPromotionalBanners({ activeOnly = false } = {}) {
+  if (!promotionalBannersCacheEntry) return null;
+  if (Date.now() - promotionalBannersCacheEntry.timestamp > CONTENT_CACHE_TTL_MS) return null;
+  return activeOnly
+    ? normalizePromotionalBannersList(promotionalBannersCacheEntry.data, { activeOnly: true })
+    : promotionalBannersCacheEntry.data;
+}
+
+export function getPromoBannerResponsiveImageSources(banner) {
+  if (!banner || typeof banner !== 'object') {
+    return {
+      desktopUrl: '',
+      mobileUrl: '',
+      desktopSources: { src: '', srcSet: undefined, sizes: undefined },
+      mobileSources: { src: '', srcSet: undefined, sizes: undefined },
+      hasIndependentMobile: false,
+    };
+  }
+  const desktopUrl = sanitizeBannerImageUrl(banner.desktopImage) || sanitizeBannerImageUrl(banner.mobileImage);
+  const mobileUrl = sanitizeBannerImageUrl(banner.mobileImage) || desktopUrl;
+  const desktopSources = buildHeroImageSources(desktopUrl, 'desktop');
+  const mobileSources = buildHeroImageSources(mobileUrl, 'mobile');
+  const hasIndependentMobile = Boolean(mobileUrl && desktopUrl && mobileUrl !== desktopUrl);
+  return {
+    desktopUrl,
+    mobileUrl,
+    desktopSources,
+    mobileSources,
+    hasIndependentMobile,
+  };
+}
 
 export function seedBottomBannerCache(targetSection = 'VEYN-SELECTS', bannerObj = null) {
   if (typeof window === 'undefined' || !bannerObj || typeof bannerObj !== 'object') return;
@@ -209,6 +278,9 @@ export const fetchInitialStorefrontContent = cache(async function fetchInitialSt
           announcements,
           bottomBanner: raw.bottomBanner || null,
           bottomBannerObjects: raw.bottomBannerObjects || null,
+          promotionalBanners: normalizePromotionalBannersList(raw.promotionalBanners || [], {
+            activeOnly: true,
+          }),
         };
       }
     } catch {
@@ -224,6 +296,7 @@ export const fetchInitialStorefrontContent = cache(async function fetchInitialSt
     announcements: [],
     bottomBanner: null,
     bottomBannerObjects: null,
+    promotionalBanners: [],
   };
 });
 

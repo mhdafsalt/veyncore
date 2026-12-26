@@ -1,0 +1,214 @@
+/* ==========================================================================
+   Dynamic Promotional Banner Section (Immediately After New Arrivals)
+   Desktop/Tablet (768px+): Full-Width 1920 x 700 Landscape Aspect Ratio
+   Mobile (<= 767px): Independent 1080 x 1200 Portrait Aspect Ratio
+   ========================================================================== */
+
+.promo-banner-section {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  margin: 12px 0 28px;
+  padding: 0;
+  background-color: #ffffff;
+  overflow: hidden;
+  box-sizing: border-box;
+  contain: layout;
+}
+
+.promo-banner-section__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.promo-banner__card {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background-color: #f3f3f5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.promo-banner__card--static {
+  cursor: default;
+}
+
+.promo-banner__frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1920 / 700;
+  min-height: 240px;
+  max-height: 760px;
+  overflow: hidden;
+  background-color: #f3f3f5;
+}
+
+.promo-banner__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.promo-banner__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--promo-pos-desktop, center center);
+  transform: scale(1);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .promo-banner__card:not(.promo-banner__card--static):hover .promo-banner__img {
+    transform: scale(1.015);
+  }
+}
+
+.promo-banner__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.62) 0%,
+    rgba(0, 0, 0, 0.24) 45%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.promo-banner__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 40px 48px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.promo-banner__content {
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.promo-banner__heading {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: clamp(22px, 2.5vw, 38px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.08;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+
+.promo-banner__description {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: clamp(13px, 1.05vw, 15px);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 520px;
+}
+
+.promo-banner__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  padding: 11px 28px;
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid #ffffff;
+  border-radius: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  transition: background-color 0.22s ease, color 0.22s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .promo-banner__card:hover .promo-banner__cta {
+    background-color: #000000;
+    color: #ffffff;
+  }
+}
+
+/* Tablet */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .promo-banner__overlay {
+    padding: 28px 32px;
+  }
+}
+
+/* Mobile: Independent 1080 x 1200 Portrait Framing */
+@media (max-width: 767px) {
+  .promo-banner-section {
+    margin: 8px 0 20px;
+  }
+
+  .promo-banner-section__list {
+    gap: 12px;
+  }
+
+  .promo-banner__frame {
+    aspect-ratio: 1080 / 1200;
+    min-height: 0;
+    max-height: 82svh;
+  }
+
+  .promo-banner__img {
+    object-position: var(--promo-pos-mobile, var(--promo-pos-desktop, center center));
+  }
+
+  .promo-banner__overlay {
+    padding: 24px 18px;
+  }
+
+  .promo-banner__content {
+    gap: 8px;
+  }
+
+  .promo-banner__heading {
+    font-size: 22px;
+  }
+
+  .promo-banner__description {
+    font-size: 13px;
+  }
+
+  .promo-banner__cta {
+    padding: 10px 22px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .promo-banner__img,
+  .promo-banner__cta {
+    transition: none;
+  }
+}

@@ -11,6 +11,7 @@ export default async function StorefrontLayout({ children }) {
     announcements,
     bottomBanner,
     bottomBannerObjects,
+    promotionalBanners,
   } = await fetchInitialStorefrontContent();
 
   return (
@@ -20,6 +21,7 @@ export default async function StorefrontLayout({ children }) {
       initialAnnouncements={announcements}
       initialBottomBanner={bottomBanner}
       initialBottomBannerObjects={bottomBannerObjects}
+      initialPromotionalBanners={promotionalBanners}
     >
       {children}
     </StoreFront>

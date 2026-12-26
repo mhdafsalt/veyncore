@@ -860,6 +860,8 @@ export const handleCleanupOrphanedUploads = async (req, res) => {
               { 'bottomBannerObjects.imageDesktop': targetUrl },
               { 'bottomBannerObjects.imageMobile': targetUrl },
               { 'bottomBannerObjects.galleryImages.image': targetUrl },
+              { 'promotionalBanners.desktopImage': targetUrl },
+              { 'promotionalBanners.mobileImage': targetUrl },
             ],
           });
       if (refCount > 0 || couponRefCount > 0 || contentRefCount > 0) continue;

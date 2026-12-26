@@ -97,6 +97,10 @@ export default async function HomePage() {
     contentResult.status === 'fulfilled' && contentResult.value?.bottomBanner
       ? contentResult.value.bottomBanner
       : null;
+  const initialPromotionalBanners =
+    contentResult.status === 'fulfilled' && Array.isArray(contentResult.value?.promotionalBanners)
+      ? contentResult.value.promotionalBanners
+      : null;
   const initialSelectsProducts =
     selectsProductsResult.status === 'fulfilled' && Array.isArray(selectsProductsResult.value)
       ? selectsProductsResult.value
@@ -169,6 +173,7 @@ export default async function HomePage() {
         initialNewArrivalsProducts={initialNewArrivalsProducts}
         initialLaunchSales={initialLaunchSales}
         initialBottomBanner={initialBottomBanner}
+        initialPromotionalBanners={initialPromotionalBanners}
         initialNowMs={initialNowMs}
       />
     </>

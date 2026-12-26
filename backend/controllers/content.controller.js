@@ -14,6 +14,7 @@ const DEFAULT_CONTENT = {
   subcategories: [],
   heroSlides: [],
   swipeCategories: [],
+  promotionalBanners: [],
   bottomBanner: {
     galleryImages: [],
     imageDesktop: '',
@@ -108,6 +109,18 @@ export const getContent = async (req, res) => {
       } else if (Array.isArray(contentObj.subcategories)) {
         contentObj.subcategories = sortSubcategoriesList(contentObj.subcategories);
       }
+      if (Array.isArray(contentObj.promotionalBanners)) {
+        contentObj.promotionalBanners = [...contentObj.promotionalBanners]
+          .map((item, idx) => ({ item, idx }))
+          .sort((a, b) => {
+            const ordA = Number.isFinite(Number(a.item?.displayOrder)) ? Number(a.item.displayOrder) : a.idx;
+            const ordB = Number.isFinite(Number(b.item?.displayOrder)) ? Number(b.item.displayOrder) : b.idx;
+            return ordA !== ordB ? ordA - ordB : a.idx - b.idx;
+          })
+          .map(({ item }) => item);
+      } else {
+        contentObj.promotionalBanners = [];
+      }
       setCachedResponse(cacheKey, contentObj, 30 * 1000);
     }
 
@@ -155,6 +168,22 @@ export const getSectionContent = async (req, res) => {
           const filtered = activeOnly ? raw.filter((s) => s.active !== false) : raw;
           sectionData = sortSubcategoriesList(filtered);
         }
+      } else if (section === 'promotionalBanners') {
+        const content = await SiteContent.findOne({ key: 'main_site_content' })
+          .select('promotionalBanners')
+          .lean();
+        const raw = Array.isArray(content?.promotionalBanners) ? content.promotionalBanners : [];
+        const sorted = [...raw]
+          .map((item, idx) => ({ item, idx }))
+          .sort((a, b) => {
+            const ordA = Number.isFinite(Number(a.item?.displayOrder)) ? Number(a.item.displayOrder) : a.idx;
+            const ordB = Number.isFinite(Number(b.item?.displayOrder)) ? Number(b.item.displayOrder) : b.idx;
+            return ordA !== ordB ? ordA - ordB : a.idx - b.idx;
+          })
+          .map(({ item }) => item);
+        sectionData = activeOnly
+          ? sorted.filter((b) => b && b.isActive !== false && (b.desktopImage || b.mobileImage))
+          : sorted;
       } else {
         const content = await SiteContent.findOne({ key: 'main_site_content' })
           .select(section)
@@ -577,6 +606,121 @@ export const updateSectionContent = async (req, res) => {
         headingText: nextHeadingText,
         active: obj.active !== false,
       };
+    } else if (section === 'promotionalBanners') {
+      const list = Array.isArray(sectionData) ? sectionData : [];
+      const existingById = new Map();
+      if (Array.isArray(content?.promotionalBanners)) {
+        content.promotionalBanners.forEach((b) => {
+          const bid = String(b?.id || b?._id || '').trim();
+          if (bid) existingById.set(bid, b);
+        });
+      }
+
+      const isValidImgUrl = (raw) => {
+        const val = String(raw || '').trim();
+        if (!val) return false;
+        return /^(\/(?!\/)|https?:\/\/|data:image\/)/i.test(val);
+      };
+
+      const isValidBtnLink = (raw) => {
+        const val = String(raw || '').trim();
+        if (!val) return true;
+        if (val.length > 500 || /[<>"'`\\]/.test(val)) return false;
+        return /^(\/(?!\/)|#|https?:\/\/)/i.test(val);
+      };
+
+      const ALLOWED_POSITIONS = new Set([
+        'center center',
+        'center top',
+        'center 25%',
+        'center bottom',
+        'left center',
+        'right center',
+      ]);
+
+      const prepared = [];
+      for (let idx = 0; idx < list.length; idx += 1) {
+        const item = list[idx];
+        if (!item || typeof item !== 'object') continue;
+        const resolvedId = String(item.id || item._id || `promo-${Date.now()}-${idx}`).trim();
+        const existingItem = existingById.get(resolvedId) || null;
+
+        const nextDesktop =
+          item.desktopImage !== undefined
+            ? String(item.desktopImage || '').trim()
+            : String(existingItem?.desktopImage || '').trim();
+        const nextMobile =
+          item.mobileImage !== undefined
+            ? String(item.mobileImage || '').trim()
+            : String(existingItem?.mobileImage || '').trim();
+
+        if (!nextDesktop && !nextMobile) {
+          return res.status(400).json({
+            success: false,
+            message: `Promotional banner #${idx + 1} requires at least a desktop or mobile image.`,
+          });
+        }
+        if ((nextDesktop && !isValidImgUrl(nextDesktop)) || (nextMobile && !isValidImgUrl(nextMobile))) {
+          return res.status(400).json({
+            success: false,
+            message: `Promotional banner #${idx + 1} contains an invalid image URL.`,
+          });
+        }
+
+        const nextHeading = String(item.heading !== undefined ? item.heading : existingItem?.heading || '').trim();
+        const nextDesc = String(item.description !== undefined ? item.description : existingItem?.description || '').trim();
+        const nextBtnText = String(item.buttonText !== undefined ? item.buttonText : existingItem?.buttonText || '').trim();
+        const nextBtnLink = String(item.buttonLink !== undefined ? item.buttonLink : existingItem?.buttonLink || '').trim();
+
+        if (nextHeading.length > 140) {
+          return res.status(400).json({
+            success: false,
+            message: 'Promotional banner heading must be 140 characters or fewer.',
+          });
+        }
+        if (nextDesc.length > 400) {
+          return res.status(400).json({
+            success: false,
+            message: 'Promotional banner description must be 400 characters or fewer.',
+          });
+        }
+        if (nextBtnText.length > 60) {
+          return res.status(400).json({
+            success: false,
+            message: 'Promotional banner CTA button text must be 60 characters or fewer.',
+          });
+        }
+        if (!isValidBtnLink(nextBtnLink)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Promotional banner CTA destination URL must start with "/", "#", "http://", or "https://".',
+          });
+        }
+
+        const rawDeskPos = String(item.desktopPosition || existingItem?.desktopPosition || 'center center').trim().toLowerCase();
+        const rawMobPos = String(item.mobilePosition || existingItem?.mobilePosition || 'center center').trim().toLowerCase();
+        const parsedOrder = Number(item.displayOrder);
+
+        prepared.push({
+          _origIdx: idx,
+          id: resolvedId,
+          desktopImage: nextDesktop,
+          mobileImage: nextMobile,
+          heading: nextHeading,
+          description: nextDesc,
+          buttonText: nextBtnText,
+          buttonLink: nextBtnLink,
+          desktopPosition: ALLOWED_POSITIONS.has(rawDeskPos) ? rawDeskPos : 'center center',
+          mobilePosition: ALLOWED_POSITIONS.has(rawMobPos) ? rawMobPos : 'center center',
+          isActive: item.isActive !== undefined ? Boolean(item.isActive) : item.active !== undefined ? Boolean(item.active) : true,
+          displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : idx,
+        });
+      }
+
+      prepared.sort((a, b) =>
+        a.displayOrder !== b.displayOrder ? a.displayOrder - b.displayOrder : a._origIdx - b._origIdx
+      );
+      sectionData = prepared.map(({ _origIdx, ...fields }) => fields);
     }
 
     content[section] = sectionData;

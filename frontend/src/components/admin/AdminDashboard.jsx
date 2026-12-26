@@ -14,6 +14,7 @@ import AdminProducts from './AdminProducts/AdminProducts';
 import ProductModal from './AdminProducts/ProductModal';
 import AdminSubcategories from './AdminSubcategories/AdminSubcategories';
 import AdminHeroSlides from './AdminHeroSlides/AdminHeroSlides';
+import AdminPromotionalBanners from './AdminPromotionalBanners/AdminPromotionalBanners';
 import AdminAnnouncements from './AdminAnnouncements/AdminAnnouncements';
 import AdminBottomBanner from './AdminBottomBanner/AdminBottomBanner';
 import AdminUsers from './AdminUsers/AdminUsers';
@@ -31,6 +32,8 @@ import { invalidateLaunchSalesCache } from '../LaunchSale/LaunchSale';
 import {
   invalidateBottomBannerCache,
   seedBottomBannerCache,
+  invalidatePromotionalBannersCache,
+  seedPromotionalBannersCache,
 } from '@/lib/siteContentCache';
 import { revalidateSiteContentCache } from '@/app/actions/revalidateContent';
 import {
@@ -404,7 +407,7 @@ export default function AdminDashboard() {
   // Re-fetch content automatically whenever navigating to content-related sections
   useEffect(() => {
     if (
-      ['subcategories', 'hero', 'announcements', 'bottomBanner', 'objectsBanner'].includes(
+      ['subcategories', 'hero', 'promotionalBanners', 'announcements', 'bottomBanner', 'objectsBanner'].includes(
         activeTab
       )
     ) {
@@ -1739,6 +1742,51 @@ export default function AdminDashboard() {
   };
 
   // =========================================================================
+  // PROMOTIONAL BANNERS HANDLER (After New Arrivals)
+  // =========================================================================
+  const handleSavePromotionalBanners = async (nextBannersList) => {
+    try {
+      setIsSaving(true);
+      const res = await fetch(`${API_BASE_URL}/api/content/promotionalBanners`, {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ items: Array.isArray(nextBannersList) ? nextBannersList : [] }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const savedList = Array.isArray(data.data) ? data.data : nextBannersList;
+        savedList.forEach((b) => {
+          [b?.desktopImage, b?.mobileImage].forEach((u) => {
+            const clean = String(u || '').trim();
+            if (clean) unsavedMediaUrlsRef.current.delete(clean);
+          });
+        });
+        setSiteContent((prev) => ({
+          ...(prev || {}),
+          promotionalBanners: savedList,
+        }));
+        invalidatePromotionalBannersCache();
+        seedPromotionalBannersCache(savedList);
+        await revalidateSiteContentCache().catch(() => {});
+        showToast('Promotional banners updated and published live.', 'success');
+        fetchContent({ silent: true });
+        return { ok: true, data: savedList };
+      }
+
+      const msg = data?.message || 'Failed to save promotional banners.';
+      showToast(msg, 'error');
+      return { ok: false, message: msg };
+    } catch (err) {
+      const msg = err?.message || 'Error saving promotional banners.';
+      showToast(msg, 'error');
+      return { ok: false, message: msg };
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // =========================================================================
   // MEDIA FILE HANDLERS
   // =========================================================================
   const handleDeleteMedia = (filename) => {
@@ -1805,7 +1853,11 @@ export default function AdminDashboard() {
           if (sectionKey === 'subcategories') {
             invalidateSubcategoriesCache(Array.isArray(data.data) ? data.data : currentList);
           }
-          if (sectionKey === 'heroSlides') {
+          if (sectionKey === 'heroSlides' || sectionKey === 'promotionalBanners') {
+            if (sectionKey === 'promotionalBanners') {
+              invalidatePromotionalBannersCache();
+              seedPromotionalBannersCache(Array.isArray(data.data) ? data.data : currentList);
+            }
             revalidateSiteContentCache().catch(() => {});
           }
           fetchContent({ silent: true });
@@ -1889,7 +1941,12 @@ export default function AdminDashboard() {
           setActiveTab={setActiveTab}
           mobileMenuOpen={mobileMenuOpen}
           setMobileMenuOpen={setMobileMenuOpen}
-          metrics={metrics}
+          metrics={{
+            ...metrics,
+            promoBannersCount: Array.isArray(siteContent?.promotionalBanners)
+              ? siteContent.promotionalBanners.length
+              : 0,
+          }}
           mediaCount={mediaFiles.length}
           onSeedCatalog={handleSeedCatalog}
           onSeedContent={handleSeedContent}
@@ -1990,6 +2047,32 @@ export default function AdminDashboard() {
               onEditSlide={(idx) => handleOpenItemModal('heroSlides', true, idx)}
               onDeleteSlide={(idx) => handleDeleteContentItem('heroSlides', idx)}
               onToggleSlide={(idx, field) => handleToggleContentItem('heroSlides', idx, field)}
+            />
+          )}
+
+          {activeTab === 'promotionalBanners' && (
+            <AdminPromotionalBanners
+              banners={siteContent?.promotionalBanners || []}
+              subcategories={siteContent?.subcategories || []}
+              products={products || []}
+              loading={loadingContent}
+              isSaving={isSaving}
+              onRefresh={fetchContent}
+              onSaveBanners={handleSavePromotionalBanners}
+              onRequestDelete={(idx, title) =>
+                setDeleteModalConfig({
+                  isOpen: true,
+                  type: 'contentItem',
+                  sectionKey: 'promotionalBanners',
+                  index: idx,
+                  id:
+                    siteContent?.promotionalBanners?.[idx]?.id ||
+                    siteContent?.promotionalBanners?.[idx]?._id,
+                  title: title || 'Promotional Banner',
+                })
+              }
+              onTrackSessionUpload={handleTrackSessionUpload}
+              onRemoveSessionUpload={handleRemoveSessionUpload}
             />
           )}
 
