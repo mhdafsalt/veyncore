@@ -37,6 +37,33 @@ export const createEmptyBannerForm = (existingBanners = []) => {
   };
 };
 
+const buildBannerFormFromInitial = (initialData, existingBanners = []) => {
+  if (!initialData || typeof initialData !== 'object') {
+    return createEmptyBannerForm(existingBanners);
+  }
+  const resolvedActive =
+    initialData.isActive !== undefined
+      ? Boolean(initialData.isActive)
+      : initialData.active !== false;
+  const resolvedOrder = Number.isFinite(Number(initialData.displayOrder))
+    ? Number(initialData.displayOrder)
+    : 0;
+
+  return {
+    id: String(initialData.id || initialData._id || '').trim(),
+    desktopImage: String(initialData.desktopImage || '').trim(),
+    mobileImage: String(initialData.mobileImage || '').trim(),
+    heading: String(initialData.heading || ''),
+    description: String(initialData.description || ''),
+    buttonText: String(initialData.buttonText || ''),
+    buttonLink: String(initialData.buttonLink || ''),
+    desktopPosition: initialData.desktopPosition || 'center center',
+    mobilePosition: initialData.mobilePosition || 'center center',
+    isActive: resolvedActive,
+    displayOrder: resolvedOrder,
+  };
+};
+
 const normalizeSnapshot = (data) =>
   JSON.stringify({
     id: String(data?.id || ''),
@@ -49,11 +76,15 @@ const normalizeSnapshot = (data) =>
     desktopPosition: String(data?.desktopPosition || 'center center'),
     mobilePosition: String(data?.mobilePosition || 'center center'),
     isActive: Boolean(data?.isActive !== false),
-    displayOrder: Number.isFinite(Number(data?.displayOrder)) ? Number(data.displayOrder) : 0,
+    displayOrder:
+      String(data?.displayOrder ?? '').trim() !== '' && Number.isFinite(Number(data?.displayOrder))
+        ? Number(data.displayOrder)
+        : 0,
   });
 
 export default function PromoBannerModal({
   isOpen,
+  sessionKey = 0,
   isEdit = false,
   initialData = null,
   existingBanners = [],
@@ -65,7 +96,11 @@ export default function PromoBannerModal({
   onTrackSessionUpload,
   onRemoveSessionUpload,
 }) {
-  const [formData, setFormData] = useState(() => createEmptyBannerForm(existingBanners));
+  const [formData, setFormData] = useState(() =>
+    isEdit && initialData
+      ? buildBannerFormFromInitial(initialData, existingBanners)
+      : createEmptyBannerForm(existingBanners)
+  );
   const [formError, setFormError] = useState('');
   const [previewDevice, setPreviewDevice] = useState('desktop');
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -73,35 +108,28 @@ export default function PromoBannerModal({
   const modalRef = useRef(null);
   const bodyRef = useRef(null);
   const initialSnapshotRef = useRef('');
+  const initializedSessionRef = useRef(-1);
   const sessionUploadsRef = useRef(new Set());
   const submittingRef = useRef(false);
 
-  // Sync clean initial state whenever modal opens or target banner changes (no extra API calls)
+  // Initialize cleanly ONLY when modal opens or sessionKey advances — background list refreshes never overwrite edits
   useEffect(() => {
     if (!isOpen) {
+      initializedSessionRef.current = -1;
       submittingRef.current = false;
       setShowDiscardConfirm(false);
       setFormError('');
       return;
     }
 
+    if (initializedSessionRef.current === sessionKey) {
+      return;
+    }
+    initializedSessionRef.current = sessionKey;
+
     const nextInitial =
       isEdit && initialData
-        ? {
-            id: initialData.id || initialData._id || '',
-            desktopImage: initialData.desktopImage || '',
-            mobileImage: initialData.mobileImage || '',
-            heading: initialData.heading || '',
-            description: initialData.description || '',
-            buttonText: initialData.buttonText || '',
-            buttonLink: initialData.buttonLink || '',
-            desktopPosition: initialData.desktopPosition || 'center center',
-            mobilePosition: initialData.mobilePosition || 'center center',
-            isActive: initialData.isActive !== false,
-            displayOrder: Number.isFinite(Number(initialData.displayOrder))
-              ? Number(initialData.displayOrder)
-              : 0,
-          }
+        ? buildBannerFormFromInitial(initialData, existingBanners)
         : createEmptyBannerForm(existingBanners);
 
     setFormData(nextInitial);
@@ -119,7 +147,7 @@ export default function PromoBannerModal({
       modalRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [isOpen, isEdit, initialData, existingBanners]);
+  }, [isOpen, sessionKey, isEdit, initialData, existingBanners]);
 
   // Reset duplicate submit guard when save cycle completes
   useEffect(() => {
@@ -254,11 +282,21 @@ export default function PromoBannerModal({
     setFormError('');
     setShowDiscardConfirm(false);
 
-    const parsedOrder = Number(formData.displayOrder);
+    const rawOrderStr = String(formData.displayOrder ?? '').trim();
+    const fallbackOrder =
+      isEdit && initialData && Number.isFinite(Number(initialData.displayOrder))
+        ? Number(initialData.displayOrder)
+        : 0;
+    const parsedOrder = rawOrderStr === '' ? fallbackOrder : Number(rawOrderStr);
+
+    const preservedId = isEdit
+      ? String(formData.id || initialData?.id || initialData?._id || '').trim()
+      : '';
+
     const payloadItem = {
-      id:
-        formData.id ||
-        `promo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ...(preservedId
+        ? { id: preservedId }
+        : { id: `promo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }),
       desktopImage: cleanDesktop,
       mobileImage: cleanMobile,
       heading: String(formData.heading || '').trim(),
@@ -268,7 +306,7 @@ export default function PromoBannerModal({
       desktopPosition: formData.desktopPosition || 'center center',
       mobilePosition: formData.mobilePosition || 'center center',
       isActive: Boolean(formData.isActive),
-      displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
+      displayOrder: Number.isFinite(parsedOrder) ? parsedOrder : fallbackOrder,
     };
 
     try {

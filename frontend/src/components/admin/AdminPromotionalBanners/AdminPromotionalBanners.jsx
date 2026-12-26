@@ -1,8 +1,17 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import PromoBannerModal from './PromoBannerModal';
 import './AdminPromotionalBanners.css';
+
+const CLOSED_MODAL_STATE = {
+  isOpen: false,
+  isEdit: false,
+  initialData: null,
+  targetId: '',
+  targetIndex: -1,
+  sessionKey: 0,
+};
 
 export default function AdminPromotionalBanners({
   banners = [],
@@ -17,8 +26,8 @@ export default function AdminPromotionalBanners({
   onRemoveSessionUpload,
 }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingIndex, setEditingIndex] = useState(-1);
+  const [modalState, setModalState] = useState(CLOSED_MODAL_STATE);
+  const sessionSeqRef = useRef(0);
 
   const sortedEntries = useMemo(() => {
     return (Array.isArray(banners) ? banners : [])
@@ -49,53 +58,98 @@ export default function AdminPromotionalBanners({
   );
 
   const openAddModal = useCallback(() => {
-    setEditingIndex(-1);
-    setIsModalOpen(true);
+    sessionSeqRef.current += 1;
+    setModalState({
+      isOpen: true,
+      isEdit: false,
+      initialData: null,
+      targetId: '',
+      targetIndex: -1,
+      sessionKey: sessionSeqRef.current,
+    });
   }, []);
 
-  const openEditModal = useCallback((rawIdx) => {
-    setEditingIndex(rawIdx);
-    setIsModalOpen(true);
+  const openEditModal = useCallback((banner, rawIdx) => {
+    if (!banner || typeof banner !== 'object') return;
+    sessionSeqRef.current += 1;
+    setModalState({
+      isOpen: true,
+      isEdit: true,
+      initialData: { ...banner },
+      targetId: String(banner.id || banner._id || '').trim(),
+      targetIndex: rawIdx,
+      sessionKey: sessionSeqRef.current,
+    });
   }, []);
 
   const handleCloseModal = useCallback(() => {
-    setIsModalOpen(false);
-    setEditingIndex(-1);
+    setModalState((prev) => ({
+      ...CLOSED_MODAL_STATE,
+      sessionKey: prev.sessionKey,
+    }));
   }, []);
 
   const handleSubmitBanner = useCallback(
     async (nextItem) => {
       const currentList = [...(Array.isArray(banners) ? banners : [])];
-      if (editingIndex >= 0 && editingIndex < currentList.length) {
-        currentList[editingIndex] = { ...currentList[editingIndex], ...nextItem };
+
+      if (modalState.isEdit) {
+        let matchedIdx = -1;
+        if (modalState.targetId) {
+          matchedIdx = currentList.findIndex(
+            (item) => String(item?.id || item?._id || '').trim() === modalState.targetId
+          );
+        }
+        if (matchedIdx < 0 && modalState.targetIndex >= 0 && modalState.targetIndex < currentList.length) {
+          matchedIdx = modalState.targetIndex;
+        }
+        if (matchedIdx < 0) {
+          return {
+            ok: false,
+            message: 'Unable to locate the selected banner for update. Please refresh and try again.',
+          };
+        }
+
+        const existingRecord = currentList[matchedIdx] || {};
+        currentList[matchedIdx] = {
+          ...existingRecord,
+          ...nextItem,
+          id:
+            String(
+              nextItem.id || modalState.targetId || existingRecord.id || existingRecord._id || ''
+            ).trim() || nextItem.id,
+        };
       } else {
         currentList.push(nextItem);
       }
 
       const res = await onSaveBanners(currentList);
       if (res?.ok) {
-        setIsModalOpen(false);
-        setEditingIndex(-1);
+        setModalState((prev) => ({
+          ...CLOSED_MODAL_STATE,
+          sessionKey: prev.sessionKey,
+        }));
       }
       return res;
     },
-    [banners, editingIndex, onSaveBanners]
+    [banners, modalState.isEdit, modalState.targetId, modalState.targetIndex, onSaveBanners]
   );
 
-  const handleToggleActive = async (rawIdx) => {
+  const handleToggleActive = async (banner, rawIdx) => {
     const currentList = [...(Array.isArray(banners) ? banners : [])];
-    if (!currentList[rawIdx]) return;
-    currentList[rawIdx] = {
-      ...currentList[rawIdx],
-      isActive: currentList[rawIdx].isActive === false,
+    const targetId = String(banner?.id || banner?._id || '').trim();
+    const matchedIdx =
+      targetId
+        ? currentList.findIndex((item) => String(item?.id || item?._id || '').trim() === targetId)
+        : rawIdx;
+    if (matchedIdx < 0 || !currentList[matchedIdx]) return;
+
+    currentList[matchedIdx] = {
+      ...currentList[matchedIdx],
+      isActive: currentList[matchedIdx].isActive === false,
     };
     await onSaveBanners(currentList);
   };
-
-  const editingBanner =
-    editingIndex >= 0 && Array.isArray(banners) && banners[editingIndex]
-      ? banners[editingIndex]
-      : null;
 
   return (
     <div className="admin-view admin-promo-banners">
@@ -256,7 +310,7 @@ export default function AdminPromotionalBanners({
                     <button
                       type="button"
                       className="admin-btn admin-btn--outline admin-btn--sm"
-                      onClick={() => handleToggleActive(rawIdx)}
+                      onClick={() => handleToggleActive(banner, rawIdx)}
                       disabled={isSaving}
                     >
                       {isActive ? 'PAUSE' : 'ACTIVATE'}
@@ -264,7 +318,7 @@ export default function AdminPromotionalBanners({
                     <button
                       type="button"
                       className="admin-btn admin-btn--outline admin-btn--sm"
-                      onClick={() => openEditModal(rawIdx)}
+                      onClick={() => openEditModal(banner, rawIdx)}
                     >
                       EDIT
                     </button>
@@ -293,9 +347,10 @@ export default function AdminPromotionalBanners({
 
       {/* Reusable Add / Edit Modal */}
       <PromoBannerModal
-        isOpen={isModalOpen}
-        isEdit={editingIndex >= 0}
-        initialData={editingBanner}
+        isOpen={modalState.isOpen}
+        sessionKey={modalState.sessionKey}
+        isEdit={modalState.isEdit}
+        initialData={modalState.initialData}
         existingBanners={banners}
         subcategories={subcategories}
         products={products}

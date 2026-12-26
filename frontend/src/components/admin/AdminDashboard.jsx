@@ -1747,13 +1747,40 @@ export default function AdminDashboard() {
   const handleSavePromotionalBanners = async (nextBannersList) => {
     try {
       setIsSaving(true);
-      const res = await fetch(`${API_BASE_URL}/api/content/promotionalBanners`, {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ items: Array.isArray(nextBannersList) ? nextBannersList : [] }),
+      const bodyPayload = JSON.stringify({
+        items: Array.isArray(nextBannersList) ? nextBannersList : [],
       });
+      let res = null;
+      try {
+        res = await fetch(`${API_BASE_URL}/api/content/promotionalBanners`, {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: bodyPayload,
+        });
+      } catch (_) {
+        res = null;
+      }
 
-      const data = await res.json();
+      if (!res || (!res.ok && (res.status >= 500 || res.status === 404))) {
+        try {
+          const fbRes = await fetch('/api/content/promotionalBanners', {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: bodyPayload,
+          });
+          if (fbRes.ok || (fbRes.status >= 400 && fbRes.status < 500)) {
+            res = fbRes;
+          }
+        } catch (_) {}
+      }
+
+      if (!res) {
+        const msg = 'Unable to reach server while updating promotional banners.';
+        showToast(msg, 'error');
+        return { ok: false, message: msg };
+      }
+
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         const savedList = Array.isArray(data.data) ? data.data : nextBannersList;
         savedList.forEach((b) => {
