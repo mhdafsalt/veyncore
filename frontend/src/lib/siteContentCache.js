@@ -8,7 +8,9 @@ import { cache } from 'react';
 import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl, isGifUrl, isMp4Url } from '@/lib/imageUtils';
 
-export const HERO_SIZES_ATTR = '(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 34vw';
+export const HERO_DESKTOP_SIZES_ATTR = '100vw';
+export const HERO_MOBILE_SIZES_ATTR = '100vw';
+export const HERO_SIZES_ATTR = HERO_DESKTOP_SIZES_ATTR;
 const CONTENT_CACHE_TTL_MS = 60 * 1000;
 
 const heroSlidesCacheBySection = new Map();
@@ -63,21 +65,59 @@ export function filterAndSortHeroSlides(rawList = [], targetSection = 'VEYN-SELE
     .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
 }
 
-export function buildHeroImageSources(rawUrl = '') {
+export function getHeroDesktopImageUrl(slide) {
+  if (!slide || typeof slide !== 'object') return '';
+  return String(slide.desktopImage || slide.image || '').trim();
+}
+
+export function getHeroMobileImageUrl(slide) {
+  if (!slide || typeof slide !== 'object') return '';
+  return String(slide.mobileImage || slide.desktopImage || slide.image || '').trim();
+}
+
+export function buildHeroImageSources(rawUrl = '', variant = 'desktop') {
   const cleanUrl = String(rawUrl || '').trim();
+  const sizes = variant === 'mobile' ? HERO_MOBILE_SIZES_ATTR : HERO_DESKTOP_SIZES_ATTR;
   if (!cleanUrl) {
     return { src: '', srcSet: undefined, sizes: undefined };
   }
   if (isGifUrl(cleanUrl) || isMp4Url(cleanUrl) || !cleanUrl.includes('res.cloudinary.com')) {
     return { src: cleanUrl, srcSet: undefined, sizes: undefined };
   }
-  const w480 = optimizeImageUrl(cleanUrl, 480);
-  const w650 = optimizeImageUrl(cleanUrl, 650);
-  const w780 = optimizeImageUrl(cleanUrl, 780);
+  if (variant === 'mobile') {
+    const w480 = optimizeImageUrl(cleanUrl, 480);
+    const w720 = optimizeImageUrl(cleanUrl, 720);
+    const w960 = optimizeImageUrl(cleanUrl, 960);
+    const w1080 = optimizeImageUrl(cleanUrl, 1080);
+    return {
+      src: w720,
+      srcSet: `${w480} 480w, ${w720} 720w, ${w960} 960w, ${w1080} 1080w`,
+      sizes,
+    };
+  }
+  const w960 = optimizeImageUrl(cleanUrl, 960);
+  const w1280 = optimizeImageUrl(cleanUrl, 1280);
+  const w1600 = optimizeImageUrl(cleanUrl, 1600);
+  const w1920 = optimizeImageUrl(cleanUrl, 1920);
   return {
-    src: w650,
-    srcSet: `${w480} 480w, ${w650} 650w, ${w780} 780w`,
-    sizes: HERO_SIZES_ATTR,
+    src: w1600,
+    srcSet: `${w960} 960w, ${w1280} 1280w, ${w1600} 1600w, ${w1920} 1920w`,
+    sizes,
+  };
+}
+
+export function getHeroResponsiveImageSources(slide) {
+  const desktopUrl = getHeroDesktopImageUrl(slide);
+  const mobileUrl = getHeroMobileImageUrl(slide);
+  const desktopSources = buildHeroImageSources(desktopUrl, 'desktop');
+  const mobileSources = buildHeroImageSources(mobileUrl, 'mobile');
+  const hasIndependentMobile = Boolean(mobileUrl && desktopUrl && mobileUrl !== desktopUrl);
+  return {
+    desktopUrl,
+    mobileUrl,
+    desktopSources,
+    mobileSources,
+    hasIndependentMobile,
   };
 }
 
@@ -192,6 +232,8 @@ export function areHeroSlidesEqual(a = [], b = []) {
   for (let i = 0; i < a.length; i += 1) {
     if (
       a[i]?.id !== b[i]?.id ||
+      a[i]?.desktopImage !== b[i]?.desktopImage ||
+      a[i]?.mobileImage !== b[i]?.mobileImage ||
       a[i]?.image !== b[i]?.image ||
       a[i]?.href !== b[i]?.href ||
       a[i]?.sortOrder !== b[i]?.sortOrder ||
@@ -361,10 +403,7 @@ const preloadedHeroImageCache = new Map();
 const warmedSections = new Set();
 
 export function getVisibleHeroSlideCount() {
-  if (typeof window === 'undefined') return 3;
-  if (window.innerWidth < 768) return 1;
-  if (window.innerWidth < 1024) return 2;
-  return 3;
+  return 1;
 }
 
 export function getHeroVisibleSlice(slides = [], startIndex = 0, count = getVisibleHeroSlideCount()) {
@@ -420,8 +459,12 @@ function preloadSingleHeroSource(sources) {
 
 export async function preloadHeroSlideImages(slides = [], count = getVisibleHeroSlideCount(), startIndex = 0) {
   if (typeof window === 'undefined' || !Array.isArray(slides) || slides.length === 0) return;
+  const isMobileViewport = window.innerWidth < 768;
   const targetSlides = getHeroVisibleSlice(slides, startIndex, count);
-  const tasks = targetSlides.map((s) => preloadSingleHeroSource(buildHeroImageSources(s?.image)));
+  const tasks = targetSlides.map((s) => {
+    const url = isMobileViewport ? getHeroMobileImageUrl(s) : getHeroDesktopImageUrl(s);
+    return preloadSingleHeroSource(buildHeroImageSources(url, isMobileViewport ? 'mobile' : 'desktop'));
+  });
   await Promise.allSettled(tasks);
 }
 

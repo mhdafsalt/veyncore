@@ -384,20 +384,49 @@ export const updateSectionContent = async (req, res) => {
       }
     } else if (section === 'heroSlides') {
       const list = Array.isArray(sectionData) ? sectionData : [];
+      const existingSlidesById = new Map();
+      if (Array.isArray(content?.heroSlides)) {
+        content.heroSlides.forEach((slide) => {
+          const slideId = String(slide?.id || slide?._id || '').trim();
+          if (slideId) existingSlidesById.set(slideId, slide);
+        });
+      }
+
       sectionData = list
-        .filter((item) => item && (item.image || item.id))
-        .map((item, idx) => ({
-          id: String(item.id || item._id || `slide-${Date.now()}-${idx}`),
-          targetSection: item.targetSection === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS',
-          title: String(item.title || '').trim(),
-          subtitle: String(item.subtitle || '').trim(),
-          tag: String(item.tag || '').trim(),
-          image: String(item.image || '').trim(),
-          href: String(item.href || '/collections/all-drops').trim(),
-          description: String(item.description || '').trim(),
-          sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
-          active: item.active !== false,
-        }));
+        .filter((item) => item && (item.desktopImage || item.mobileImage || item.image || item.id))
+        .map((item, idx) => {
+          const resolvedId = String(item.id || item._id || `slide-${Date.now()}-${idx}`).trim();
+          const existingSlide = existingSlidesById.get(resolvedId) || null;
+          const nextDesktopImage =
+            item.desktopImage !== undefined
+              ? String(item.desktopImage || '').trim()
+              : String(existingSlide?.desktopImage || '').trim();
+          const nextMobileImage =
+            item.mobileImage !== undefined
+              ? String(item.mobileImage || '').trim()
+              : String(existingSlide?.mobileImage || '').trim();
+          const rawLegacyImage =
+            item.image !== undefined
+              ? String(item.image || '').trim()
+              : String(existingSlide?.image || '').trim();
+          const fallbackLegacyImage = rawLegacyImage || nextDesktopImage || nextMobileImage;
+
+          return {
+            id: resolvedId,
+            targetSection: item.targetSection === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS',
+            title: String(item.title || '').trim(),
+            subtitle: String(item.subtitle || '').trim(),
+            tag: String(item.tag || '').trim(),
+            desktopImage: nextDesktopImage,
+            mobileImage: nextMobileImage,
+            image: fallbackLegacyImage,
+            href: String(item.href || '/collections/all-drops').trim(),
+            description: String(item.description || '').trim(),
+            sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
+            active: item.active !== false,
+          };
+        })
+        .filter((slide) => slide.desktopImage || slide.mobileImage || slide.image);
     } else if (section === 'swipeCategories') {
       const list = Array.isArray(sectionData) ? sectionData : [];
       sectionData = list

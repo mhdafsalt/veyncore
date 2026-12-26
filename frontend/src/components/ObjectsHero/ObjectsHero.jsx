@@ -7,7 +7,7 @@ import {
   fetchHeroSlides,
   getCachedHeroSlides,
   seedHeroSlidesCache,
-  buildHeroImageSources,
+  getHeroResponsiveImageSources,
   areHeroSlidesEqual,
   getVisibleHeroSlideCount,
   scheduleOtherHeroWarmup,
@@ -174,6 +174,7 @@ export default function ObjectsHero({
     enableTransition,
     itemsPerView,
     setIsHovered,
+    goToSlide,
     handleTransitionEnd,
     handleTouchStart,
     handleTouchMove,
@@ -185,6 +186,9 @@ export default function ObjectsHero({
     autoPlayInterval,
     pathname,
   });
+
+  const activeSlideIndex =
+    baseCount > 0 ? ((currentIndex % baseCount) + baseCount) % baseCount : 0;
 
   const activeTransition = useHeroTransitionController({
     section: 'VEYN-OBJECTS',
@@ -202,17 +206,35 @@ export default function ObjectsHero({
         <div className="objects-hero__container">
           <div className="objects-hero__viewport">
             <div className="objects-hero__track">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="objects-hero__item">
-                  <div
-                    className="objects-hero__link"
-                    style={{ aspectRatio: '341 / 405', backgroundColor: '#f3f3f5', width: '100%' }}
-                  />
-                </div>
-              ))}
+              <div className="objects-hero__item">
+                <div
+                  className="objects-hero__link"
+                  style={{ backgroundColor: '#f3f3f5', width: '100%' }}
+                />
+              </div>
             </div>
           </div>
-          {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
+          {baseCount > 1 && (
+          <div className="objects-hero__indicators" role="tablist" aria-label="VEYN-OBJECTS slide pagination">
+            {images.map((item, idx) => {
+              const isActive = idx === activeSlideIndex;
+              return (
+                <button
+                  key={`obj-indicator-${item.id || idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`View slide ${idx + 1} of ${baseCount}`}
+                  className={`objects-hero__indicator ${
+                    isActive ? 'objects-hero__indicator--active' : ''
+                  }`}
+                  onClick={() => goToSlide(idx)}
+                />
+              );
+            })}
+          </div>
+        )}
+        {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
         </div>
       </section>
     );
@@ -262,7 +284,7 @@ export default function ObjectsHero({
           >
             {extendedSlides.map((item, idx) => {
               const isLCP = idx === 0;
-              const isInitialVisibleSlot = idx >= 0 && idx < Math.min(3, baseCount);
+              const isInitialVisibleSlot = idx === 0;
               const isNearVisible =
                 idx >= currentIndex && idx <= currentIndex + itemsPerView;
               const isVisibleTransitionTarget =
@@ -271,10 +293,13 @@ export default function ObjectsHero({
                 idx < currentIndex + transitionVisibleCount;
               const shouldEagerLoad =
                 isLCP ||
-                isInitialVisibleSlot ||
                 isVisibleTransitionTarget ||
                 (primaryImageReady && isNearVisible);
-              const { src, srcSet, sizes } = buildHeroImageSources(item.image);
+              const {
+                desktopSources,
+                mobileSources,
+                hasIndependentMobile,
+              } = getHeroResponsiveImageSources(item);
 
               return (
                 <div
@@ -289,46 +314,74 @@ export default function ObjectsHero({
                     className="objects-hero__link"
                     aria-label={item.alt || item.title || 'VEYN-OBJECTS'}
                   >
-                    <img
-                      ref={
-                        isInitialVisibleSlot
-                          ? (el) => {
-                              visibleImgRefs.current[idx] = el;
-                            }
-                          : undefined
-                      }
-                      src={src}
-                      srcSet={srcSet}
-                      sizes={sizes}
-                      alt={item.alt || item.title || 'VEYN-OBJECTS'}
-                      className="objects-hero__image"
-                      draggable={false}
-                      width={341}
-                      height={405}
-                      loading={shouldEagerLoad ? 'eager' : 'lazy'}
-                      fetchPriority={
-                        isLCP || isVisibleTransitionTarget
-                          ? 'high'
-                          : isInitialVisibleSlot
-                          ? 'auto'
-                          : 'low'
-                      }
-                      decoding={isLCP ? 'sync' : 'async'}
-                      onLoad={
-                        isInitialVisibleSlot
-                          ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
-                          : undefined
-                      }
-                      onError={
-                        isInitialVisibleSlot ? () => markVisibleSlotSettled(idx, null) : undefined
-                      }
-                    />
+                    <picture className="objects-hero__picture">
+                      {hasIndependentMobile && (
+                        <source
+                          media="(max-width: 767px)"
+                          srcSet={mobileSources.srcSet || mobileSources.src}
+                          sizes={mobileSources.sizes}
+                        />
+                      )}
+                      <img
+                        ref={
+                          isInitialVisibleSlot
+                            ? (el) => {
+                                visibleImgRefs.current[idx] = el;
+                              }
+                            : undefined
+                        }
+                        src={desktopSources.src}
+                        srcSet={desktopSources.srcSet}
+                        sizes={desktopSources.sizes}
+                        alt={item.alt || item.title || 'VEYN-OBJECTS'}
+                        className="objects-hero__image"
+                        style={item.objectPosition ? { objectPosition: item.objectPosition } : undefined}
+                        draggable={false}
+                        width={1920}
+                        height={800}
+                        loading={shouldEagerLoad ? 'eager' : 'lazy'}
+                        fetchPriority={
+                          isLCP || isVisibleTransitionTarget
+                            ? 'high'
+                            : 'low'
+                        }
+                        decoding={isLCP ? 'sync' : 'async'}
+                        onLoad={
+                          isInitialVisibleSlot
+                            ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
+                            : undefined
+                        }
+                        onError={
+                          isInitialVisibleSlot ? () => markVisibleSlotSettled(idx, null) : undefined
+                        }
+                      />
+                    </picture>
                   </Link>
                 </div>
               );
             })}
           </div>
         </div>
+        {baseCount > 1 && (
+          <div className="objects-hero__indicators" role="tablist" aria-label="VEYN-OBJECTS slide pagination">
+            {images.map((item, idx) => {
+              const isActive = idx === activeSlideIndex;
+              return (
+                <button
+                  key={`obj-indicator-${item.id || idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`View slide ${idx + 1} of ${baseCount}`}
+                  className={`objects-hero__indicator ${
+                    isActive ? 'objects-hero__indicator--active' : ''
+                  }`}
+                  onClick={() => goToSlide(idx)}
+                />
+              );
+            })}
+          </div>
+        )}
         {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
       </div>
     </section>

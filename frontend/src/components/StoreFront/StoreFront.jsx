@@ -77,6 +77,10 @@ export default function StoreFront({
     shouldShowStorefrontIntro(pathname)
   );
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
+  const [isSubcategoryNavActive, setIsSubcategoryNavActive] = useState(false);
+
+  const navSlotRef = useRef(null);
+  const contentContainerRef = useRef(null);
 
   const activeCategory = optimisticCategory || routeCategory;
 
@@ -127,11 +131,142 @@ export default function StoreFront({
     };
   }, [router, routeCategory]);
 
-  // Clear optimistic pending state when Next.js commits the target pathname
+  // Clear optimistic pending state & restore Hero-top MainCategories on route transition
   useEffect(() => {
     setOptimisticCategory(null);
     setActiveDesktopSizeCardKey(null);
+    setIsSubcategoryNavActive(false);
   }, [pathname]);
+
+  // Single synchronized IntersectionObserver tracking Hero Section exit vs return
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    let heroObserver = null;
+    let resizeObserver = null;
+    let domObserver = null;
+    let observedAnnouncement = null;
+    let resizeRaf = 0;
+
+    const teardownHeroObserver = () => {
+      if (heroObserver) {
+        heroObserver.disconnect();
+        heroObserver = null;
+      }
+    };
+
+    const attachHeroObserver = () => {
+      const rootContainer = contentContainerRef.current;
+      const heroEl = rootContainer
+        ? rootContainer.querySelector('.hero-carousel-section, .objects-hero')
+        : null;
+
+      if (!heroEl) {
+        teardownHeroObserver();
+        setIsSubcategoryNavActive(false);
+        return false;
+      }
+
+      const navbarEl = document.querySelector('.navbar');
+      const slotEl = navSlotRef.current;
+      const announcementEl = document.querySelector('.announcement-bar');
+
+      const announcementHeight = announcementEl ? announcementEl.offsetHeight : 0;
+      const navbarHeight = navbarEl
+        ? navbarEl.offsetHeight
+        : window.innerWidth <= 768
+        ? 50
+        : 56;
+      const slotHeight = slotEl
+        ? slotEl.offsetHeight
+        : window.innerWidth <= 768
+        ? 40
+        : 44;
+
+      const measuredHeaderTotal = Math.round(announcementHeight + navbarHeight + slotHeight);
+      const cssDefaultTotal = window.innerWidth <= 768 ? 124 : window.innerWidth <= 1024 ? 132 : 134;
+      const shellEl = contentContainerRef.current?.parentElement;
+      if (shellEl && measuredHeaderTotal > 0) {
+        if (Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
+          shellEl.style.setProperty('--storefront-header-height', `${measuredHeaderTotal}px`);
+        } else {
+          shellEl.style.removeProperty('--storefront-header-height');
+        }
+      }
+
+      const stickyBottom = Math.round(navbarHeight + slotHeight);
+      const exitOffset = window.innerWidth <= 768 ? 36 : 44;
+      const topInset = stickyBottom + exitOffset;
+
+      teardownHeroObserver();
+
+      heroObserver = new window.IntersectionObserver(
+        (entries) => {
+          if (document.body.style.overflow === 'hidden') return;
+          const entry = entries[entries.length - 1];
+          if (!entry) return;
+
+          if (!entry.isIntersecting && entry.boundingClientRect.bottom <= topInset + 2) {
+            setIsSubcategoryNavActive((prev) => (prev ? prev : true));
+          } else if (entry.isIntersecting && entry.intersectionRatio >= 0.08) {
+            setIsSubcategoryNavActive((prev) => (prev ? false : prev));
+          }
+        },
+        {
+          rootMargin: `-${topInset}px 0px 0px 0px`,
+          threshold: [0, 0.08],
+        }
+      );
+
+      heroObserver.observe(heroEl);
+
+      if (typeof window.ResizeObserver === 'function' && !resizeObserver) {
+        resizeObserver = new window.ResizeObserver(() => {
+          if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+          resizeRaf = window.requestAnimationFrame(() => {
+            resizeRaf = 0;
+            attachHeroObserver();
+          });
+        });
+        if (navbarEl) resizeObserver.observe(navbarEl);
+        if (slotEl) resizeObserver.observe(slotEl);
+        if (announcementEl) {
+          observedAnnouncement = announcementEl;
+          resizeObserver.observe(announcementEl);
+        }
+        resizeObserver.observe(heroEl);
+      } else if (resizeObserver && announcementEl && announcementEl !== observedAnnouncement) {
+        observedAnnouncement = announcementEl;
+        resizeObserver.observe(announcementEl);
+      }
+
+      return true;
+    };
+
+    if (!attachHeroObserver() && contentContainerRef.current && typeof window.MutationObserver === 'function') {
+      domObserver = new window.MutationObserver(() => {
+        if (attachHeroObserver() && domObserver) {
+          domObserver.disconnect();
+          domObserver = null;
+        }
+      });
+      domObserver.observe(contentContainerRef.current, { childList: true, subtree: true });
+    }
+
+    return () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      teardownHeroObserver();
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
+      if (domObserver) {
+        domObserver.disconnect();
+        domObserver = null;
+      }
+      observedAnnouncement = null;
+    };
+  }, [routeCategory]);
 
   // Clear desktop active size popup if viewport resizes into mobile breakpoint (<= 768px)
   useEffect(() => {
@@ -203,21 +338,27 @@ export default function StoreFront({
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 3. Primary Categories Bar: VEYN-SELECTS & VEYN-OBJECTS */}
-        <MainCategories
-          activeCategory={activeCategory}
-          onSelectCategory={handleSelectCategory}
-        />
+        {/* 3 & 4. Shared Sticky Category Slot: MainCategories at Hero, SubCategories on Scroll */}
+        <div className="store-category-nav-slot" ref={navSlotRef}>
+          <MainCategories
+            activeCategory={activeCategory}
+            onSelectCategory={handleSelectCategory}
+            externalHidden={isSubcategoryNavActive}
+            inSlot={true}
+          />
 
-        {/* 4. Secondary Subcategories Navigation (Must stay immediate sibling of .main-categories) */}
-        <SubCategories
-          activeMainCategory={activeCategory}
-          initialSubcategories={initialSubcategories}
-        />
+          <SubCategories
+            activeMainCategory={activeCategory}
+            initialSubcategories={initialSubcategories}
+            inSlot={true}
+            isVisible={isSubcategoryNavActive}
+          />
+        </div>
 
         {/* 5. Active Storefront Route Content */}
         <StorefrontProvider value={storefrontContextValue}>
           <div
+            ref={contentContainerRef}
             key={routeCategory}
             className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
           >

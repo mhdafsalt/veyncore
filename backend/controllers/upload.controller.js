@@ -4,6 +4,7 @@ import os from 'os';
 import Media from '../models/media.model.js';
 import Product from '../models/product.model.js';
 import Coupon from '../models/coupon.model.js';
+import SiteContent from '../models/content.model.js';
 import {
   isCloudinaryConfigured,
   uploadBufferToCloudinary,
@@ -844,7 +845,24 @@ export const handleCleanupOrphanedUploads = async (req, res) => {
       const couponRefCount = refCount > 0
         ? 0
         : await Coupon.countDocuments({ 'customOfferDesign.promoImage': targetUrl });
-      if (refCount > 0 || couponRefCount > 0) continue;
+      const contentRefCount = (refCount > 0 || couponRefCount > 0)
+        ? 0
+        : await SiteContent.countDocuments({
+            $or: [
+              { 'heroSlides.image': targetUrl },
+              { 'heroSlides.desktopImage': targetUrl },
+              { 'heroSlides.mobileImage': targetUrl },
+              { 'subcategories.image': targetUrl },
+              { 'swipeCategories.image': targetUrl },
+              { 'bottomBanner.imageDesktop': targetUrl },
+              { 'bottomBanner.imageMobile': targetUrl },
+              { 'bottomBanner.galleryImages.image': targetUrl },
+              { 'bottomBannerObjects.imageDesktop': targetUrl },
+              { 'bottomBannerObjects.imageMobile': targetUrl },
+              { 'bottomBannerObjects.galleryImages.image': targetUrl },
+            ],
+          });
+      if (refCount > 0 || couponRefCount > 0 || contentRefCount > 0) continue;
 
       const media = await Media.findOne({ $or: [{ url: targetUrl }, { fullUrl: targetUrl }] });
       if (media) {

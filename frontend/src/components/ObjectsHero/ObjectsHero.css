@@ -1,12 +1,12 @@
 /* ==========================================================================
-   Objects Hero Banner (Image Height & Ratio Exactly Matches VEYN-SELECTS)
-   Desktop: 3 Images Side-by-Side (Seamless Split)
-   Tablet: 2 Images Side-by-Side
-   Mobile: 1 Image Per View with Smooth Infinite Auto-Swipe
+   Objects Hero Banner (Matches Responsive 1-Slide Full-Width Geometry)
+   Desktop (1024px+): 1 Full-Width Landscape Slide (1920x800 controlled ratio)
+   Tablet (768px-1023px): 1 Controlled Landscape Slide
+   Mobile (<768px): 1 Full-Height 100svh-Based Slide with Infinite Auto-Swipe
    ========================================================================== */
 
 .objects-hero {
-  --objects-items-per-view: 3;
+  --objects-items-per-view: 1;
   position: relative;
   width: 100%;
   margin: 0;
@@ -15,18 +15,6 @@
   background-color: #ffffff;
   box-sizing: border-box;
   user-select: none;
-}
-
-@media (max-width: 1023px) {
-  .objects-hero {
-    --objects-items-per-view: 2;
-  }
-}
-
-@media (max-width: 767px) {
-  .objects-hero {
-    --objects-items-per-view: 1;
-  }
 }
 
 .objects-hero__container {
@@ -74,15 +62,17 @@
   padding: 0;
   box-sizing: border-box;
   display: flex;
-  flex: 0 0 calc(100% / var(--objects-items-per-view, 3));
-  max-width: calc(100% / var(--objects-items-per-view, 3));
-  width: calc(100% / var(--objects-items-per-view, 3));
+  flex: 0 0 100%;
+  max-width: 100%;
+  width: 100%;
 }
 
 .objects-hero__link {
   display: block;
   width: 100%;
-  aspect-ratio: 341 / 405;
+  height: calc(100vh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  height: calc(100svh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  min-height: 460px;
   overflow: hidden;
   position: relative;
   text-decoration: none;
@@ -91,8 +81,15 @@
   box-shadow: none;
   background-color: #f3f3f5;
   cursor: pointer;
+  touch-action: pan-y;
   -webkit-user-drag: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.objects-hero__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .objects-hero__image {
@@ -112,6 +109,89 @@
   pointer-events: none;
 }
 
-.objects-hero__item:hover .objects-hero__image {
-  transform: scale(1.025);
+@media (hover: hover) and (pointer: fine) {
+  .objects-hero__item:hover .objects-hero__image {
+    transform: scale(1.025);
+  }
+}
+
+.objects-hero__indicators {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  pointer-events: auto;
+}
+
+.objects-hero__indicator {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 3px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 9999px;
+  background-color: rgba(212, 212, 216, 0.72);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  transition: background-color 0.28s ease, box-shadow 0.28s ease;
+  flex-shrink: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.objects-hero__indicator::before {
+  content: '';
+  position: absolute;
+  inset: -9px -4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .objects-hero__indicator:hover:not(.objects-hero__indicator--active) {
+    background-color: rgba(161, 161, 170, 0.9);
+  }
+}
+
+.objects-hero__indicator--active {
+  background-color: #111111;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3), 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .objects-hero__link {
+    height: clamp(380px, 50vw, 480px);
+    min-height: 360px;
+    max-height: calc(100svh - 134px);
+  }
+
+  .objects-hero__indicators {
+    bottom: 16px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 767px) {
+  .objects-hero__link {
+    height: calc(100vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    height: calc(100svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    min-height: 460px;
+    max-height: 860px;
+  }
+
+  .objects-hero__indicators {
+    bottom: 14px;
+    gap: 10px;
+  }
+
+  .objects-hero__indicator {
+    width: 34px;
+    height: 2.5px;
+  }
 }

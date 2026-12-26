@@ -1345,7 +1345,15 @@ export default function AdminDashboard() {
 
     let defaultData = { active: true, ...extraDefaults };
     if (type === 'heroSlides') {
-      defaultData = { targetSection: 'VEYN-SELECTS', href: '/collections/all-drops', active: true, ...extraDefaults };
+      defaultData = {
+        targetSection: 'VEYN-SELECTS',
+        desktopImage: '',
+        mobileImage: '',
+        image: '',
+        href: '/collections/all-drops',
+        active: true,
+        ...extraDefaults,
+      };
     } else if (type === 'subcategories' && !isEdit) {
       const targetMain = extraDefaults.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
       const nextSortOrder = getLowestAvailableSubcategorySortOrder(sectionList, targetMain);
@@ -1369,7 +1377,19 @@ export default function AdminDashboard() {
       const currentList = [...(siteContent?.[type] || [])];
 
       const preparedData = { ...itemFormData };
-      if (type === 'subcategories') {
+      if (type === 'heroSlides') {
+        const cleanDesktop = String(preparedData.desktopImage || '').trim();
+        const cleanMobile = String(preparedData.mobileImage || '').trim();
+        const cleanLegacy = String(preparedData.image || '').trim();
+        if (!cleanDesktop && !cleanMobile && !cleanLegacy) {
+          showToast('Please provide at least a Desktop / Laptop Hero Image.', 'error');
+          setIsSaving(false);
+          return;
+        }
+        preparedData.desktopImage = cleanDesktop;
+        preparedData.mobileImage = cleanMobile;
+        preparedData.image = cleanLegacy || cleanDesktop || cleanMobile;
+      } else if (type === 'subcategories') {
         preparedData.mainCategory =
           preparedData.mainCategory === 'VEYN-OBJECTS' ? 'VEYN-OBJECTS' : 'VEYN-SELECTS';
         if (preparedData.label) {
@@ -1483,6 +1503,13 @@ export default function AdminDashboard() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        if (type === 'heroSlides') {
+          [preparedData.desktopImage, preparedData.mobileImage, preparedData.image].forEach((u) => {
+            const clean = String(u || '').trim();
+            if (clean) unsavedMediaUrlsRef.current.delete(clean);
+          });
+          revalidateSiteContentCache().catch(() => {});
+        }
         showToast('Site content updated and published live.', 'success');
         setIsItemModalOpen(false);
         const updatedList = Array.isArray(data.data) ? data.data : currentList;
@@ -1644,6 +1671,9 @@ export default function AdminDashboard() {
         if (type === 'subcategories') {
           invalidateSubcategoriesCache(Array.isArray(data.data) ? data.data : currentList);
         }
+        if (type === 'heroSlides') {
+          revalidateSiteContentCache().catch(() => {});
+        }
         fetchContent({ silent: true });
       } else {
         showToast(data.message || 'Toggle failed', 'error');
@@ -1774,6 +1804,9 @@ export default function AdminDashboard() {
           }
           if (sectionKey === 'subcategories') {
             invalidateSubcategoriesCache(Array.isArray(data.data) ? data.data : currentList);
+          }
+          if (sectionKey === 'heroSlides') {
+            revalidateSiteContentCache().catch(() => {});
           }
           fetchContent({ silent: true });
         } else {
@@ -2032,7 +2065,14 @@ export default function AdminDashboard() {
 
       <ItemModal
         isOpen={isItemModalOpen}
-        onClose={() => setIsItemModalOpen(false)}
+        onClose={() => {
+          const orphaned = Array.from(unsavedMediaUrlsRef.current);
+          unsavedMediaUrlsRef.current.clear();
+          if (orphaned.length > 0) {
+            cleanupOrphanedSessionUrls(orphaned);
+          }
+          setIsItemModalOpen(false);
+        }}
         config={itemModalConfig}
         formData={itemFormData}
         setFormData={setItemFormData}
@@ -2040,6 +2080,8 @@ export default function AdminDashboard() {
         isSaving={isSaving}
         siteContent={siteContent}
         products={products}
+        onTrackSessionUpload={handleTrackSessionUpload}
+        onRemoveSessionUpload={handleRemoveSessionUpload}
       />
 
       <DeleteConfirmModal

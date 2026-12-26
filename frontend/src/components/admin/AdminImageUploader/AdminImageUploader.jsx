@@ -78,6 +78,8 @@ export default function AdminImageUploader({
   compactPreview = false,
   previewBadgeText = 'HERO SLIDE',
   previewObjectFit = 'cover',
+  allowReplace = false,
+  onUploadComplete = null,
 }) {
   const allowMp4 = Boolean(acceptProductMedia);
   const isRestrictedMedia = Boolean(acceptGifOnly || acceptProductMedia);
@@ -256,6 +258,9 @@ export default function AdminImageUploader({
           notifyValidation({ isValid: true, isVerifying: false, error: null });
         }
         setUploadError(null);
+        if (typeof onUploadComplete === 'function') {
+          onUploadComplete(json.data.url, finalType);
+        }
         onChange(json.data.url, finalType);
         setUploadSuccess(true);
         setTimeout(() => setUploadSuccess(false), 3000);
@@ -863,8 +868,14 @@ export default function AdminImageUploader({
       ) : value ? (
         <div className="admin-uploader__preview-wrapper">
           <div
-            className="admin-uploader__preview-img-container"
-            style={aspectRatio && aspectRatio !== 'auto' ? { aspectRatio } : undefined}
+            className={`admin-uploader__preview-img-container ${
+              aspectRatio === '9/16' ? 'admin-uploader__preview-img-container--portrait' : ''
+            }`}
+            style={
+              aspectRatio && aspectRatio !== 'auto' && aspectRatio !== '9/16'
+                ? { aspectRatio }
+                : undefined
+            }
           >
             {isRestrictedMedia && (
               <span className="admin-uploader__gif-badge">
@@ -890,7 +901,9 @@ export default function AdminImageUploader({
                 key={value}
                 src={value}
                 alt={isRestrictedMedia ? 'Product Media Preview' : 'Preview'}
-                className="admin-uploader__preview-img"
+                className={`admin-uploader__preview-img ${
+                  aspectRatio === '9/16' ? 'admin-uploader__preview-img--portrait' : ''
+                }`}
                 style={previewObjectFit && previewObjectFit !== 'cover' ? { objectFit: previewObjectFit } : undefined}
                 onError={(e) => {
                   if (isRestrictedMedia) {
@@ -910,14 +923,24 @@ export default function AdminImageUploader({
             </span>
 
             <div className="admin-uploader__preview-actions">
-              {isRestrictedMedia && (
+              {(isRestrictedMedia || allowReplace) && (
                 <button
                   type="button"
                   className="admin-uploader__preview-btn"
                   onClick={handleReplaceGifClick}
-                  title={allowMp4 ? 'Replace existing media' : 'Replace existing GIF'}
+                  title={
+                    isRestrictedMedia
+                      ? allowMp4
+                        ? 'Replace existing media'
+                        : 'Replace existing GIF'
+                      : 'Replace image'
+                  }
                 >
-                  {allowMp4 ? 'Replace Media' : 'Replace GIF'}
+                  {isRestrictedMedia
+                    ? allowMp4
+                      ? 'Replace Media'
+                      : 'Replace GIF'
+                    : 'Replace'}
                 </button>
               )}
 

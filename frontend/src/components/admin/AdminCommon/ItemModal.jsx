@@ -14,13 +14,17 @@ export default function ItemModal({
   isSaving = false,
   siteContent = null,
   products = [],
+  onTrackSessionUpload = null,
+  onRemoveSessionUpload = null,
 }) {
   const [autoSyncRoute, setAutoSyncRoute] = useState(true);
   const [isCustomSubcategory, setIsCustomSubcategory] = useState(false);
+  const [heroFormError, setHeroFormError] = useState('');
 
   // Initialize autoSyncRoute based on whether item is being edited or new
   useEffect(() => {
     if (isOpen) {
+      setHeroFormError('');
       setIsCustomSubcategory(false);
       if (config.type === 'subcategories') {
         const isDynamic =
@@ -376,6 +380,44 @@ export default function ItemModal({
     }
   };
 
+  const handleHeroImageFieldChange = (field, nextUrl) => {
+    const cleanNext = String(nextUrl || '').trim();
+    setHeroFormError('');
+    setFormData((prev) => {
+      const prevFieldVal = String(prev?.[field] || '').trim();
+      if (prevFieldVal && prevFieldVal !== cleanNext && typeof onRemoveSessionUpload === 'function') {
+        onRemoveSessionUpload(prevFieldVal);
+      }
+      const nextState = {
+        ...prev,
+        [field]: nextUrl,
+      };
+      // If admin explicitly clears an image that was mirrored in legacy `image`, keep `image` clean
+      if (!cleanNext && prevFieldVal && String(prev?.image || '').trim() === prevFieldVal) {
+        const otherField = field === 'desktopImage' ? 'mobileImage' : 'desktopImage';
+        nextState.image = String(prev?.[otherField] || '').trim();
+      }
+      return nextState;
+    });
+  };
+
+  const handleHeroFormSubmit = (e) => {
+    if (config.type === 'heroSlides') {
+      const hasAnyImage = Boolean(
+        String(formData.desktopImage || '').trim() ||
+          String(formData.mobileImage || '').trim() ||
+          String(formData.image || '').trim()
+      );
+      if (!hasAnyImage) {
+        e.preventDefault();
+        setHeroFormError('Please upload or provide at least a Desktop / Laptop Hero Image before saving.');
+        return;
+      }
+    }
+    setHeroFormError('');
+    onSubmit(e);
+  };
+
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
       <div className="admin-modal admin-modal--lg" onClick={(e) => e.stopPropagation()}>
@@ -391,7 +433,7 @@ export default function ItemModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="admin-modal__form">
+        <form onSubmit={handleHeroFormSubmit} className="admin-modal__form">
           {/* Subcategories Form */}
           {config.type === 'subcategories' && (
             <>
@@ -669,23 +711,73 @@ export default function ItemModal({
                 </select>
               </div>
 
-              <AdminImageUploader
-                label="HERO SLIDE IMAGE"
-                value={formData.image || ''}
-                onChange={(newUrl) =>
-                  setFormData((prev) => ({ ...prev, image: newUrl }))
-                }
-                aspectRatio="4/5"
-                compactPreview={true}
-                previewBadgeText="HERO SLIDE"
-                placeholder={
-                  formData.targetSection === 'VEYN-OBJECTS'
-                    ? '/images/hero/ObjectHero01.png'
-                    : '/images/hero/heroimg01.jpg'
-                }
-                required
-                helpText="Choose an image file from your device or paste a web/local image URL."
-              />
+              {config.isEdit && !formData.desktopImage && formData.image && (
+                <div className="admin-hero-legacy-notice">
+                  <img
+                    src={formData.image}
+                    alt="Legacy slide fallback"
+                    className="admin-hero-legacy-notice__thumb"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                  <div className="admin-hero-legacy-notice__copy">
+                    <strong>Legacy Slide Fallback Active</strong>
+                    <span>
+                      This slide currently uses the legacy single image on storefront screens. Upload dedicated Desktop (1920 × 800) and Mobile (1080 × 1920) images below to override independently.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {heroFormError && (
+                <div className="admin-uploader__error" role="alert" style={{ marginBottom: '12px' }}>
+                  <span>⚠️</span>
+                  <span>{heroFormError}</span>
+                </div>
+              )}
+
+              <div className="admin-hero-upload-section">
+                <AdminImageUploader
+                  label="A. DESKTOP / LAPTOP HERO IMAGE"
+                  value={formData.desktopImage || ''}
+                  onChange={(newUrl) => handleHeroImageFieldChange('desktopImage', newUrl)}
+                  onUploadComplete={(url) => {
+                    if (typeof onTrackSessionUpload === 'function') onTrackSessionUpload(url);
+                  }}
+                  onRemove={() => handleHeroImageFieldChange('desktopImage', '')}
+                  aspectRatio="12/5"
+                  allowReplace={true}
+                  placeholder={
+                    formData.targetSection === 'VEYN-OBJECTS'
+                      ? '/images/hero/ObjectHero01.png'
+                      : '/images/hero/heroimg01.jpg'
+                  }
+                  required={!formData.mobileImage && !formData.image}
+                  helpText="Recommended dimensions: 1920 × 800 px (landscape 12:5). Shown on desktop & laptop (1024px+)."
+                />
+              </div>
+
+              <div className="admin-hero-upload-section">
+                <AdminImageUploader
+                  label="B. MOBILE HERO IMAGE"
+                  value={formData.mobileImage || ''}
+                  onChange={(newUrl) => handleHeroImageFieldChange('mobileImage', newUrl)}
+                  onUploadComplete={(url) => {
+                    if (typeof onTrackSessionUpload === 'function') onTrackSessionUpload(url);
+                  }}
+                  onRemove={() => handleHeroImageFieldChange('mobileImage', '')}
+                  aspectRatio="9/16"
+                  allowReplace={true}
+                  placeholder={
+                    formData.targetSection === 'VEYN-OBJECTS'
+                      ? '/images/hero/ObjectHero01-mobile.png'
+                      : '/images/hero/heroimg01-mobile.jpg'
+                  }
+                  required={false}
+                  helpText="Recommended dimensions: 1080 × 1920 px (portrait 9:16). Shown on mobile (<768px); falls back to Desktop image if left empty."
+                />
+              </div>
 
               {/* Dynamic Target Link / Route Section */}
               <div className="admin-form-group">

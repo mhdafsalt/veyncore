@@ -9,11 +9,18 @@ const CATEGORIES = [
   { id: 'VEYN-OBJECTS', label: 'VEYN-OBJECTS', path: '/veyn-objects' }
 ];
 
-export default function MainCategories({ activeCategory = null, onSelectCategory }) {
+export default function MainCategories({
+  activeCategory = null,
+  onSelectCategory,
+  externalHidden = null,
+  inSlot = false,
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [selectedCat, setSelectedCat] = useState(activeCategory);
-  const [isHidden, setIsHidden] = useState(false);
+  const [internalHidden, setInternalHidden] = useState(false);
+  const isControlled = externalHidden !== null;
+  const isHidden = isControlled ? Boolean(externalHidden) : internalHidden;
 
   const anchorYRef = useRef(0);
   const prevYRef = useRef(0);
@@ -49,18 +56,19 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
 
   // Reset bar visibility on route or category switch
   useEffect(() => {
-    setIsHidden(false);
+    if (isControlled) return undefined;
+    setInternalHidden(false);
     if (typeof window !== 'undefined') {
       const y = Math.max(0, window.scrollY || window.pageYOffset || 0);
       anchorYRef.current = y;
       prevYRef.current = y;
       dirRef.current = 0;
     }
-  }, [pathname, activeCategory]);
+  }, [pathname, activeCategory, isControlled]);
 
-  // Smart headroom scroll behavior: hide MainCategories when scrolling down, reveal on scroll up
+  // Smart headroom scroll behavior when standalone (disabled when Hero scroll slot controls state)
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
+    if (isControlled || typeof window === 'undefined') return undefined;
 
     const initialY = Math.max(0, window.scrollY || window.pageYOffset || 0);
     anchorYRef.current = initialY;
@@ -78,7 +86,7 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
       }
 
       if (currentY <= 72) {
-        setIsHidden(false);
+        setInternalHidden(false);
         anchorYRef.current = currentY;
         prevYRef.current = currentY;
         dirRef.current = 0;
@@ -95,10 +103,10 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
 
       const netDelta = currentY - anchorYRef.current;
       if (netDelta > 12 && currentY > 110) {
-        setIsHidden(true);
+        setInternalHidden(true);
         anchorYRef.current = currentY;
       } else if (netDelta < -12) {
-        setIsHidden(false);
+        setInternalHidden(false);
         anchorYRef.current = currentY;
       }
     };
@@ -112,7 +120,7 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [isControlled]);
 
   const handleClick = (e, cat) => {
     e.preventDefault();
@@ -142,7 +150,9 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
 
   return (
     <nav
-      className={`main-categories ${isHidden ? 'main-categories--hidden' : ''}`}
+      className={`main-categories ${inSlot ? 'main-categories--in-slot' : ''} ${
+        isHidden ? 'main-categories--hidden' : ''
+      }`}
       aria-label="Main category navigation"
       aria-hidden={isHidden}
     >
@@ -164,6 +174,7 @@ export default function MainCategories({ activeCategory = null, onSelectCategory
                 }`}
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isHidden ? -1 : undefined}
                 onClick={(e) => handleClick(e, cat)}
               >
                 <span className="main-categories__text">{cat.label}</span>

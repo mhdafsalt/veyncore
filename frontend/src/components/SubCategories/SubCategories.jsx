@@ -159,6 +159,8 @@ function SubCategoriesInner({
   activeMainCategory = 'VEYN-SELECTS',
   canFetchSecondary = true,
   initialSubcategories = null,
+  inSlot = false,
+  isVisible = true,
 }) {
   const ssrSubcategories =
     Array.isArray(initialSubcategories) && initialSubcategories.length > 0 ? initialSubcategories : null;
@@ -864,7 +866,13 @@ function SubCategoriesInner({
   };
 
   return (
-    <div className="subcategories" aria-label="Subcategory navigation">
+    <div
+      className={`subcategories ${inSlot ? 'subcategories--in-slot' : ''} ${
+        inSlot && isVisible ? 'subcategories--visible' : ''
+      }`}
+      aria-label="Subcategory navigation"
+      aria-hidden={inSlot ? !isVisible : undefined}
+    >
       <div className="subcategories__wrap">
         <div
           ref={containerRef}
@@ -896,6 +904,7 @@ function SubCategoriesInner({
                   } ${isGlow ? 'subcategories__link--glow' : ''}`}
                   role="tab"
                   aria-selected={isActive}
+                  tabIndex={inSlot && !isVisible ? -1 : undefined}
                   onClick={(e) => handleSubClick(sub, e)}
                 >
                   <span className="subcategories__label">
@@ -942,8 +951,18 @@ function SubCategoriesInner({
 }
 
 export default function SubCategories(props) {
+  const { inSlot = false, isVisible = true } = props || {};
   return (
-    <Suspense fallback={<div className="subcategories" style={{ minHeight: '44px' }} />}>
+    <Suspense
+      fallback={
+        <div
+          className={`subcategories ${inSlot ? 'subcategories--in-slot' : ''} ${
+            inSlot && isVisible ? 'subcategories--visible' : ''
+          }`}
+          style={inSlot ? undefined : { minHeight: '44px' }}
+        />
+      }
+    >
       <SubCategoriesInner {...props} />
     </Suspense>
   );

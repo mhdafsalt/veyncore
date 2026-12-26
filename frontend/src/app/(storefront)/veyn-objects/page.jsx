@@ -3,7 +3,7 @@ import ObjectsPageClient from '@/components/StoreFront/ObjectsPageClient';
 import { API_BASE_URL } from '@/lib/constants';
 import {
   fetchInitialStorefrontContent,
-  buildHeroImageSources,
+  getHeroResponsiveImageSources,
 } from '@/lib/siteContentCache';
 import {
   SITE_URL,
@@ -109,8 +109,8 @@ export default async function VeynObjectsPage() {
       : null;
   const initialNowMs = Date.now();
 
-  const primaryHeroSources = content.objectsHeroSlides[0]?.image
-    ? buildHeroImageSources(content.objectsHeroSlides[0].image)
+  const primaryHeroSources = content.objectsHeroSlides[0]
+    ? getHeroResponsiveImageSources(content.objectsHeroSlides[0])
     : null;
 
   const objectsCollectionJsonLd = buildCollectionPageSchema({
@@ -129,16 +129,41 @@ export default async function VeynObjectsPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(objectsCollectionJsonLd) }}
       />
-      {primaryHeroSources?.src && (
+      {primaryHeroSources?.hasIndependentMobile ? (
+        <>
+          {primaryHeroSources.desktopSources?.src && (
+            <link
+              rel="preload"
+              as="image"
+              media="(min-width: 768px)"
+              href={primaryHeroSources.desktopSources.src}
+              imageSrcSet={primaryHeroSources.desktopSources.srcSet}
+              imageSizes={primaryHeroSources.desktopSources.sizes}
+              fetchPriority="high"
+            />
+          )}
+          {primaryHeroSources.mobileSources?.src && (
+            <link
+              rel="preload"
+              as="image"
+              media="(max-width: 767px)"
+              href={primaryHeroSources.mobileSources.src}
+              imageSrcSet={primaryHeroSources.mobileSources.srcSet}
+              imageSizes={primaryHeroSources.mobileSources.sizes}
+              fetchPriority="high"
+            />
+          )}
+        </>
+      ) : primaryHeroSources?.desktopSources?.src ? (
         <link
           rel="preload"
           as="image"
-          href={primaryHeroSources.src}
-          imageSrcSet={primaryHeroSources.srcSet}
-          imageSizes={primaryHeroSources.sizes}
+          href={primaryHeroSources.desktopSources.src}
+          imageSrcSet={primaryHeroSources.desktopSources.srcSet}
+          imageSizes={primaryHeroSources.desktopSources.sizes}
           fetchPriority="high"
         />
-      )}
+      ) : null}
       <ObjectsPageClient
         initialHeroSlides={content.objectsHeroSlides}
         initialObjectsProducts={initialObjectsProducts}

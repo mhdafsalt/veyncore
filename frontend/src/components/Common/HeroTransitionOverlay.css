@@ -1,7 +1,7 @@
-/* Outgoing Hero Snapshot Crossfade Overlay (exact 341/405 3/2/1 responsive geometry) */
+/* Outgoing Hero Snapshot Crossfade Overlay (Matches 1-Slide Responsive Hero Geometry) */
 
 .hero-transition-overlay {
-  --hero-overlay-items: 3;
+  --hero-overlay-items: 1;
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -17,18 +17,6 @@
   opacity: 0;
 }
 
-@media (max-width: 1023px) {
-  .hero-transition-overlay {
-    --hero-overlay-items: 2;
-  }
-}
-
-@media (max-width: 767px) {
-  .hero-transition-overlay {
-    --hero-overlay-items: 1;
-  }
-}
-
 .hero-transition-overlay__track {
   display: flex;
   align-items: stretch;
@@ -40,9 +28,9 @@
 }
 
 .hero-transition-overlay__slide {
-  flex: 0 0 calc(100% / var(--hero-overlay-items, 3));
-  max-width: calc(100% / var(--hero-overlay-items, 3));
-  width: calc(100% / var(--hero-overlay-items, 3));
+  flex: 0 0 100%;
+  max-width: 100%;
+  width: 100%;
   display: flex;
   margin: 0;
   padding: 0;
@@ -52,15 +40,44 @@
 .hero-transition-overlay__frame {
   display: block;
   width: 100%;
-  aspect-ratio: 341 / 405;
+  height: calc(100vh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  height: calc(100svh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  min-height: 460px;
   overflow: hidden;
   background-color: #f3f3f5;
+}
+
+.hero-transition-overlay__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .hero-transition-overlay__image {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center 22%;
   display: block;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .hero-transition-overlay__frame {
+    height: clamp(380px, 50vw, 480px);
+    min-height: 360px;
+    max-height: calc(100svh - 134px);
+  }
+}
+
+@media (max-width: 767px) {
+  .hero-transition-overlay__frame {
+    height: calc(100vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    height: calc(100svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    min-height: 460px;
+    max-height: 860px;
+  }
+
+  .hero-transition-overlay__image {
+    object-position: center;
+  }
 }

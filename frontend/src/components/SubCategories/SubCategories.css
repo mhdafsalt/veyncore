@@ -19,31 +19,74 @@
   will-change: transform;
 }
 
-.main-categories ~ .subcategories {
+.main-categories ~ .subcategories:not(.subcategories--in-slot) {
   top: calc(var(--navbar-height, 56px) + var(--maincat-height, 44px));
 }
 
-.main-categories--hidden ~ .subcategories {
+.main-categories--hidden ~ .subcategories:not(.subcategories--in-slot) {
   transform: translate3d(0, calc(-1 * var(--maincat-height, 44px)), 0);
 }
 
+.subcategories--in-slot {
+  position: absolute;
+  inset: 0;
+  top: 0 !important;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-bottom: none;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              visibility 0s linear 0.28s;
+}
+
+.subcategories--in-slot.subcategories--visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              visibility 0s linear 0s;
+}
+
+.subcategories--in-slot .subcategories__wrap,
+.subcategories--in-slot .subcategories__list,
+.subcategories--in-slot .subcategories__item,
+.subcategories--in-slot .subcategories__link {
+  height: 100%;
+}
+
 @media (max-width: 768px) {
-  .subcategories {
+  .subcategories:not(.subcategories--in-slot) {
     top: var(--navbar-height, 50px);
     min-height: 35px;
   }
 
-  .main-categories ~ .subcategories {
+  .main-categories ~ .subcategories:not(.subcategories--in-slot) {
     top: calc(var(--navbar-height, 50px) + var(--maincat-height, 40px));
   }
 
-  .main-categories--hidden ~ .subcategories {
+  .main-categories--hidden ~ .subcategories:not(.subcategories--in-slot) {
     transform: translate3d(0, calc(-1 * var(--maincat-height, 40px)), 0);
+  }
+
+  .subcategories--in-slot {
+    min-height: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .subcategories {
+  .subcategories,
+  .subcategories--in-slot,
+  .subcategories--in-slot.subcategories--visible {
     transition: none;
   }
 }

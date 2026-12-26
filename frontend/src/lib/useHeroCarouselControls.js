@@ -17,7 +17,7 @@ export function useHeroCarouselControls({
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [enableTransition, setEnableTransition] = useState(true);
-  const [itemsPerView, setItemsPerView] = useState(3);
+  const itemsPerView = 1;
   const [isNavigating, setIsNavigating] = useState(false);
 
   const isHoveredRef = useRef(false);
@@ -32,6 +32,8 @@ export function useHeroCarouselControls({
   const suppressNextClickRef = useRef(false);
   const suppressTimerRef = useRef(null);
   const navResetTimerRef = useRef(null);
+  const lastManualActionAtRef = useRef(0);
+  const transitionSafetyTimerRef = useRef(null);
 
   const resetInteractionState = useCallback(() => {
     isNavigatingRef.current = false;
@@ -58,40 +60,55 @@ export function useHeroCarouselControls({
       window.removeEventListener('pageshow', handlePageShow);
       if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
       if (navResetTimerRef.current) clearTimeout(navResetTimerRef.current);
+      if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
     };
   }, [resetInteractionState]);
-
-  // Responsive items-per-view
-  useEffect(() => {
-    const handleResize = () => {
-      if (typeof window !== 'undefined') {
-        const nextCount = window.innerWidth < 768 ? 1 : window.innerWidth < 1024 ? 2 : 3;
-        setItemsPerView((prev) => (prev === nextCount ? prev : nextCount));
-      }
-    };
-
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   const setIsHovered = useCallback((hovered) => {
     isHoveredRef.current = Boolean(hovered);
   }, []);
 
+  const scheduleTransitionSafetyUnlock = useCallback(() => {
+    if (transitionSafetyTimerRef.current) clearTimeout(transitionSafetyTimerRef.current);
+    transitionSafetyTimerRef.current = setTimeout(() => {
+      isTransitioningRef.current = false;
+      transitionSafetyTimerRef.current = null;
+    }, 620);
+  }, []);
+
   const handleNext = useCallback(() => {
     if (isNavigatingRef.current || isTransitioningRef.current || baseCount <= 1) return;
     isTransitioningRef.current = true;
+    scheduleTransitionSafetyUnlock();
     setEnableTransition(true);
     setCurrentIndex((prev) => prev + 1);
-  }, [baseCount]);
+  }, [baseCount, scheduleTransitionSafetyUnlock]);
 
   const handlePrev = useCallback(() => {
     if (isNavigatingRef.current || isTransitioningRef.current || baseCount <= 1) return;
     isTransitioningRef.current = true;
+    scheduleTransitionSafetyUnlock();
     setEnableTransition(true);
     setCurrentIndex((prev) => (prev <= 0 ? baseCount - 1 : prev - 1));
-  }, [baseCount]);
+  }, [baseCount, scheduleTransitionSafetyUnlock]);
+
+  const goToSlide = useCallback(
+    (targetSlideIndex) => {
+      if (isNavigatingRef.current || baseCount <= 1) return;
+      const normalizedTarget = ((Number(targetSlideIndex) % baseCount) + baseCount) % baseCount;
+      lastManualActionAtRef.current = Date.now();
+      setCurrentIndex((prev) => {
+        const currentLogical = ((prev % baseCount) + baseCount) % baseCount;
+        if (currentLogical === normalizedTarget) return prev;
+        const copyOffset = Math.max(0, Math.min(2, Math.floor(prev / baseCount))) * baseCount;
+        isTransitioningRef.current = true;
+        scheduleTransitionSafetyUnlock();
+        setEnableTransition(true);
+        return copyOffset + normalizedTarget;
+      });
+    },
+    [baseCount, scheduleTransitionSafetyUnlock]
+  );
 
   // Auto-play timer with generous initial delay; reads refs so touch/hover cause zero re-renders
   useEffect(() => {
@@ -99,7 +116,12 @@ export function useHeroCarouselControls({
     let interval = null;
     const initialTimer = setTimeout(() => {
       interval = setInterval(() => {
-        if (!isHoveredRef.current && !isTouchingRef.current && !isNavigatingRef.current) {
+        if (
+          !isHoveredRef.current &&
+          !isTouchingRef.current &&
+          !isNavigatingRef.current &&
+          Date.now() - lastManualActionAtRef.current >= autoPlayInterval
+        ) {
           handleNext();
         }
       }, autoPlayInterval);
@@ -116,6 +138,10 @@ export function useHeroCarouselControls({
     (e) => {
       if (e && e.target !== e.currentTarget) return;
       isTransitioningRef.current = false;
+      if (transitionSafetyTimerRef.current) {
+        clearTimeout(transitionSafetyTimerRef.current);
+        transitionSafetyTimerRef.current = null;
+      }
       if (isNavigatingRef.current || baseCount === 0) return;
 
       if (currentIndex >= baseCount * 2) {
@@ -169,6 +195,7 @@ export function useHeroCarouselControls({
       Math.abs(diffX) > Math.abs(diffY) * 1.15;
 
     if (isRealHorizontalSwipe) {
+      lastManualActionAtRef.current = Date.now();
       suppressNextClickRef.current = true;
       if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
       suppressTimerRef.current = setTimeout(() => {
@@ -229,6 +256,7 @@ export function useHeroCarouselControls({
     enableTransition,
     itemsPerView,
     setIsHovered,
+    goToSlide,
     handleTransitionEnd,
     handleTouchStart,
     handleTouchMove,

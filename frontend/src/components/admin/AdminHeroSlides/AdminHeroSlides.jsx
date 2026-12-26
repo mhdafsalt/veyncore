@@ -34,7 +34,7 @@ export default function AdminHeroSlides({
         <div>
           <h1 className="admin-view__title">HOMEPAGE HERO CAROUSEL</h1>
           <p className="admin-view__subtitle">
-            Manage the edge-to-edge 3-box infinite carousel visual banners for VEYN-SELECTS &amp; VEYN-OBJECTS.
+            Manage full-width Desktop (1920×800) &amp; Mobile (1080×1920) carousel banners for VEYN-SELECTS &amp; VEYN-OBJECTS.
           </p>
         </div>
         <div className="admin-view__actions">
@@ -124,6 +124,10 @@ export default function AdminHeroSlides({
             const isObjectsSection = sectionLabel === 'VEYN-OBJECTS';
             const isActiveSlide = slide.active !== false;
             const slideHref = slide.href || '/collections/all-drops';
+            const resolvedDesktopImg = slide.desktopImage || slide.image || '';
+            const resolvedMobileImg = slide.mobileImage || slide.desktopImage || slide.image || '';
+            const isDesktopLegacy = !slide.desktopImage && Boolean(slide.image);
+            const isMobileFallback = !slide.mobileImage && Boolean(resolvedMobileImg);
 
             return (
               <article
@@ -133,16 +137,39 @@ export default function AdminHeroSlides({
                 }`}
               >
                 <div className="admin-hero-card__media">
-                  <img
-                    src={slide.image}
-                    alt={slide.title || `Hero Slide ${visibleIdx + 1}`}
-                    className="admin-hero-card__img"
-                    loading="lazy"
-                    onError={(e) => {
-                      e.target.onerror = null;
-                      e.target.src = '/images/hero/heroimg01.jpg';
-                    }}
-                  />
+                  <div className="admin-hero-card__dual-previews">
+                    <div className="admin-hero-card__preview-slot admin-hero-card__preview-slot--desktop">
+                      <img
+                        src={resolvedDesktopImg || '/images/hero/heroimg01.jpg'}
+                        alt={slide.title ? `${slide.title} (Desktop)` : `Hero Slide ${visibleIdx + 1} Desktop`}
+                        className="admin-hero-card__img"
+                        loading="lazy"
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = '/images/hero/heroimg01.jpg';
+                        }}
+                      />
+                      <span className="admin-hero-card__device-pill">
+                        DESKTOP{isDesktopLegacy ? ' · LEGACY' : ''}
+                      </span>
+                    </div>
+
+                    <div className="admin-hero-card__preview-slot admin-hero-card__preview-slot--mobile">
+                      <img
+                        src={resolvedMobileImg || '/images/hero/heroimg01.jpg'}
+                        alt={slide.title ? `${slide.title} (Mobile)` : `Hero Slide ${visibleIdx + 1} Mobile`}
+                        className="admin-hero-card__img"
+                        loading="lazy"
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = '/images/hero/heroimg01.jpg';
+                        }}
+                      />
+                      <span className="admin-hero-card__device-pill">
+                        MOBILE{isMobileFallback ? ' · AUTO' : ''}
+                      </span>
+                    </div>
+                  </div>
                   <div className="admin-hero-card__scrim" aria-hidden="true" />
                   <div className="admin-hero-card__top-overlay">
                     <span

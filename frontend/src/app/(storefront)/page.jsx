@@ -9,7 +9,7 @@ import {
 
 import {
   fetchInitialStorefrontContent,
-  buildHeroImageSources,
+  getHeroResponsiveImageSources,
 } from '@/lib/siteContentCache';
 
 export const revalidate = 30;
@@ -111,8 +111,8 @@ export default async function HomePage() {
       : null;
   const initialNowMs = Date.now();
 
-  const primaryHeroSources = selectsHeroSlides[0]?.image
-    ? buildHeroImageSources(selectsHeroSlides[0].image)
+  const primaryHeroSources = selectsHeroSlides[0]
+    ? getHeroResponsiveImageSources(selectsHeroSlides[0])
     : null;
 
   const homeCollectionJsonLd = buildCollectionPageSchema({
@@ -128,16 +128,41 @@ export default async function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(homeCollectionJsonLd) }}
       />
-      {primaryHeroSources?.src && (
+      {primaryHeroSources?.hasIndependentMobile ? (
+        <>
+          {primaryHeroSources.desktopSources?.src && (
+            <link
+              rel="preload"
+              as="image"
+              media="(min-width: 768px)"
+              href={primaryHeroSources.desktopSources.src}
+              imageSrcSet={primaryHeroSources.desktopSources.srcSet}
+              imageSizes={primaryHeroSources.desktopSources.sizes}
+              fetchPriority="high"
+            />
+          )}
+          {primaryHeroSources.mobileSources?.src && (
+            <link
+              rel="preload"
+              as="image"
+              media="(max-width: 767px)"
+              href={primaryHeroSources.mobileSources.src}
+              imageSrcSet={primaryHeroSources.mobileSources.srcSet}
+              imageSizes={primaryHeroSources.mobileSources.sizes}
+              fetchPriority="high"
+            />
+          )}
+        </>
+      ) : primaryHeroSources?.desktopSources?.src ? (
         <link
           rel="preload"
           as="image"
-          href={primaryHeroSources.src}
-          imageSrcSet={primaryHeroSources.srcSet}
-          imageSizes={primaryHeroSources.sizes}
+          href={primaryHeroSources.desktopSources.src}
+          imageSrcSet={primaryHeroSources.desktopSources.srcSet}
+          imageSizes={primaryHeroSources.desktopSources.sizes}
           fetchPriority="high"
         />
-      )}
+      ) : null}
       <SelectsPageClient
         initialHeroSlides={selectsHeroSlides}
         initialSelectsProducts={initialSelectsProducts}

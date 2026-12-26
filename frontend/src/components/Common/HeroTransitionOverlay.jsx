@@ -1,12 +1,12 @@
 'use client';
 
 import React from 'react';
-import { buildHeroImageSources } from '@/lib/siteContentCache';
+import { getHeroResponsiveImageSources } from '@/lib/siteContentCache';
 import { completeCategoryHeroTransitionOnEnd } from '@/lib/categoryHeroTransition';
 import './HeroTransitionOverlay.css';
 
 /**
- * Renders the outgoing Hero's visible slides on top of the incoming Hero slot
+ * Renders the outgoing Hero's visible slide on top of the incoming Hero slot
  * while incoming Hero slides/images finish loading, then smoothly crossfades out.
  */
 export default function HeroTransitionOverlay({ transition }) {
@@ -28,22 +28,35 @@ export default function HeroTransitionOverlay({ transition }) {
     >
       <div className="hero-transition-overlay__track">
         {transition.outgoingSlides.map((slide, idx) => {
-          const { src, srcSet, sizes } = buildHeroImageSources(slide?.image);
+          const {
+            desktopSources,
+            mobileSources,
+            hasIndependentMobile,
+          } = getHeroResponsiveImageSources(slide);
           return (
             <div key={`${slide?.id || 'outgoing'}-${idx}`} className="hero-transition-overlay__slide">
               <div className="hero-transition-overlay__frame">
-                {src && (
-                  <img
-                    src={src}
-                    srcSet={srcSet}
-                    sizes={sizes}
-                    alt=""
-                    className="hero-transition-overlay__image"
-                    width={341}
-                    height={405}
-                    loading="eager"
-                    decoding="sync"
-                  />
+                {desktopSources?.src && (
+                  <picture className="hero-transition-overlay__picture">
+                    {hasIndependentMobile && (
+                      <source
+                        media="(max-width: 767px)"
+                        srcSet={mobileSources.srcSet || mobileSources.src}
+                        sizes={mobileSources.sizes}
+                      />
+                    )}
+                    <img
+                      src={desktopSources.src}
+                      srcSet={desktopSources.srcSet}
+                      sizes={desktopSources.sizes}
+                      alt=""
+                      className="hero-transition-overlay__image"
+                      width={1920}
+                      height={800}
+                      loading="eager"
+                      decoding="sync"
+                    />
+                  </picture>
                 )}
               </div>
             </div>
