@@ -200,6 +200,7 @@
   background-color: #f8fafc;
   padding: 2px 6px;
   border-radius: 4px;
+  word-break: break-all;
 }
 
 .admin-promo-card__actions {
@@ -225,62 +226,157 @@
   gap: 12px;
 }
 
-/* Modal Styles */
+/* ==========================================================================
+   PromoBannerModal Shell (Works inside .admin-modal-backdrop + .admin-modal)
+   ========================================================================== */
 .admin-promo-modal {
+  outline: none;
   max-width: 780px;
-  width: 94vw;
-  max-height: 90vh;
-  overflow-y: auto;
+  width: 100%;
 }
 
-.admin-promo-modal__form {
+.admin-promo-modal__title-wrap {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 3px;
+  min-width: 0;
+  padding-right: 12px;
+}
+
+.admin-promo-modal__subtitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.admin-promo-modal__form-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-promo-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-sizing: border-box;
+}
+
+.admin-promo-modal__body > * {
+  flex-shrink: 0;
+}
+
+.admin-promo-discard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.admin-promo-discard-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .admin-promo-modal__error {
-  padding: 10px 14px;
-  border-radius: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
   background-color: #fef2f2;
   border: 1px solid #fecaca;
   color: #b91c1c;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.4;
 }
 
-.admin-promo-modal__section {
-  padding: 14px;
-  border-radius: 10px;
+.admin-promo-section-card {
+  margin: 0;
+  padding: 16px;
+  border-radius: 12px;
   border: 1px solid #e2e8f0;
   background-color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.admin-promo-section-card__legend {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #0f172a;
+  text-transform: uppercase;
+}
+
+.admin-promo-modal__textarea {
+  min-height: 76px;
 }
 
 .admin-promo-modal__grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+  width: 100%;
+  min-width: 0;
 }
 
-.admin-promo-modal__active-wrap {
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 6px;
+.admin-promo-modal__status-row {
+  align-items: start;
+}
+
+.admin-promo-modal__toggle-group {
+  justify-content: flex-start;
+}
+
+.admin-promo-modal__toggle-group .admin-toggle-label {
+  min-height: 40px;
+}
+
+.admin-promo-modal__position-group {
+  margin-top: 2px;
 }
 
 .admin-promo-preview-box {
   border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 14px;
   background-color: #ffffff;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .admin-promo-preview-box__bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .admin-promo-preview-box__title {
@@ -292,11 +388,12 @@
 
 .admin-promo-preview-box__tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .admin-promo-preview-tab {
-  padding: 4px 10px;
+  padding: 5px 11px;
   font-size: 11px;
   font-weight: 600;
   border-radius: 6px;
@@ -304,6 +401,7 @@
   background: #ffffff;
   color: #475569;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 
 .admin-promo-preview-tab--active {
@@ -325,7 +423,8 @@
 }
 
 .admin-promo-preview-stage--mobile {
-  max-width: 300px;
+  max-width: 280px;
+  width: 100%;
   aspect-ratio: 1080 / 1200;
 }
 
@@ -380,12 +479,49 @@
   text-transform: uppercase;
 }
 
-@media (max-width: 767px) {
+/* Tablet */
+@media (max-width: 1024px) {
+  .admin-promo-modal {
+    max-width: min(720px, calc(100vw - 32px));
+  }
+
+  .admin-promo-modal__body {
+    padding: 18px 20px;
+  }
+}
+
+/* Mobile (<= 640px matches AdminDashboard.css bottom-sheet modal breakpoint) */
+@media (max-width: 640px) {
   .admin-promo-cards-grid {
     grid-template-columns: 1fr;
   }
 
+  .admin-promo-modal {
+    max-width: 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-promo-modal__body {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .admin-promo-section-card {
+    padding: 13px;
+    gap: 12px;
+  }
+
   .admin-promo-modal__grid-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .admin-promo-preview-box {
+    padding: 12px;
+  }
+
+  .admin-promo-preview-stage--mobile {
+    max-width: min(260px, 100%);
   }
 }
