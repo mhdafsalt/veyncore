@@ -22,6 +22,257 @@ import {
 } from '@/lib/navigationIntroState';
 import { StorefrontProvider } from '@/context/StorefrontContext';
 
+const SCROLL_DOWN_HIDE_THRESHOLD = 28;
+const SCROLL_UP_SHOW_THRESHOLD = 14;
+
+/**
+ * Isolated 3-state Sticky Category Slot Controller
+ * Encapsulates scroll & Hero IntersectionObserver state so transitions only
+ * re-render the lightweight navigation slot, avoiding full-storefront reconciliations.
+ */
+const CategoryNavSlot = React.memo(function CategoryNavSlot({
+  pathname,
+  routeCategory,
+  activeCategory,
+  onSelectCategory,
+  initialSubcategories,
+  contentContainerRef,
+  shellContainerRef,
+}) {
+  const navSlotRef = useRef(null);
+  const [navVisibility, setNavVisibility] = useState({
+    mainHidden: false,
+    subVisible: false,
+  });
+
+  // Restore initial Hero-top MainCategories state cleanly on route transition
+  useEffect(() => {
+    setNavVisibility((prev) =>
+      !prev.mainHidden && !prev.subVisible
+        ? prev
+        : { mainHidden: false, subVisible: false }
+    );
+  }, [pathname]);
+
+  // Synchronized 3-state scroll + Hero exit IntersectionObserver controller
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    let heroObserver = null;
+    let observedHero = null;
+    let observedTopInset = -1;
+    let heroExited = false;
+    let resizeObserver = null;
+    let domObserver = null;
+    let observedAnnouncement = null;
+    let resizeRaf = 0;
+    let scrollRaf = 0;
+
+    const applyNavVisibility = () => {
+      if (document.body.style.overflow === 'hidden') return;
+      const rootContainer = contentContainerRef.current;
+      const heroEl = rootContainer
+        ? rootContainer.querySelector('.hero-carousel-section, .objects-hero')
+        : null;
+      if (!heroEl) {
+        setNavVisibility((prev) =>
+          !prev.mainHidden && !prev.subVisible
+            ? prev
+            : { mainHidden: false, subVisible: false }
+        );
+        return;
+      }
+
+      const currentY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+      setNavVisibility((prev) => {
+        const nextSubVisible = heroExited && currentY > SCROLL_DOWN_HIDE_THRESHOLD;
+        let nextMainHidden = prev.mainHidden;
+
+        if (nextSubVisible) {
+          nextMainHidden = true;
+        } else if (currentY >= SCROLL_DOWN_HIDE_THRESHOLD) {
+          nextMainHidden = true;
+        } else if (currentY <= SCROLL_UP_SHOW_THRESHOLD) {
+          nextMainHidden = false;
+        }
+
+        if (prev.mainHidden === nextMainHidden && prev.subVisible === nextSubVisible) {
+          return prev;
+        }
+        return { mainHidden: nextMainHidden, subVisible: nextSubVisible };
+      });
+    };
+
+    const handleScroll = () => {
+      if (!scrollRaf) {
+        scrollRaf = window.requestAnimationFrame(() => {
+          scrollRaf = 0;
+          applyNavVisibility();
+        });
+      }
+    };
+
+    const attachHeroMeasurements = () => {
+      const rootContainer = contentContainerRef.current;
+      const heroEl = rootContainer
+        ? rootContainer.querySelector('.hero-carousel-section, .objects-hero')
+        : null;
+
+      if (!heroEl) {
+        heroExited = false;
+        setNavVisibility((prev) =>
+          !prev.mainHidden && !prev.subVisible
+            ? prev
+            : { mainHidden: false, subVisible: false }
+        );
+        return false;
+      }
+
+      const navbarEl = document.querySelector('.navbar');
+      const slotEl = navSlotRef.current;
+      const announcementEl = document.querySelector('.announcement-bar');
+
+      const announcementHeight = announcementEl ? announcementEl.offsetHeight : 0;
+      const navbarHeight = navbarEl
+        ? navbarEl.offsetHeight
+        : window.innerWidth <= 768
+        ? 50
+        : 56;
+      const slotHeight = slotEl
+        ? slotEl.offsetHeight
+        : window.innerWidth <= 768
+        ? 40
+        : 44;
+
+      const measuredHeaderTotal = Math.round(announcementHeight + navbarHeight + slotHeight);
+      const cssDefaultTotal = window.innerWidth <= 768 ? 124 : window.innerWidth <= 1024 ? 132 : 134;
+      const shellEl = shellContainerRef.current;
+      if (shellEl && measuredHeaderTotal > 0) {
+        if (Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
+          shellEl.style.setProperty('--storefront-header-height', `${measuredHeaderTotal}px`);
+        } else {
+          shellEl.style.removeProperty('--storefront-header-height');
+        }
+      }
+
+      const topInset = Math.round(navbarHeight + slotHeight) + (window.innerWidth <= 768 ? 36 : 44);
+      const heroRect = heroEl.getBoundingClientRect();
+      heroExited = heroRect.bottom <= topInset + 2;
+
+      if (!heroObserver || observedHero !== heroEl || observedTopInset !== topInset) {
+        if (heroObserver) heroObserver.disconnect();
+        observedHero = heroEl;
+        observedTopInset = topInset;
+
+        if (typeof window.IntersectionObserver === 'function') {
+          heroObserver = new window.IntersectionObserver(
+            (entries) => {
+              const latest = entries[entries.length - 1];
+              if (!latest) return;
+              if (!latest.isIntersecting && latest.boundingClientRect.bottom <= topInset + 2) {
+                if (!heroExited) {
+                  heroExited = true;
+                  applyNavVisibility();
+                }
+              } else if (latest.isIntersecting && latest.intersectionRatio >= 0.08) {
+                if (heroExited) {
+                  heroExited = false;
+                  applyNavVisibility();
+                }
+              }
+            },
+            {
+              root: null,
+              rootMargin: `-${topInset}px 0px 0px 0px`,
+              threshold: [0, 0.08],
+            }
+          );
+          heroObserver.observe(heroEl);
+        }
+      }
+
+      applyNavVisibility();
+
+      if (typeof window.ResizeObserver === 'function' && !resizeObserver) {
+        resizeObserver = new window.ResizeObserver(() => {
+          if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+          resizeRaf = window.requestAnimationFrame(() => {
+            resizeRaf = 0;
+            attachHeroMeasurements();
+          });
+        });
+        if (navbarEl) resizeObserver.observe(navbarEl);
+        if (slotEl) resizeObserver.observe(slotEl);
+        if (announcementEl) {
+          observedAnnouncement = announcementEl;
+          resizeObserver.observe(announcementEl);
+        }
+        resizeObserver.observe(heroEl);
+      } else if (resizeObserver && announcementEl && announcementEl !== observedAnnouncement) {
+        observedAnnouncement = announcementEl;
+        resizeObserver.observe(announcementEl);
+      }
+
+      return true;
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    if (!attachHeroMeasurements() && contentContainerRef.current && typeof window.MutationObserver === 'function') {
+      domObserver = new window.MutationObserver(() => {
+        if (attachHeroMeasurements() && domObserver) {
+          domObserver.disconnect();
+          domObserver = null;
+        }
+      });
+      domObserver.observe(contentContainerRef.current, { childList: true, subtree: true });
+    }
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      if (heroObserver) {
+        heroObserver.disconnect();
+        heroObserver = null;
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
+      if (domObserver) {
+        domObserver.disconnect();
+        domObserver = null;
+      }
+      observedHero = null;
+      observedAnnouncement = null;
+    };
+  }, [routeCategory, contentContainerRef, shellContainerRef]);
+
+  return (
+    <div
+      className={`store-category-nav-slot${
+        navVisibility.mainHidden && !navVisibility.subVisible ? ' store-category-nav-slot--empty' : ''
+      }`}
+      ref={navSlotRef}
+    >
+      <MainCategories
+        activeCategory={activeCategory}
+        onSelectCategory={onSelectCategory}
+        externalHidden={navVisibility.mainHidden}
+        inSlot={true}
+      />
+
+      <SubCategories
+        activeMainCategory={activeCategory}
+        initialSubcategories={initialSubcategories}
+        inSlot={true}
+        isVisible={navVisibility.subVisible}
+      />
+    </div>
+  );
+});
+
 /**
  * Persistent Unified StoreFront Shell
  * Wraps / (VEYN-SELECTS) and /veyn-objects (VEYN-OBJECTS) inside (storefront)/layout.jsx
@@ -81,9 +332,8 @@ export default function StoreFront({
     shouldShowStorefrontIntro(pathname)
   );
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
-  const [isSubcategoryNavActive, setIsSubcategoryNavActive] = useState(false);
 
-  const navSlotRef = useRef(null);
+  const shellContainerRef = useRef(null);
   const contentContainerRef = useRef(null);
 
   const activeCategory = optimisticCategory || routeCategory;
@@ -135,142 +385,11 @@ export default function StoreFront({
     };
   }, [router, routeCategory]);
 
-  // Clear optimistic pending state & restore Hero-top MainCategories on route transition
+  // Clear optimistic pending state on route transition
   useEffect(() => {
     setOptimisticCategory(null);
     setActiveDesktopSizeCardKey(null);
-    setIsSubcategoryNavActive(false);
   }, [pathname]);
-
-  // Single synchronized IntersectionObserver tracking Hero Section exit vs return
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-
-    let heroObserver = null;
-    let resizeObserver = null;
-    let domObserver = null;
-    let observedAnnouncement = null;
-    let resizeRaf = 0;
-
-    const teardownHeroObserver = () => {
-      if (heroObserver) {
-        heroObserver.disconnect();
-        heroObserver = null;
-      }
-    };
-
-    const attachHeroObserver = () => {
-      const rootContainer = contentContainerRef.current;
-      const heroEl = rootContainer
-        ? rootContainer.querySelector('.hero-carousel-section, .objects-hero')
-        : null;
-
-      if (!heroEl) {
-        teardownHeroObserver();
-        setIsSubcategoryNavActive(false);
-        return false;
-      }
-
-      const navbarEl = document.querySelector('.navbar');
-      const slotEl = navSlotRef.current;
-      const announcementEl = document.querySelector('.announcement-bar');
-
-      const announcementHeight = announcementEl ? announcementEl.offsetHeight : 0;
-      const navbarHeight = navbarEl
-        ? navbarEl.offsetHeight
-        : window.innerWidth <= 768
-        ? 50
-        : 56;
-      const slotHeight = slotEl
-        ? slotEl.offsetHeight
-        : window.innerWidth <= 768
-        ? 40
-        : 44;
-
-      const measuredHeaderTotal = Math.round(announcementHeight + navbarHeight + slotHeight);
-      const cssDefaultTotal = window.innerWidth <= 768 ? 124 : window.innerWidth <= 1024 ? 132 : 134;
-      const shellEl = contentContainerRef.current?.parentElement;
-      if (shellEl && measuredHeaderTotal > 0) {
-        if (Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
-          shellEl.style.setProperty('--storefront-header-height', `${measuredHeaderTotal}px`);
-        } else {
-          shellEl.style.removeProperty('--storefront-header-height');
-        }
-      }
-
-      const stickyBottom = Math.round(navbarHeight + slotHeight);
-      const exitOffset = window.innerWidth <= 768 ? 36 : 44;
-      const topInset = stickyBottom + exitOffset;
-
-      teardownHeroObserver();
-
-      heroObserver = new window.IntersectionObserver(
-        (entries) => {
-          if (document.body.style.overflow === 'hidden') return;
-          const entry = entries[entries.length - 1];
-          if (!entry) return;
-
-          if (!entry.isIntersecting && entry.boundingClientRect.bottom <= topInset + 2) {
-            setIsSubcategoryNavActive((prev) => (prev ? prev : true));
-          } else if (entry.isIntersecting && entry.intersectionRatio >= 0.08) {
-            setIsSubcategoryNavActive((prev) => (prev ? false : prev));
-          }
-        },
-        {
-          rootMargin: `-${topInset}px 0px 0px 0px`,
-          threshold: [0, 0.08],
-        }
-      );
-
-      heroObserver.observe(heroEl);
-
-      if (typeof window.ResizeObserver === 'function' && !resizeObserver) {
-        resizeObserver = new window.ResizeObserver(() => {
-          if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
-          resizeRaf = window.requestAnimationFrame(() => {
-            resizeRaf = 0;
-            attachHeroObserver();
-          });
-        });
-        if (navbarEl) resizeObserver.observe(navbarEl);
-        if (slotEl) resizeObserver.observe(slotEl);
-        if (announcementEl) {
-          observedAnnouncement = announcementEl;
-          resizeObserver.observe(announcementEl);
-        }
-        resizeObserver.observe(heroEl);
-      } else if (resizeObserver && announcementEl && announcementEl !== observedAnnouncement) {
-        observedAnnouncement = announcementEl;
-        resizeObserver.observe(announcementEl);
-      }
-
-      return true;
-    };
-
-    if (!attachHeroObserver() && contentContainerRef.current && typeof window.MutationObserver === 'function') {
-      domObserver = new window.MutationObserver(() => {
-        if (attachHeroObserver() && domObserver) {
-          domObserver.disconnect();
-          domObserver = null;
-        }
-      });
-      domObserver.observe(contentContainerRef.current, { childList: true, subtree: true });
-    }
-
-    return () => {
-      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
-      teardownHeroObserver();
-      if (resizeObserver) {
-        resizeObserver.disconnect();
-        resizeObserver = null;
-      }
-      if (domObserver) {
-        domObserver.disconnect();
-        domObserver = null;
-      }
-      observedAnnouncement = null;
-    };
-  }, [routeCategory]);
 
   // Clear desktop active size popup if viewport resizes into mobile breakpoint (<= 768px)
   useEffect(() => {
@@ -335,29 +454,23 @@ export default function StoreFront({
     <>
       {showIntroOverlay && <VeyncoreLoader onComplete={handleIntroComplete} />}
 
-      <div className="min-h-screen bg-white text-black">
+      <div className="min-h-screen bg-white text-black" ref={shellContainerRef}>
         {/* 2. Navbar (Persistent across / and /veyn-objects) */}
         <Navbar
           activeMainCategory={activeCategory}
           onSelectCategory={handleSelectCategory}
         />
 
-        {/* 3 & 4. Shared Sticky Category Slot: MainCategories at Hero, SubCategories on Scroll */}
-        <div className="store-category-nav-slot" ref={navSlotRef}>
-          <MainCategories
-            activeCategory={activeCategory}
-            onSelectCategory={handleSelectCategory}
-            externalHidden={isSubcategoryNavActive}
-            inSlot={true}
-          />
-
-          <SubCategories
-            activeMainCategory={activeCategory}
-            initialSubcategories={initialSubcategories}
-            inSlot={true}
-            isVisible={isSubcategoryNavActive}
-          />
-        </div>
+        {/* 3 & 4. Shared Sticky Category Slot: MainCategories at Hero, empty gap during Hero scroll, SubCategories at Hero exit */}
+        <CategoryNavSlot
+          pathname={pathname}
+          routeCategory={routeCategory}
+          activeCategory={activeCategory}
+          onSelectCategory={handleSelectCategory}
+          initialSubcategories={initialSubcategories}
+          contentContainerRef={contentContainerRef}
+          shellContainerRef={shellContainerRef}
+        />
 
         {/* 5. Active Storefront Route Content */}
         <StorefrontProvider value={storefrontContextValue}>

@@ -179,10 +179,10 @@
 
 @media (max-width: 767px) {
   .objects-hero__link {
-    height: calc(100vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    height: calc(100svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    min-height: 460px;
-    max-height: 860px;
+    height: calc(114vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    height: calc(114svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
+    min-height: 520px;
+    max-height: 980px;
   }
 
   .objects-hero__indicators {
