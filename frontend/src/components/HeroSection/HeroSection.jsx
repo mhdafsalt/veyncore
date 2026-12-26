@@ -189,6 +189,9 @@ export default function HeroSection({
     pathname,
   });
 
+  const activeSlideIndex =
+    baseCount > 0 ? ((currentIndex % baseCount) + baseCount) % baseCount : 0;
+
   const activeTransition = useHeroTransitionController({
     section: 'VEYN-SELECTS',
     pathname,
@@ -323,6 +326,18 @@ export default function HeroSection({
             })}
           </div>
         </div>
+        {baseCount > 1 && (
+          <div className="hero-carousel__indicators" aria-hidden="true">
+            {slides.map((slide, idx) => (
+              <span
+                key={`indicator-${slide.id || idx}`}
+                className={`hero-carousel__indicator ${
+                  idx === activeSlideIndex ? 'hero-carousel__indicator--active' : ''
+                }`}
+              />
+            ))}
+          </div>
+        )}
         {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
       </div>
     </section>
