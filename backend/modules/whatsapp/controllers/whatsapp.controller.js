@@ -4,6 +4,7 @@ import { isWhatsappAutomationEnabled } from '../services/whatsapp.service.js';
 import { processIncomingWhatsappMessage } from '../services/whatsapp-message.service.js';
 import { verifyMetaWebhookSignature } from '../utils/whatsapp-signature.js';
 import { extractIncomingWhatsappMessages } from '../validators/whatsapp.validator.js';
+import { logSecurityEvent, timingSafeStringEqual } from '../../../utils/securityUtils.js';
 
 /**
  * GET /api/whatsapp/webhook
@@ -22,10 +23,11 @@ export const verifyWhatsappWebhook = (req, res) => {
     });
   }
 
-  if (mode === 'subscribe' && token === expectedToken) {
+  if (mode === 'subscribe' && timingSafeStringEqual(token, expectedToken)) {
     return res.status(200).type('text/plain').send(challenge);
   }
 
+  logSecurityEvent('warn', 'WHATSAPP_VERIFY_TOKEN_INVALID', req);
   return res.status(403).json({
     success: false,
     message: 'Invalid Meta webhook verification token.',
@@ -58,9 +60,16 @@ export const handleWhatsappWebhook = async (req, res) => {
     }
 
     const signature = req.get('x-hub-signature-256') || '';
-    const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    if (!Buffer.isBuffer(req.rawBody)) {
+      logSecurityEvent('warn', 'WHATSAPP_WEBHOOK_MISSING_RAW_BODY', req);
+      return res.status(400).json({
+        success: false,
+        message: 'Raw request body is required for webhook signature verification.',
+      });
+    }
 
-    if (!verifyMetaWebhookSignature(rawBody, signature, appSecret)) {
+    if (!verifyMetaWebhookSignature(req.rawBody, signature, appSecret)) {
+      logSecurityEvent('warn', 'WHATSAPP_WEBHOOK_INVALID_SIGNATURE', req);
       return res.status(401).json({
         success: false,
         message: 'Invalid Meta WhatsApp webhook signature.',
@@ -92,10 +101,19 @@ export const handleWhatsappWebhook = async (req, res) => {
         });
       } catch (dupErr) {
         if (dupErr?.code === 11000) {
-          summary.duplicates += 1;
-          continue;
+          // Allow safe recovery only if an earlier attempt failed transiently; never reprocess received/processed events
+          eventDoc = await WhatsappWebhookEvent.findOneAndUpdate(
+            { messageId: msg.messageId, status: 'failed' },
+            { $set: { status: 'received', errorMessage: '' } },
+            { new: true }
+          );
+          if (!eventDoc) {
+            summary.duplicates += 1;
+            continue;
+          }
+        } else {
+          throw dupErr;
         }
-        throw dupErr;
       }
 
       try {

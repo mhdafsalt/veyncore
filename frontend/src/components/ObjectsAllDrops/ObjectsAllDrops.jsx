@@ -858,16 +858,6 @@ function ObjectsAllDropsContent({
   return (
     <section className="obj-all">
       <div className="obj-all__container">
-        {/* Collection Header */}
-        <header className="obj-all__header">
-          <h1 className="obj-all__title">
-            {activeCategoryLabel || 'OBJECT DROPS'}
-          </h1>
-          <span className="obj-all__count-badge">
-            {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
-          </span>
-        </header>
-
         {/* Filter and Control Bar */}
         <div className="obj-all__controls" ref={dropdownRef}>
           {/* Desktop Filter Dropdowns */}
@@ -1452,11 +1442,6 @@ export function ObjectsAllDropsSkeleton() {
   return (
     <section className="obj-all">
       <div className="obj-all__container">
-        <div className="obj-all__header">
-          <div className="obj-all__header-title-row">
-            <h1 className="obj-all__title">OBJECT DROPS</h1>
-          </div>
-        </div>
         <div className="obj-all__grid obj-all__grid--4col obj-all__grid--m2col">
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => (
             <div key={n} className="obj-drop-card obj-drop-card--skeleton">

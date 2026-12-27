@@ -16,6 +16,7 @@ import {
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
 import { useHeroCarouselControls } from '@/lib/useHeroCarouselControls';
 import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
+import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import './ObjectsHero.css';
 
 export default function ObjectsHero({
@@ -318,16 +319,17 @@ export default function ObjectsHero({
                 hasIndependentMobile,
               } = getHeroResponsiveImageSources(item);
 
+              const safeItemHref = sanitizeBannerDestinationPath(item.href) || '/collections/objects-drops';
               return (
                 <div
                   key={`${item.id || 'slide'}-${idx}`}
                   className="objects-hero__item"
                 >
                   <Link
-                    href={item.href || '/collections/objects-drops'}
+                    href={safeItemHref}
                     prefetch={false}
                     draggable={false}
-                    onClick={(e) => handleCardClick(e, item.href || '/collections/objects-drops')}
+                    onClick={(e) => handleCardClick(e, safeItemHref)}
                     className="objects-hero__link"
                     aria-label={item.alt || item.title || 'VEYN-OBJECTS'}
                   >

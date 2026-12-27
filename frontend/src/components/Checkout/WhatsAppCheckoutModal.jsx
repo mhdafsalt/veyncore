@@ -699,7 +699,7 @@ export default function WhatsAppCheckoutModal() {
       createdOrderRef.current.whatsappUrl &&
       createdOrderRef.current.signature === submitSignature
     ) {
-      const retryWin = window.open(createdOrderRef.current.whatsappUrl, '_blank');
+      const retryWin = window.open(createdOrderRef.current.whatsappUrl, '_blank', 'noopener,noreferrer');
       if (!retryWin || retryWin.closed || typeof retryWin.closed === 'undefined') {
         setPopupBlockedUrl(createdOrderRef.current.whatsappUrl);
         isSubmittingRef.current = false;
@@ -780,9 +780,14 @@ export default function WhatsAppCheckoutModal() {
       const orderController = new AbortController();
       const orderTimeout = window.setTimeout(() => orderController.abort(), 15000);
       try {
+        const authToken =
+          typeof window !== 'undefined' ? localStorage.getItem('veyncore_token') || '' : '';
         orderRes = await fetch(`${API_BASE_URL}/api/orders`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
           signal: orderController.signal,
           body: JSON.stringify(orderPayload),
         });
@@ -860,7 +865,7 @@ export default function WhatsAppCheckoutModal() {
         whatsappUrl,
         signature: submitSignature,
       };
-      const win = window.open(whatsappUrl, '_blank');
+      const win = window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
 
       if (!win || win.closed || typeof win.closed === 'undefined') {
         // Popup was blocked by browser

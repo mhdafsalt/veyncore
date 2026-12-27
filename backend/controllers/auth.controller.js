@@ -1,5 +1,10 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/user.model.js';
+import {
+  getSafeErrorMessage,
+  logSecurityEvent,
+  maskEmail,
+} from '../utils/securityUtils.js';
 
 /**
  * Get JWT Secret from environment variables with fail-safe validation.
@@ -7,8 +12,8 @@ import User from '../models/user.model.js';
  */
 const getJwtSecret = () => {
   const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error('JWT_SECRET environment variable is not configured.');
+  if (!secret || String(secret).trim().length < 16) {
+    throw new Error('JWT_SECRET environment variable must be configured securely.');
   }
   return secret;
 };
@@ -18,17 +23,18 @@ const getJwtExpiresIn = () => {
 };
 
 /**
- * Generate a JWT token containing user ID and role
+ * Generate an HS256-pinned JWT token containing user ID and role
  */
 const generateToken = (user) => {
   const secret = getJwtSecret();
   return jwt.sign(
     {
-      id: user._id,
+      id: String(user._id),
       role: user.role,
     },
     secret,
     {
+      algorithm: 'HS256',
       expiresIn: getJwtExpiresIn(),
     }
   );
@@ -51,8 +57,20 @@ export const register = async (req, res) => {
       subscribeNewsletter,
     } = req.body || {};
 
-    // 1. Resolve and sanitize input fields
-    const resolvedName = (name || fullName || '').trim();
+    // 1. Resolve and sanitize input fields strictly as strings (prevent NoSQL object injection)
+    const rawName = name ?? fullName;
+    if (
+      (rawName !== undefined && typeof rawName !== 'string') ||
+      (email !== undefined && typeof email !== 'string') ||
+      (mobileNumber !== undefined && mobileNumber !== null && typeof mobileNumber !== 'string') ||
+      (phone !== undefined && phone !== null && typeof phone !== 'string')
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid registration field format.',
+      });
+    }
+    const resolvedName = (rawName || '').trim();
     const resolvedEmail = (email || '').toLowerCase().trim();
     const resolvedMobile = (mobileNumber || phone || '').trim();
     const resolvedVip =
@@ -139,10 +157,10 @@ export const register = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('[Auth Error] Registration error:', error);
+    console.error('[Auth Error] Registration error:', error.message);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to create account. Please try again.',
+      message: getSafeErrorMessage(error, 'Failed to create account. Please try again.'),
     });
   }
 };
@@ -155,7 +173,14 @@ export const login = async (req, res) => {
   try {
     const { email, password } = req.body || {};
 
-    const resolvedEmail = (email || '').toLowerCase().trim();
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Both email address and password must be valid strings.',
+      });
+    }
+
+    const resolvedEmail = email.toLowerCase().trim();
 
     if (!resolvedEmail || !password) {
       return res.status(400).json({
@@ -167,15 +192,31 @@ export const login = async (req, res) => {
     // Find user in MongoDB
     const user = await User.findOne({ email: resolvedEmail });
     if (!user) {
+      logSecurityEvent('warn', 'LOGIN_FAILED_UNKNOWN_USER', req, { email: maskEmail(resolvedEmail) });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password.',
       });
     }
 
+    if (user.isActive === false) {
+      logSecurityEvent('warn', 'LOGIN_BLOCKED_DISABLED_USER', req, {
+        userId: String(user._id),
+        email: maskEmail(resolvedEmail),
+      });
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been disabled. Please contact support.',
+      });
+    }
+
     // Verify hashed password
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
+      logSecurityEvent('warn', 'LOGIN_FAILED_BAD_PASSWORD', req, {
+        userId: String(user._id),
+        email: maskEmail(resolvedEmail),
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password.',
@@ -200,10 +241,10 @@ export const login = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('[Auth Error] Login error:', error);
+    console.error('[Auth Error] Login error:', error.message);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Login failed due to a server error.',
+      message: getSafeErrorMessage(error, 'Login failed due to a server error.'),
     });
   }
 };

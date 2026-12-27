@@ -875,20 +875,6 @@ function AllDropsContent({ initialProducts = null, initialLaunchSales = null, in
   return (
     <section className="all-drops">
       <div className="all-drops__container">
-        {/* Collection Header */}
-        <header className="all-drops__header">
-          <div className="all-drops__header-title-row">
-            <h1 className="all-drops__title">
-              {activeCategoryLabel || 'ALL DROPS'}
-            </h1>
-            {(!isLoading || productsList.length > 0) && (
-              <span className="all-drops__count-badge">
-                {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
-              </span>
-            )}
-          </div>
-        </header>
-
         {/* Filter and Control Bar */}
         <div className="all-drops__controls" ref={dropdownRef}>
           {/* Desktop Filter Pills */}
@@ -1469,11 +1455,6 @@ export function AllDropsSkeleton() {
   return (
     <section className="all-drops">
       <div className="all-drops__container">
-        <div className="all-drops__header">
-          <div className="all-drops__header-title-row">
-            <h1 className="all-drops__title">ALL DROPS</h1>
-          </div>
-        </div>
         <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) => (
             <div key={n} className="all-drops-card all-drops-card--skeleton">

@@ -67,11 +67,6 @@ function AllDropsFallback({ initialProducts = null }) {
   return (
     <div className="all-drops">
       <div className="all-drops__container">
-        <div className="all-drops__header">
-          <div className="all-drops__header-title-row">
-            <h1 className="all-drops__title">ALL DROPS</h1>
-          </div>
-        </div>
         {list.length > 0 ? (
           <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
             {list.map((p) => (

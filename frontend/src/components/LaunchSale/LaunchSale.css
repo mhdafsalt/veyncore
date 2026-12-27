@@ -3,15 +3,9 @@
    Strict visual parity with All Drops (.all-drops-page / .all-drops)
    ========================================================================== */
 
-/* 0. Header Divider Bottom Line matching All Drops & other sections */
-.launch-sale__header {
-  margin-bottom: 28px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #e8e8e8;
-}
-
-.launch-sale__header .all-drops__header-title-row {
-  min-height: 34px;
+/* 0. Launch Sale top spacing when rendered directly below SubCategories */
+.all-drops.launch-sale {
+  padding-top: 24px;
 }
 
 .launch-sale__skeleton-grid .all-drops-card--skeleton .all-drops-card__media,
@@ -23,13 +17,8 @@
 }
 
 @media (max-width: 768px) {
-  .launch-sale__header {
-    margin-bottom: 20px;
-    padding-bottom: 12px;
-  }
-
-  .launch-sale__header .all-drops__header-title-row {
-    min-height: 28px;
+  .all-drops.launch-sale {
+    padding-top: 16px;
   }
 }
 

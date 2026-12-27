@@ -16,6 +16,7 @@ import {
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
 import { useHeroCarouselControls } from '@/lib/useHeroCarouselControls';
 import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
+import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import './HeroSection.css';
 
 export default function HeroSection({
@@ -312,16 +313,17 @@ export default function HeroSection({
                 hasIndependentMobile,
               } = getHeroResponsiveImageSources(slide);
 
+              const safeSlideHref = sanitizeBannerDestinationPath(slide.href) || '/collections/all-drops';
               return (
                 <div
                   key={`${slide.id}-${idx}`}
                   className="hero-carousel__slide"
                 >
                   <Link
-                    href={slide.href || '/collections/all-drops'}
+                    href={safeSlideHref}
                     prefetch={false}
                     draggable={false}
-                    onClick={(e) => handleCardClick(e, slide.href || '/collections/all-drops')}
+                    onClick={(e) => handleCardClick(e, safeSlideHref)}
                     className="hero-carousel__card-link"
                     aria-label={`${slide.title || 'Collection'} - ${slide.subtitle || ''}`}
                   >

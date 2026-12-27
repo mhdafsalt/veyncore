@@ -28,6 +28,11 @@ import {
   isValidPromoPublicId,
   inspectPromoImageBuffer,
 } from '../utils/promoImageValidation.js';
+import {
+  getSafeErrorMessage,
+  inspectDefaultImageBuffer,
+  logSecurityEvent,
+} from '../utils/securityUtils.js';
 
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
@@ -376,6 +381,26 @@ export const handleSingleUpload = async (req, res) => {
       }
       detectedMediaType = isMp4File ? 'mp4' : 'gif';
       mediaCategory = detectedMediaType;
+    } else {
+      // Strict magic-byte + SVG active-content inspection for default single-image uploads
+      const imgCheck = inspectDefaultImageBuffer(req.file);
+      if (!imgCheck.valid) {
+        if (imgCheck.suspicious) {
+          logSecurityEvent('warn', 'SUSPICIOUS_UPLOAD_REJECTED', req, {
+            adminId: String(req.user?._id || ''),
+            filename: originalName,
+            mime,
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          message: imgCheck.message || 'Invalid or unsafe image file.',
+        });
+      }
+      if (imgCheck.detectedType === 'gif') {
+        detectedMediaType = 'gif';
+        mediaCategory = 'gif';
+      }
     }
 
     let data;
@@ -394,8 +419,8 @@ export const handleSingleUpload = async (req, res) => {
       console.error('[Upload Controller] Media upload failed:', cloudErr.message);
       return res.status(500).json({
         success: false,
-        message: cloudErr.message || 'Failed to upload media to cloud storage.',
-        error: cloudErr.message,
+        message: 'Failed to upload media to cloud storage.',
+        error: getSafeErrorMessage(cloudErr, 'CLOUD_UPLOAD_ERROR'),
       });
     }
 
@@ -411,7 +436,7 @@ export const handleSingleUpload = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to process file upload.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'UPLOAD_ERROR'),
     });
   }
 };
@@ -528,7 +553,7 @@ export const handleUnifiedMultiUpload = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to process unified media upload.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'UNIFIED_UPLOAD_ERROR'),
     });
   }
 };
@@ -970,7 +995,7 @@ export const getUploadedFiles = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve media library.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'MEDIA_LIST_ERROR'),
     });
   }
 };
@@ -1047,7 +1072,7 @@ export const deleteUploadedFile = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to delete file.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'DELETE_MEDIA_ERROR'),
     });
   }
 };

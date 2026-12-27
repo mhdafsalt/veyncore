@@ -18,7 +18,7 @@
   background-color: #ffffff;
   color: #111111;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif !important;
-  padding: 24px 0 20px 0;
+  padding: 0 0 20px 0;
   flex: 1 0 auto;
 }
 
@@ -72,43 +72,6 @@
   padding: 0 20px;
 }
 
-/* ==========================================================================
-   Header Section
-   ========================================================================== */
-
-.all-drops__header {
-  margin-bottom: 6px;
-  padding-bottom: 2px;
-}
-
-.all-drops__header-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.all-drops__title {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 1.85rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  margin: 0;
-  line-height: 1.15;
-  color: #000000;
-}
-
-.all-drops__count-badge {
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: #666666;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-
-
 /* Mobile Drawer Pill Group */
 .all-drops-drawer__pill-group {
   display: flex;
@@ -150,7 +113,6 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 0;
-  border-top: 1px solid #e8e8e8;
   border-bottom: 1px solid #e8e8e8;
   margin-bottom: 30px;
   gap: 16px;
@@ -1304,21 +1266,11 @@
 @media (max-width: 768px) {
   .all-drops {
     min-height: auto;
-    padding: 16px 0 6px 0;
+    padding: 0 0 6px 0;
   }
 
   .all-drops__grid {
     margin-bottom: 8px;
-  }
-
-  .all-drops__header {
-    margin-bottom: 6px;
-    padding-bottom: 2px;
-  }
-
-  .all-drops__title {
-    font-size: 1.5rem;
-    letter-spacing: 0.04em;
   }
 
   .all-drops__desktop-filters {
@@ -1328,7 +1280,6 @@
   .all-drops__controls {
     padding: 10px 0;
     margin-bottom: 20px;
-    border-top: 1px solid #e8e8e8;
     border-bottom: 1px solid #e8e8e8;
   }
 

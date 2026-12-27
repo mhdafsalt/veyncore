@@ -376,6 +376,7 @@ export default function AdminProducts({
                           <Link
                             href={`/products/${p.handle}`}
                             target="_blank"
+                            rel="noopener noreferrer"
                             className="admin-icon-btn"
                             title="View Live Product"
                           >

@@ -3,8 +3,7 @@ node_modules/
 
 # Next.js build output
 .next/
-.next-e2e/
-.next-verify/
+.next-*/
 out/
 build/
 dist/

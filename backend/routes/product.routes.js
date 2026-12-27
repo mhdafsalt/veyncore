@@ -11,15 +11,16 @@ import {
   deleteProduct,
   seedProducts,
 } from '../controllers/product.controller.js';
-import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
+import { authenticate, optionalAuthenticate, requireAdmin } from '../middleware/auth.middleware.js';
+import { cronEndpointLimiter } from '../utils/rateLimiters.js';
 
 const router = Router();
 
 // Admin product listing (includes published, scheduled, and draft products)
 router.get('/admin/list', authenticate, requireAdmin, getAdminProducts);
 
-// Idempotent cron/scheduler trigger for publishing due scheduled products
-router.all('/cron/publish-scheduled', publishScheduledProductsCron);
+// Idempotent cron/scheduler trigger for publishing due scheduled products (strictly requires CRON_SECRET or Admin JWT)
+router.all('/cron/publish-scheduled', cronEndpointLimiter, optionalAuthenticate, publishScheduledProductsCron);
 
 // Public routes (used by storefront & catalog — enforces publishStatus eligibility)
 router.get('/', getProducts);

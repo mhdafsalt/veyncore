@@ -6,6 +6,34 @@ import {
   invalidateContentCaches,
   invalidateCouponCaches,
 } from '../utils/responseCache.js';
+import { getSafeErrorMessage, logSecurityEvent } from '../utils/securityUtils.js';
+
+const PUBLIC_CONTENT_SECTIONS = new Set([
+  'announcements',
+  'subcategories',
+  'heroSlides',
+  'swipeCategories',
+  'bottomBanner',
+  'bottomBannerObjects',
+  'promotionalBanners',
+]);
+
+const EDITABLE_CONTENT_SECTIONS = new Set([
+  'announcements',
+  'subcategories',
+  'heroSlides',
+  'swipeCategories',
+  'bottomBanner',
+  'bottomBannerObjects',
+  'promotionalBanners',
+]);
+
+const isSafeNavigationUrl = (raw) => {
+  const val = String(raw || '').trim();
+  if (!val) return true;
+  if (val.length > 500 || /[<>"'`\\]/.test(val)) return false;
+  return /^(\/(?!\/)|#|https?:\/\/)/i.test(val);
+};
 
 // Initial empty content structure (no hardcoded static default content)
 const DEFAULT_CONTENT = {
@@ -134,18 +162,27 @@ export const getContent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve site content.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'CONTENT_FETCH_ERROR'),
     });
   }
 };
 
 /**
  * GET /api/content/:section
- * Retrieve specific section (announcements, subcategories, heroSlides, swipeCategories, bottomBanner)
+ * Retrieve specific public section (strictly allowlisted; blocks select:false private fields like shippingSender)
  */
 export const getSectionContent = async (req, res) => {
   try {
-    const { section } = req.params;
+    const section = String(req.params?.section || '').trim();
+    if (!PUBLIC_CONTENT_SECTIONS.has(section)) {
+      if (section.toLowerCase().includes('sender')) {
+        logSecurityEvent('warn', 'RESTRICTED_CONTENT_SECTION_PROBE', req, { section });
+      }
+      return res.status(404).json({
+        success: false,
+        message: 'Section not found.',
+      });
+    }
     const activeOnly = req.query.activeOnly === 'true';
     const cacheKey = `content:section:${section}:${activeOnly ? 'active' : 'all'}`;
     let sectionData = getCachedResponse(cacheKey);
@@ -211,18 +248,24 @@ export const getSectionContent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve section content.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'CONTENT_SECTION_FETCH_ERROR'),
     });
   }
 };
 
 /**
  * PUT /api/content/:section
- * Admin only: Update specific section of site content
+ * Admin only: Update specific allowlisted section of site content
  */
 export const updateSectionContent = async (req, res) => {
   try {
-    const { section } = req.params;
+    const section = String(req.params?.section || '').trim();
+    if (!EDITABLE_CONTENT_SECTIONS.has(section)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or non-editable content section.',
+      });
+    }
     const bodyData = req.body;
 
     let content = await SiteContent.findOne({ key: 'main_site_content' });
@@ -449,7 +492,7 @@ export const updateSectionContent = async (req, res) => {
             desktopImage: nextDesktopImage,
             mobileImage: nextMobileImage,
             image: fallbackLegacyImage,
-            href: String(item.href || '/collections/all-drops').trim(),
+            href: isSafeNavigationUrl(item.href) ? String(item.href || '/collections/all-drops').trim() : '/collections/all-drops',
             description: String(item.description || '').trim(),
             sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
             active: item.active !== false,
@@ -466,7 +509,9 @@ export const updateSectionContent = async (req, res) => {
           key: String(item.key || '').trim().toLowerCase(),
           label: String(item.label || '').trim(),
           image: String(item.image || '').trim(),
-          collectionPath: String(item.collectionPath || '/collections/all-drops').trim(),
+          collectionPath: isSafeNavigationUrl(item.collectionPath)
+            ? String(item.collectionPath || '/collections/all-drops').trim()
+            : '/collections/all-drops',
           sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
           active: item.active !== false,
         }));
@@ -740,8 +785,8 @@ export const updateSectionContent = async (req, res) => {
     console.error(`[Content Controller] Error updating section "${req.params?.section}":`, error);
     return res.status(500).json({
       success: false,
-      message: `Failed to update section "${req.params?.section}".`,
-      error: error.message,
+      message: 'Failed to update site content section.',
+      error: getSafeErrorMessage(error, 'CONTENT_UPDATE_ERROR'),
     });
   }
 };
@@ -766,7 +811,7 @@ export const seedContent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to seed site content.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'CONTENT_SEED_ERROR'),
     });
   }
 };

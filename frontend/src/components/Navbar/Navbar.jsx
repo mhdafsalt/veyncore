@@ -10,6 +10,7 @@ import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { setCachedProduct } from '@/lib/productCache';
 import { warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import { API_BASE_URL } from '@/lib/constants';
 import {
   useActiveLaunchSales,
@@ -336,10 +337,8 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
     return filtered.map((s) => {
       const slug = (s.id || s.label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const href =
-        s.href && !s.href.startsWith('#')
-          ? s.href
-          : `/collections/all-drops?category=${encodeURIComponent(slug)}`;
+      const safeCustom = s.href && !s.href.startsWith('#') ? sanitizeBannerDestinationPath(s.href) : '';
+      const href = safeCustom || `/collections/all-drops?category=${encodeURIComponent(slug)}`;
       return {
         id: slug,
         label: (s.label || slug).toUpperCase(),
@@ -373,10 +372,8 @@ export default function Navbar({ activeMainCategory = 'VEYN-SELECTS', onSelectCa
 
     return filtered.map((s) => {
       const slug = (s.id || s.label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const href =
-        s.href && !s.href.startsWith('#')
-          ? s.href
-          : `/collections/objects-drops?category=${encodeURIComponent(slug)}`;
+      const safeCustom = s.href && !s.href.startsWith('#') ? sanitizeBannerDestinationPath(s.href) : '';
+      const href = safeCustom || `/collections/objects-drops?category=${encodeURIComponent(slug)}`;
       return {
         id: slug,
         label: (s.label || slug).toUpperCase(),

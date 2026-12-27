@@ -67,11 +67,6 @@ function ObjectsDropsFallback({ initialProducts = null }) {
   return (
     <section className="obj-all">
       <div className="obj-all__container">
-        <div className="obj-all__header">
-          <div className="obj-all__header-title-row">
-            <h1 className="obj-all__title">OBJECT DROPS</h1>
-          </div>
-        </div>
         {list.length > 0 ? (
           <div className="obj-all__grid obj-all__grid--4col obj-all__grid--m2col">
             {list.map((p) => (

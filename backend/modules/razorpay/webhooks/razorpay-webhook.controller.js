@@ -93,9 +93,16 @@ export const handleRazorpayWebhook = async (req, res) => {
     }
 
     const signature = req.get('x-razorpay-signature') || '';
-    const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    if (!Buffer.isBuffer(req.rawBody)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Raw request body is required for webhook signature verification.',
+      });
+    }
+    const rawBody = req.rawBody;
 
     if (!verifyRazorpayWebhookSignature(rawBody, signature, secret)) {
+      console.warn('[SECURITY] INVALID_RAZORPAY_WEBHOOK_SIGNATURE');
       return res.status(401).json({
         success: false,
         message: 'Invalid Razorpay webhook signature.',

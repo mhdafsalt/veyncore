@@ -7,7 +7,8 @@ import {
   getSenderSettings,
   updateSenderSettings,
 } from '../controllers/order.controller.js';
-import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
+import { authenticate, optionalAuthenticate, requireAdmin } from '../middleware/auth.middleware.js';
+import { orderCreateLimiter, orderLookupLimiter } from '../utils/rateLimiters.js';
 
 const router = Router();
 
@@ -15,9 +16,9 @@ const router = Router();
 router.get('/sender-settings', authenticate, requireAdmin, getSenderSettings);
 router.put('/sender-settings', authenticate, requireAdmin, updateSenderSettings);
 
-// Public routes: create order before WhatsApp handoff, or check order status
-router.post('/', createOrder);
-router.get('/:orderNumber', getOrderByNumber);
+// Public routes: create order before WhatsApp handoff, or check order status (rate-limited; optionalAuthenticate attaches verified userId)
+router.post('/', orderCreateLimiter, optionalAuthenticate, createOrder);
+router.get('/:orderNumber', orderLookupLimiter, getOrderByNumber);
 
 // Protected admin routes: order management
 router.get('/', authenticate, requireAdmin, getAllOrders);

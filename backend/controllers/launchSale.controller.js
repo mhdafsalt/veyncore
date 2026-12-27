@@ -11,6 +11,7 @@ import {
   setCachedResponse,
   invalidateProductRelatedCaches,
 } from '../utils/responseCache.js';
+import { getSafeErrorMessage } from '../utils/securityUtils.js';
 
 const LAUNCH_SALE_PRODUCT_FIELDS =
   '_id title handle category subCategory fit badge price images thumbnail availableSizes isObject inventoryMode hasColorVariants sizeVariants colorVariants stock reservedStock availableStock inStock isDeleted isActive publishStatus scheduledPublishAt optionalAccessories';
@@ -78,7 +79,7 @@ export const getAllLaunchSales = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve launch sales.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_FETCH_ERROR'),
     });
   }
 };
@@ -175,7 +176,7 @@ export const getActiveLaunchSales = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve active launch sales.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_ACTIVE_ERROR'),
     });
   }
 };
@@ -285,7 +286,7 @@ export const getLaunchSaleByProductId = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to check product launch sale status.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_PRODUCT_ERROR'),
     });
   }
 };
@@ -307,10 +308,10 @@ export const createLaunchSale = async (req, res) => {
     } = req.body;
 
     // 1. Validation
-    if (!productId) {
+    if (!productId || typeof productId !== 'string' || !mongoose.Types.ObjectId.isValid(productId)) {
       return res.status(400).json({
         success: false,
-        message: 'Product selection is required.',
+        message: 'A valid product ID is required.',
       });
     }
 
@@ -403,7 +404,7 @@ export const createLaunchSale = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to create launch sale.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_CREATE_ERROR'),
     });
   }
 };
@@ -435,6 +436,12 @@ export const updateLaunchSale = async (req, res) => {
 
     // Check conflict if product changed
     if (productId && String(productId) !== String(sale.productId)) {
+      if (typeof productId !== 'string' || !mongoose.Types.ObjectId.isValid(productId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid product ID format.',
+        });
+      }
       const product = await Product.findById(productId);
       if (!product) {
         return res.status(404).json({
@@ -515,7 +522,7 @@ export const updateLaunchSale = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to update launch sale.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_UPDATE_ERROR'),
     });
   }
 };
@@ -567,7 +574,7 @@ export const toggleLaunchSaleStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to toggle launch sale status.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_STATUS_ERROR'),
     });
   }
 };
@@ -604,7 +611,7 @@ export const deleteLaunchSale = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to delete launch sale entry.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'LAUNCH_SALE_DELETE_ERROR'),
     });
   }
 };

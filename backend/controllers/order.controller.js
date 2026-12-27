@@ -7,6 +7,7 @@ import Product, {
 } from '../models/product.model.js';
 import LaunchSale from '../models/launchSale.model.js';
 import SiteContent from '../models/content.model.js';
+import { getSafeErrorMessage } from '../utils/securityUtils.js';
 import {
   evaluateCouponCodeFromDB,
   evaluateCartPromotionsFromDB,
@@ -1012,7 +1013,8 @@ export const createOrder = async (req, res) => {
     const initialPaymentStatus = resolvedPaymentMethod === 'whatsapp_cod' ? 'cod_pending' : 'unpaid';
 
     // 6. Calculate Authoritative Promotions & Discounts (manual code + automatic promos + stacking + usage limits)
-    const userId = req.user?._id || customer.userId || null;
+    // Only trust authenticated req.user._id for user attribution — never client-supplied customer.userId
+    const userId = req.user?._id || null;
     const promoEval = await evaluateCartPromotionsFromDB({
       code: discountCode,
       items: resolvedCouponItems,
@@ -1268,7 +1270,7 @@ export const createOrder = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to create order. Please try again.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'ORDER_CREATE_ERROR'),
     });
   }
 };
@@ -1335,7 +1337,10 @@ export const getAllOrders = async (req, res) => {
 
     const query = {};
     if (status) {
-      query.status = status;
+      const cleanStatus = String(status).trim();
+      if (cleanStatus) {
+        query.status = cleanStatus;
+      }
     }
     if (search) {
       const safeSearch = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1619,7 +1624,7 @@ export const updateOrderStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to update order status.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'ORDER_STATUS_ERROR'),
     });
   }
 };

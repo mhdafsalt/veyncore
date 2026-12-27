@@ -407,20 +407,8 @@ export default function LaunchSale({ initialSales = null, initialNowMs = null })
   const loading = !hasLoaded && !loadError;
 
   return (
-    <section className="all-drops">
+    <section className="all-drops launch-sale">
       <div className="all-drops__container">
-        {/* Collection Header matching All Drops with bottom divider line */}
-        <header className="all-drops__header launch-sale__header">
-          <div className="all-drops__header-title-row">
-            <h1 className="all-drops__title">LAUNCH SALE</h1>
-            {!loading && !loadError && (
-              <span className="all-drops__count-badge">
-                {saleProducts.length} {saleProducts.length === 1 ? 'PRODUCT' : 'PRODUCTS'}
-              </span>
-            )}
-          </div>
-        </header>
-
         {loading ? (
           <ProductGridSkeleton
             count={4}

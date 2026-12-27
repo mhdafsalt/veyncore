@@ -718,7 +718,9 @@ export const assertSafePublicHttpUrl = async (rawUrl) => {
     return { safe: false, message: 'URLs containing embedded credentials are not allowed.' };
   }
 
-  const host = (parsed.hostname || '').toLowerCase();
+  const host = String(parsed.hostname || '')
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
   if (
     !host ||
     host === 'localhost' ||

@@ -10,6 +10,7 @@ import connectDB from './config/db.js';
 import notFoundHandler from './middleware/notFoundHandler.js';
 import errorHandler from './middleware/errorHandler.js';
 import { createCompressionMiddleware } from './utils/responseCache.js';
+import { getSafeErrorMessage, logSecurityEvent } from './utils/securityUtils.js';
 
 const app = express();
 
@@ -36,14 +37,24 @@ app.use(
   })
 );
 
-// Dynamic CORS configuration supporting production domains, Vercel deployments, and local development
-const allowedOrigins = [
-  'https://veyncore.in',
-  'https://www.veyncore.in',
-  'https://veyncorein.vercel.app',
-  'https://veyncore.vercel.app',
-  process.env.CLIENT_URL,
-].filter(Boolean);
+// Dynamic CORS configuration supporting explicitly trusted production origins and local development
+const extraConfiguredOrigins = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter((o) => Boolean(o) && !o.includes('*'));
+
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      'https://veyncore.in',
+      'https://www.veyncore.in',
+      'https://veyncorein.vercel.app',
+      'https://veyncore.vercel.app',
+      process.env.CLIENT_URL ? process.env.CLIENT_URL.trim() : '',
+      ...extraConfiguredOrigins,
+    ].filter(Boolean)
+  )
+);
 
 const devOrigins = [
   'http://localhost:3000',
@@ -58,15 +69,14 @@ const corsOptions = {
     if (!origin) return callback(null, true);
 
     const isProduction = process.env.NODE_ENV === 'production';
-    const isAllowedProd =
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.vercel.app');
+    const isAllowedProd = allowedOrigins.includes(origin);
     const isAllowedDev = !isProduction && devOrigins.includes(origin);
 
     if (isAllowedProd || isAllowedDev) {
       return callback(null, true);
     }
-    const corsError = new Error(`CORS policy violation: Access from origin ${origin} is not allowed.`);
+    logSecurityEvent('warn', 'CORS_ORIGIN_BLOCKED', null, { origin });
+    const corsError = new Error('CORS policy violation: Origin not allowed.');
     corsError.statusCode = 403;
     return callback(corsError);
   },
@@ -93,6 +103,7 @@ app.use(cors(corsOptions));
 // Standard body-parsing middleware (capture rawBody only on webhook paths for HMAC signature verification)
 app.use(
   express.json({
+    limit: '2mb',
     verify: (req, _res, buf) => {
       const url = String(req.originalUrl || req.url || '');
       if (
@@ -105,7 +116,7 @@ app.use(
     },
   })
 );
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Database connection & route-gating middleware (fast-path when already connected)
 app.use(async (req, res, next) => {
@@ -150,22 +161,32 @@ app.use(async (req, res, next) => {
     console.error('[Database Middleware Error]', err.message);
     return res.status(503).json({
       success: false,
-      message: 'Database connection failed. Please ensure MONGODB_URI is properly configured.',
-      error: err.message,
+      message: 'Database connection failed. Service temporarily unavailable.',
+      error: getSafeErrorMessage(err, 'DATABASE_ERROR'),
       database: 'disconnected',
     });
   }
 });
 
 // Static uploads serving for uploaded media assets (safe on read-only serverless filesystems)
+const staticUploadOptions = {
+  dotfiles: 'deny',
+  setHeaders: (res, filePath) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (String(filePath || '').toLowerCase().endsWith('.svg')) {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Content-Disposition', 'attachment');
+    }
+  },
+};
 try {
   const uploadsPath = path.resolve(process.cwd(), 'uploads');
   if (fs.existsSync(uploadsPath)) {
-    app.use('/uploads', express.static(uploadsPath));
+    app.use('/uploads', express.static(uploadsPath, staticUploadOptions));
   }
   const tmpUploadsPath = path.join(os.tmpdir(), 'uploads');
   if (fs.existsSync(tmpUploadsPath)) {
-    app.use('/uploads', express.static(tmpUploadsPath));
+    app.use('/uploads', express.static(tmpUploadsPath, staticUploadOptions));
   }
 } catch (e) {
   // Gracefully ignored on read-only environments
@@ -176,7 +197,7 @@ try {
 app.use((req, res, next) => {
   const url = String(req.originalUrl || req.url || '');
   const isPrivatePath =
-    /^\/(?:api\/)?(?:orders|admin|auth|users|user|webhooks|whatsapp|subscribers|media\/upload)/i.test(url) ||
+    /^\/(?:api\/)?(?:orders|admin|auth|users|user|webhooks|whatsapp|subscribers|upload)/i.test(url) ||
     Boolean(req.headers.authorization || req.headers.cookie);
 
   if (isPrivatePath) {

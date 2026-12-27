@@ -17,10 +17,29 @@ const nextConfig = {
     ],
   },
   async headers() {
+    const isDev = process.env.NODE_ENV !== 'production';
+    const cspDirectives = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      `img-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
+      `media-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
+      "font-src 'self' data: https://fonts.gstatic.com",
+      `connect-src 'self' https://api.veyncore.in https://veyncore.in https://www.veyncore.in https://res.cloudinary.com https://api.cloudinary.com${isDev ? ' http://localhost:5000 http://127.0.0.1:5000 ws://localhost:* ws://127.0.0.1:*' : ''}`,
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+
     return [
       {
         source: '/:path*',
         headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: cspDirectives,
+          },
           {
             key: 'X-Content-Type-Options',
             value: 'nosniff',

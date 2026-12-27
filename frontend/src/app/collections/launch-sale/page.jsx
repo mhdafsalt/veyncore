@@ -74,18 +74,8 @@ export const metadata = {
 function LaunchSaleFallback({ initialSales = null }) {
   const list = Array.isArray(initialSales) ? initialSales.filter((p) => p?.handle || p?.productId) : [];
   return (
-    <div className="all-drops">
+    <div className="all-drops launch-sale">
       <div className="all-drops__container">
-        <div className="all-drops__header launch-sale__header">
-          <div className="all-drops__header-title-row">
-            <h1 className="all-drops__title">LAUNCH SALE</h1>
-            {list.length > 0 && (
-              <span className="all-drops__count-badge">
-                {list.length} {list.length === 1 ? 'PRODUCT' : 'PRODUCTS'}
-              </span>
-            )}
-          </div>
-        </div>
         {list.length > 0 ? (
           <div className="all-drops__grid all-drops__grid--4col all-drops__grid--m2col">
             {list.map((p, idx) => {

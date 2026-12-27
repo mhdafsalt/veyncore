@@ -40,6 +40,57 @@ import {
   invalidateProductRelatedCaches,
 } from '../utils/responseCache.js';
 import {
+  getSafeErrorMessage,
+  logSecurityEvent,
+  pickAllowedFields,
+  timingSafeStringEqual,
+} from '../utils/securityUtils.js';
+
+const PRODUCT_WRITABLE_FIELDS = [
+  'title',
+  'handle',
+  'category',
+  'subCategory',
+  'fit',
+  'price',
+  'comparePrice',
+  'salePrice',
+  'regularPrice',
+  'badge',
+  'images',
+  'thumbnail',
+  'productGif',
+  'productMediaType',
+  'productMedia',
+  'productMediaUrl',
+  'availableSizes',
+  'description',
+  'details',
+  'specs',
+  'shipping',
+  'selectStory',
+  'isObject',
+  'optionalAccessories',
+  'inventoryMode',
+  'hasColorVariants',
+  'stock',
+  'sizeVariants',
+  'colorVariants',
+  'inStock',
+  'publishStatus',
+  'scheduledPublishAt',
+  'scheduledDate',
+  'scheduledTime',
+  'confirmColorConversion',
+  'featured',
+  'newArrival',
+  'measurements',
+  'sizeChartImage',
+  'swipeCategory',
+  'sortOrder',
+  'sku',
+];
+import {
   buildSevenDayNewWindowFilter,
   isWithinNewTagWindow,
   resolveEffectiveProductBadge,
@@ -1247,12 +1298,19 @@ export const getAdminProducts = async (req, res) => {
 
 /**
  * GET / POST /api/products/cron/publish-scheduled
- * Idempotent scheduler endpoint: atomically promotes due scheduled products to published
+ * Idempotent scheduler endpoint: atomically promotes due scheduled products to published.
+ * Fails closed unless authenticated as Admin OR matching timing-safe Bearer CRON_SECRET.
  */
 export const publishScheduledProductsCron = async (req, res) => {
   try {
-    const cronSecret = process.env.CRON_SECRET;
-    if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}` && req.user?.role !== 'admin') {
+    const cronSecret = String(process.env.CRON_SECRET || '').trim();
+    const authHeader = String(req.headers.authorization || '').trim();
+    const isAdminUser = req.user?.role === 'admin';
+    const hasValidCronSecret =
+      Boolean(cronSecret) && timingSafeStringEqual(authHeader, `Bearer ${cronSecret}`);
+
+    if (!isAdminUser && !hasValidCronSecret) {
+      logSecurityEvent('warn', 'UNAUTHORIZED_CRON_ACCESS', req);
       return res.status(401).json({
         success: false,
         message: 'Unauthorized scheduler request.',
@@ -1276,7 +1334,7 @@ export const publishScheduledProductsCron = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Scheduler execution failed.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'SCHEDULER_ERROR'),
     });
   }
 };
@@ -1348,11 +1406,7 @@ export const publishProductNow = async (req, res) => {
  */
 export const createProduct = async (req, res) => {
   try {
-    const data = req.body;
-    delete data._id;
-    delete data.createdAt;
-    delete data.updatedAt;
-    delete data.publishedAt;
+    const data = pickAllowedFields(req.body, PRODUCT_WRITABLE_FIELDS);
 
     if (data.badge === undefined || data.badge === null) {
       data.badge = 'NEW';
@@ -1530,7 +1584,7 @@ export const createProduct = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to create product.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'PRODUCT_CREATE_ERROR'),
     });
   }
 };
@@ -1542,12 +1596,7 @@ export const createProduct = async (req, res) => {
 export const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = { ...req.body };
-    // Never allow product edits to mutate original creation/publication timestamp or immutable identity
-    delete updates._id;
-    delete updates.createdAt;
-    delete updates.updatedAt;
-    delete updates.publishedAt;
+    const updates = pickAllowedFields(req.body, PRODUCT_WRITABLE_FIELDS);
 
     if (updates.title) {
       updates.title = String(updates.title).toUpperCase().trim();
@@ -1850,7 +1899,7 @@ export const updateProduct = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to update product.',
-      error: error.message,
+      error: getSafeErrorMessage(error, 'PRODUCT_UPDATE_ERROR'),
     });
   }
 };

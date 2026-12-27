@@ -7,15 +7,15 @@ node_modules/
 
 # Testing & Coverage
 coverage/
+.cache/
+.vercel/
 
 # Next.js generated files & build outputs
 /frontend/.next/
-/frontend/.next-e2e/
-/frontend/.next-verify/
+/frontend/.next-*/
 /frontend/out/
 .next/
-.next-e2e/
-.next-verify/
+.next-*/
 out/
 build/
 dist/

@@ -1,9 +1,41 @@
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import User from '../models/user.model.js';
+import { logSecurityEvent } from '../utils/securityUtils.js';
+
+const verifyJwtAndLoadUser = async (token) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return { error: 'MISSING_SECRET' };
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+  } catch (err) {
+    return { error: 'INVALID_TOKEN', reason: err?.name || 'JsonWebTokenError' };
+  }
+
+  const userId = decoded?.id ? String(decoded.id).trim() : '';
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
+    return { error: 'INVALID_CLAIMS' };
+  }
+
+  const user = await User.findById(userId).select('-password').lean();
+  if (!user) {
+    return { error: 'USER_NOT_FOUND' };
+  }
+
+  if (user.isActive === false) {
+    return { error: 'ACCOUNT_DISABLED' };
+  }
+
+  return { user };
+};
 
 /**
  * Authentication Middleware
- * Validates JWT from Authorization Bearer header and attaches req.user
+ * Validates JWT from Authorization Bearer header and attaches authoritative DB req.user
  */
 export const authenticate = async (req, res, next) => {
   try {
@@ -11,7 +43,7 @@ export const authenticate = async (req, res, next) => {
     const authHeader = req.headers.authorization;
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
+      token = authHeader.slice(7).trim();
     }
 
     if (!token) {
@@ -22,8 +54,8 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
-    const secret = process.env.JWT_SECRET;
-    if (!secret) {
+    const result = await verifyJwtAndLoadUser(token);
+    if (result.error === 'MISSING_SECRET') {
       console.error('[Auth Middleware] Critical configuration error: JWT_SECRET environment variable is missing.');
       return res.status(500).json({
         success: false,
@@ -31,27 +63,21 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
-    let decoded;
-    try {
-      decoded = jwt.verify(token, secret);
-    } catch (err) {
+    if (result.error) {
       res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      logSecurityEvent('warn', 'INVALID_JWT_ATTEMPT', req, { error: result.error, reason: result.reason });
       return res.status(401).json({
         success: false,
-        message: 'Session expired or invalid. Please sign in again.',
+        message:
+          result.error === 'USER_NOT_FOUND'
+            ? 'The user account associated with this token no longer exists.'
+            : result.error === 'ACCOUNT_DISABLED'
+            ? 'Your account has been disabled. Please contact support.'
+            : 'Session expired or invalid. Please sign in again.',
       });
     }
 
-    const user = await User.findById(decoded.id).select('-password').lean();
-    if (!user) {
-      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
-      return res.status(401).json({
-        success: false,
-        message: 'The user account associated with this token no longer exists.',
-      });
-    }
-
-    req.user = user;
+    req.user = result.user;
     next();
   } catch (error) {
     return res.status(500).json({
@@ -62,9 +88,31 @@ export const authenticate = async (req, res, next) => {
 };
 
 /**
+ * Optional Authentication Middleware
+ * Attaches req.user when a valid Bearer JWT is supplied; silently continues as guest otherwise.
+ */
+export const optionalAuthenticate = async (req, _res, next) => {
+  try {
+    req.user = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token) {
+        const result = await verifyJwtAndLoadUser(token);
+        if (result.user) {
+          req.user = result.user;
+        }
+      }
+    }
+  } catch {
+    req.user = null;
+  }
+  next();
+};
+
+/**
  * Admin Authorization Middleware
- * Strictly enforces that req.user has role === 'admin'
- * Returns 403 Forbidden for unauthorized requests
+ * Strictly enforces that req.user has role === 'admin' from current DB record
  */
 export const requireAdmin = (req, res, next) => {
   if (!req.user) {
@@ -77,6 +125,10 @@ export const requireAdmin = (req, res, next) => {
 
   if (req.user.role !== 'admin') {
     res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    logSecurityEvent('warn', 'UNAUTHORIZED_ADMIN_ACCESS', req, {
+      userId: String(req.user._id || ''),
+      role: req.user.role,
+    });
     return res.status(403).json({
       success: false,
       message: 'Access denied: Administrator privileges required.',
@@ -88,5 +140,6 @@ export const requireAdmin = (req, res, next) => {
 
 export default {
   authenticate,
+  optionalAuthenticate,
   requireAdmin,
 };

@@ -55,10 +55,14 @@ export function AuthProvider({ children }) {
             if (res.ok && data.success && data.user) {
               setUser(data.user);
               localStorage.setItem('veyncore_user', JSON.stringify(data.user));
-            } else if (res.status === 401) {
-              // Token expired or invalid
+            } else if (res.status === 401 || res.status === 403) {
+              // Token expired, invalid, or account disabled
               localStorage.removeItem('veyncore_token');
               localStorage.removeItem('veyncore_user');
+              localStorage.removeItem('token');
+              localStorage.removeItem('authToken');
+              localStorage.removeItem('jwt');
+              sessionStorage.removeItem('token');
               setToken(null);
               setUser(null);
             }
@@ -182,6 +186,10 @@ export function AuthProvider({ children }) {
     try {
       localStorage.removeItem('veyncore_token');
       localStorage.removeItem('veyncore_user');
+      localStorage.removeItem('token');
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('jwt');
+      sessionStorage.removeItem('token');
     } catch (e) {
       console.warn('Could not remove user from localStorage', e);
     }

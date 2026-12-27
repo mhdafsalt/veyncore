@@ -25,17 +25,18 @@ export const trackWhatsAppClick = async (req, res) => {
     const userAgent = req.headers['user-agent'] || '';
 
     const now = new Date();
+    const cleanStr = (val, maxLen = 200) => String(val ?? '').trim().slice(0, maxLen);
     const clickRecord = new WhatsAppClick({
-      productHandle,
-      productTitle,
-      size,
-      price: Number(price) || 0,
-      quantity: Number(quantity) || 1,
-      source,
-      userEmail,
-      userPhone,
-      ip,
-      userAgent,
+      productHandle: cleanStr(productHandle, 140),
+      productTitle: cleanStr(productTitle || 'Product', 200),
+      size: cleanStr(size, 40),
+      price: Math.max(0, Number(price) || 0),
+      quantity: Math.min(100, Math.max(1, Math.floor(Number(quantity) || 1))),
+      source: cleanStr(source || 'product_detail', 60),
+      userEmail: cleanStr(userEmail, 160),
+      userPhone: cleanStr(userPhone, 30),
+      ip: cleanStr(ip, 80),
+      userAgent: cleanStr(userAgent, 300),
       createdAt: now,
       updatedAt: now,
     });
@@ -64,8 +65,8 @@ export const trackWhatsAppClick = async (req, res) => {
 export const getWhatsAppClicks = async (req, res) => {
   try {
     await ensureWhatsAppClickTtlIndex().catch(() => {});
-    const limit = parseInt(req.query.limit, 10) || 50;
-    const page = parseInt(req.query.page, 10) || 1;
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const skip = (page - 1) * limit;
 
     const [totalClicks, clicks] = await Promise.all([

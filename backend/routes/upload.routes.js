@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'path';
 import { authenticate, requireAdmin } from '../middleware/auth.middleware.js';
+import { uploadAdminLimiter } from '../utils/rateLimiters.js';
 import {
   handleSingleUpload,
   handleUnifiedMultiUpload,
@@ -18,6 +19,7 @@ import {
 } from '../controllers/upload.controller.js';
 
 const router = Router();
+router.use(uploadAdminLimiter);
 
 // Memory Storage: buffers files directly in memory (req.file.buffer)
 // Completely avoids writing to read-only filesystems like Vercel (/var/task)
@@ -96,7 +98,7 @@ const fileFilter = (req, file, cb) => {
     return;
   }
 
-  const allowedExts = /jpeg|jpg|png|webp|gif|svg|avif/;
+  const allowedExts = /^(jpeg|jpg|png|webp|gif|svg|avif)$/i;
   if (allowedExts.test(ext) && (mime.startsWith('image/') || mime === 'image/svg+xml')) {
     cb(null, true);
   } else {

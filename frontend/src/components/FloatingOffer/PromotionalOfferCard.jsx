@@ -8,6 +8,7 @@ import {
   shiftHexBrightness,
 } from '@/lib/couponTemplates';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import './PromotionalOfferCard.css';
 
 function copyWithFallback(text, container = null) {
@@ -321,7 +322,7 @@ export default function PromotionalOfferCard({
         <div className="vc-promo-poster__product-card">
           {product.thumbnail ? (
             <Link
-              href={product.url || '/collections/all-drops'}
+              href={sanitizeBannerDestinationPath(product.url) || '/collections/all-drops'}
               className="vc-promo-poster__product-thumb-link"
               onClick={handlePreviewLinkClick}
               tabIndex={previewMode ? -1 : undefined}
@@ -360,7 +361,7 @@ export default function PromotionalOfferCard({
           </div>
 
           <Link
-            href={product.url || '/collections/all-drops'}
+            href={sanitizeBannerDestinationPath(product.url) || '/collections/all-drops'}
             className="vc-promo-poster__cta vc-promo-poster__cta--compact"
             onClick={handlePreviewLinkClick}
             tabIndex={previewMode ? -1 : undefined}
@@ -396,10 +397,10 @@ export default function PromotionalOfferCard({
         </div>
       )}
 
-      {!product && category?.collectionUrl ? (
+      {!product && sanitizeBannerDestinationPath(category?.collectionUrl) ? (
         <div className="vc-promo-poster__cta-wrap">
           <Link
-            href={category.collectionUrl}
+            href={sanitizeBannerDestinationPath(category.collectionUrl)}
             className="vc-promo-poster__cta"
             onClick={handlePreviewLinkClick}
             tabIndex={previewMode ? -1 : undefined}

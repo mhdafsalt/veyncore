@@ -465,7 +465,9 @@ export default async function ProductDetailPage({ params }) {
       {/* Schema.org Product Structured Data */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(productJsonLd).replace(/</g, '\\u003c'),
+        }}
       />
 
       {/* 1. Header with AnnouncementBar, Navbar, MainCategories & SubCategories */}
