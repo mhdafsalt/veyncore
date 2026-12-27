@@ -1,7 +1,7 @@
 /* ==========================================================================
    Dynamic Promotional Banner Section (Immediately After New Arrivals)
-   Consistent 3:4 Portrait Aspect Ratio Across Desktop, Tablet & Mobile
-   Recommended: Desktop 1200 x 1600 px (3:4) · Mobile 900 x 1200 px (3:4)
+   Desktop/Tablet (768px+): Full-Width 1920 x 700 Landscape Aspect Ratio
+   Mobile (<= 767px): Independent 3:4 Portrait Aspect Ratio (900 x 1200)
    ========================================================================== */
 
 .promo-banner-section {
@@ -47,10 +47,9 @@
   position: relative;
   display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 4;
-  min-height: 0;
-  max-height: none;
+  aspect-ratio: 1920 / 700;
+  min-height: 240px;
+  max-height: 760px;
   overflow: hidden;
   background-color: #f3f3f5;
 }
@@ -69,6 +68,14 @@
   height: 100%;
   object-fit: cover;
   object-position: var(--promo-pos-desktop, center center);
+  transform: scale(1);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .promo-banner__card:not(.promo-banner__card--static):hover .promo-banner__img {
+    transform: scale(1.015);
+  }
 }
 
 .promo-banner__scrim {
