@@ -1,0 +1,237 @@
+/* ==========================================================================
+   ESTIMATED DELIVERY TIMELINE (PDP)
+   Minimal VEYNCORE editorial card — desktop, tablet & compact mobile
+   ========================================================================== */
+
+.estimated-delivery {
+  width: 100%;
+  background-color: #ffffff;
+  border: 1px solid #e5e5e5;
+  border-radius: 2px;
+  padding: 18px 20px 18px;
+  margin-bottom: 24px;
+  box-sizing: border-box;
+  --ed-icon-size: 38px;
+  --ed-icon-half: 19px;
+}
+
+.estimated-delivery__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px 14px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.estimated-delivery__heading {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.estimated-delivery__range {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.estimated-delivery__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+}
+
+.estimated-delivery__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+  padding: 0 6px;
+}
+
+/* Dotted / dashed horizontal progress line connecting centers of adjacent stages */
+.estimated-delivery__connector {
+  position: absolute;
+  top: var(--ed-icon-half);
+  left: calc(50% + var(--ed-icon-half) + 6px);
+  right: calc(-50% + var(--ed-icon-half) + 6px);
+  height: 0;
+  border-top: 1.5px dashed #cfcfcf;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.estimated-delivery__icon-wrap {
+  position: relative;
+  z-index: 2;
+  width: var(--ed-icon-size);
+  height: var(--ed-icon-size);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  background-color: #ffffff;
+  border: 1px solid #d4d4d4;
+  color: #111111;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.estimated-delivery__icon-wrap--current {
+  background-color: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.estimated-delivery__icon {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.estimated-delivery__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #111111;
+  line-height: 1.25;
+  margin-bottom: 3px;
+}
+
+.estimated-delivery__date {
+  font-size: 11px;
+  font-weight: 500;
+  color: #717171;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+/* Tablet */
+@media (min-width: 769px) and (max-width: 1024px) {
+  .estimated-delivery {
+    padding: 16px 14px;
+    --ed-icon-size: 34px;
+    --ed-icon-half: 17px;
+  }
+
+  .estimated-delivery__step {
+    padding: 0 4px;
+  }
+
+  .estimated-delivery__icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .estimated-delivery__label {
+    font-size: 11.5px;
+  }
+
+  .estimated-delivery__date {
+    font-size: 10.5px;
+  }
+}
+
+/* Mobile: compact 3-column layout with zero horizontal overflow */
+@media (max-width: 768px) {
+  .estimated-delivery {
+    padding: 14px 12px 15px;
+    margin-bottom: 20px;
+    --ed-icon-size: 32px;
+    --ed-icon-half: 16px;
+  }
+
+  .estimated-delivery__header {
+    padding: 0 2px 11px;
+    margin-bottom: 14px;
+    gap: 8px;
+  }
+
+  .estimated-delivery__heading {
+    font-size: 11px;
+    letter-spacing: 0.09em;
+  }
+
+  .estimated-delivery__range {
+    font-size: 12.5px;
+  }
+
+  .estimated-delivery__step {
+    padding: 0 4px;
+  }
+
+  .estimated-delivery__connector {
+    left: calc(50% + var(--ed-icon-half) + 5px);
+    right: calc(-50% + var(--ed-icon-half) + 5px);
+  }
+
+  .estimated-delivery__icon-wrap {
+    margin-bottom: 8px;
+  }
+
+  .estimated-delivery__icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .estimated-delivery__label {
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+
+  .estimated-delivery__date {
+    font-size: 10.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+}
+
+/* Very small mobile screens (e.g. 320px–359px) */
+@media (max-width: 359px) {
+  .estimated-delivery {
+    padding: 12px 8px 13px;
+    --ed-icon-size: 28px;
+    --ed-icon-half: 14px;
+  }
+
+  .estimated-delivery__header {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .estimated-delivery__connector {
+    left: calc(50% + var(--ed-icon-half) + 3px);
+    right: calc(-50% + var(--ed-icon-half) + 3px);
+  }
+
+  .estimated-delivery__icon {
+    width: 13px;
+    height: 13px;
+  }
+
+  .estimated-delivery__label {
+    font-size: 10.5px;
+  }
+
+  .estimated-delivery__date {
+    font-size: 9.5px;
+    white-space: normal;
+  }
+}

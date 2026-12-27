@@ -54,6 +54,7 @@ import {
   buildProductWithLaunchSale,
 } from '@/lib/launchSaleUtils';
 import '@/components/Common/LaunchSaleCardControls.css';
+import EstimatedDeliveryTimeline from './EstimatedDeliveryTimeline';
 import './ProductDetail.css';
 
 const LEGACY_DEFAULT_DETAILS_SET = new Set([
@@ -191,7 +192,7 @@ const StructuredDescription = ({ text }) => {
 const EMPTY_ARRAY = [];
 
 const PDP_CRITICAL_LAYOUT_CSS = `
-:where(.product-page){width:100%;min-height:100vh;background-color:#ffffff;color:#111111;padding-bottom:20px;}
+:where(.product-page){width:100%;min-height:100vh;background-color:#ffffff;color:#111111;padding-bottom:44px;}
 :where(.product-page__container){max-width:1360px;margin:0 auto;padding:0 24px;box-sizing:border-box;}
 :where(.product-layout){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,0.85fr);gap:56px;align-items:start;padding-top:24px;}
 :where(.product-layout__media,.product-layout__info){width:100%;min-width:0;}
@@ -2043,13 +2044,12 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
     });
   };
 
-  // Accordions & desktop tabs state
+  // Collapsible accordion state: all collapsed by default; single-open on desktop/laptop, multi-open on mobile (<= 768px)
   const [openAccordions, setOpenAccordions] = useState({
-    veynSelects: false,
     description: false,
     shippingReturns: false,
+    veynSelects: false,
   });
-  const [activeTab, setActiveTab] = useState('description'); // 'description' | 'shipping' (Desktop)
 
   // Toast notification for clipboard copy / share
   const [copyToast, setCopyToast] = useState(false);
@@ -2199,10 +2199,25 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   );
 
   const toggleAccordionSection = useCallback((key) => {
-    setOpenAccordions((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+    const isMobileViewport =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 768px)').matches;
+
+    setOpenAccordions((prev) => {
+      if (isMobileViewport) {
+        return {
+          ...prev,
+          [key]: !prev[key],
+        };
+      }
+      const nextOpen = !prev[key];
+      return {
+        description: false,
+        shippingReturns: false,
+        veynSelects: false,
+        [key]: nextOpen,
+      };
+    });
   }, []);
 
   // Get Related Products dynamically from category-matched backend endpoint using shared memory cache
@@ -2988,116 +3003,19 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                 </button>
               </div>
 
-              {/* Collapsible Accordion: What is VEYN-SELECTS / VEYN-OBJECTS? */}
-              <div className="product-accordion">
-                <button
-                  type="button"
-                  className="product-accordion__header"
-                  onClick={() => toggleAccordionSection('veynSelects')}
-                  aria-expanded={openAccordions.veynSelects}
-                >
-                  <span className="product-accordion__title">
-                    {isObject ? 'WHAT IS VEYN-OBJECTS?' : 'WHAT IS VEYN-SELECTS?'}
-                  </span>
-                  <span className={`product-accordion__icon ${openAccordions.veynSelects ? 'product-accordion__icon--open' : ''}`}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </span>
-                </button>
+              {/* Dynamic Estimated Delivery Timeline */}
+              <EstimatedDeliveryTimeline />
 
-                {openAccordions.veynSelects && (
-                  <div className="product-accordion__content">
-                    <p className="product-accordion__text">
-                      {brandStoryText.startsWith('VEYN OBJECTS:') ? (
-                        <>
-                          <strong>VEYN OBJECTS:</strong>
-                          {brandStoryText.slice('VEYN OBJECTS:'.length)}
-                        </>
-                      ) : (
-                        brandStoryText
-                      )}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Product Tabs: Description & Shipping */}
-              <div className="product-tabs">
-                <div className="product-tabs__nav" role="tablist">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'description'}
-                    className={`product-tabs__btn ${activeTab === 'description' ? 'product-tabs__btn--active' : ''}`}
-                    onClick={() => setActiveTab('description')}
-                  >
-                    DESCRIPTION
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'shipping'}
-                    className={`product-tabs__btn ${activeTab === 'shipping' ? 'product-tabs__btn--active' : ''}`}
-                    onClick={() => setActiveTab('shipping')}
-                  >
-                    SHIPPING & RETURN
-                  </button>
-                </div>
-
-                <div className="product-tabs__body">
-                  {activeTab === 'description' && (
-                    <div className="product-tabs__pane">
-                      {product.description && (
-                        <StructuredDescription text={product.description} />
-                      )}
-                      {product.specs && product.specs.length > 0 && (
-                        <div className="product-tabs__specs-grid">
-                          {product.specs.map((item, idx) => (
-                            <div key={idx} className="product-tabs__spec-row">
-                              <span className="product-tabs__spec-key">{item.label}:</span>
-                              <span className="product-tabs__spec-val">{item.value}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {productDetails.length > 0 && (
-                        <ul className="product-tabs__list">
-                          {productDetails.map((item, idx) => (
-                            <li key={idx} className="product-tabs__list-item">
-                              <span className="product-tabs__bullet">&bull;</span>
-                              <span>{item.replace(/^[•\s-]+/, '')}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-
-                  {activeTab === 'shipping' && (
-                    <div className="product-tabs__pane">
-                      <ul className="product-tabs__list" data-testid="pdp-shipping-list-desktop">
-                        {(productShipping || []).map((item, idx) => (
-                          <li key={idx} className="product-tabs__list-item">
-                            <span className="product-tabs__bullet">&bull;</span>
-                            <span>{item.replace(/^[•\s-]+/, '')}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Mobile-Only Stacked Accordions (Matching WHAT IS VEYN-OBJECTS? style) */}
-              <div className="product-mobile-accordions" aria-label="Product Information">
-                {/* DESCRIPTION */}
-                <div className="product-mobile-accordion">
+              {/* Unified Collapsible Accordions (Desktop, Laptop, Tablet & Mobile) */}
+              <div className="product-accordions" aria-label="Product Information" data-testid="pdp-accordions">
+                {/* 1. DESCRIPTION */}
+                <div className="product-accordion-item" data-accordion-key="description">
                   <button
                     type="button"
                     className="product-accordion__header"
                     onClick={() => toggleAccordionSection('description')}
                     aria-expanded={openAccordions.description}
+                    aria-controls="pdp-accordion-description"
                   >
                     <span className="product-accordion__title">DESCRIPTION</span>
                     <span
@@ -3112,46 +3030,56 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </span>
                   </button>
 
-                  {openAccordions.description && (
-                    <div className="product-accordion__content">
-                      {product.description ? (
-                        <StructuredDescription text={product.description} />
-                      ) : productDetails.length === 0 ? (
-                        <p className="product-tabs__description-text">{brandStoryText}</p>
-                      ) : null}
+                  <div
+                    id="pdp-accordion-description"
+                    role="region"
+                    aria-hidden={!openAccordions.description}
+                    className={`product-accordion__panel ${
+                      openAccordions.description ? 'product-accordion__panel--open' : ''
+                    }`}
+                  >
+                    <div className="product-accordion__panel-inner">
+                      <div className="product-accordion__content">
+                        {product.description ? (
+                          <StructuredDescription text={product.description} />
+                        ) : productDetails.length === 0 ? (
+                          <p className="product-tabs__description-text">{brandStoryText}</p>
+                        ) : null}
 
-                      {product.specs && product.specs.length > 0 && (
-                        <div className="product-tabs__specs-grid">
-                          {product.specs.map((item, idx) => (
-                            <div key={idx} className="product-tabs__spec-row">
-                              <span className="product-tabs__spec-key">{item.label}:</span>
-                              <span className="product-tabs__spec-val">{item.value}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                        {product.specs && product.specs.length > 0 && (
+                          <div className="product-tabs__specs-grid">
+                            {product.specs.map((item, idx) => (
+                              <div key={idx} className="product-tabs__spec-row">
+                                <span className="product-tabs__spec-key">{item.label}:</span>
+                                <span className="product-tabs__spec-val">{item.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
-                      {productDetails.length > 0 && (
-                        <ul className="product-tabs__list">
-                          {productDetails.map((item, idx) => (
-                            <li key={idx} className="product-tabs__list-item">
-                              <span className="product-tabs__bullet">&bull;</span>
-                              <span>{item.replace(/^[•\s-]+/, '')}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                        {productDetails.length > 0 && (
+                          <ul className="product-tabs__list">
+                            {productDetails.map((item, idx) => (
+                              <li key={idx} className="product-tabs__list-item">
+                                <span className="product-tabs__bullet">&bull;</span>
+                                <span>{item.replace(/^[•\s-]+/, '')}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
 
-                {/* SHIPPING & RETURN */}
-                <div className="product-mobile-accordion">
+                {/* 2. SHIPPING & RETURN */}
+                <div className="product-accordion-item" data-accordion-key="shippingReturns">
                   <button
                     type="button"
                     className="product-accordion__header"
                     onClick={() => toggleAccordionSection('shippingReturns')}
                     aria-expanded={openAccordions.shippingReturns}
+                    aria-controls="pdp-accordion-shipping"
                   >
                     <span className="product-accordion__title">SHIPPING &amp; RETURN</span>
                     <span
@@ -3166,19 +3094,79 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                     </span>
                   </button>
 
-                  {openAccordions.shippingReturns && (
-                    <div className="product-accordion__content">
-                      <ul className="product-tabs__list" data-testid="pdp-shipping-list-mobile">
-                        {(productShipping || []).map((item, idx) => (
-                          <li key={idx} className="product-tabs__list-item">
-                            <span className="product-tabs__bullet">&bull;</span>
-                            <span>{item.replace(/^[•\s-]+/, '')}</span>
-                          </li>
-                        ))}
-                      </ul>
+                  <div
+                    id="pdp-accordion-shipping"
+                    role="region"
+                    aria-hidden={!openAccordions.shippingReturns}
+                    className={`product-accordion__panel ${
+                      openAccordions.shippingReturns ? 'product-accordion__panel--open' : ''
+                    }`}
+                  >
+                    <div className="product-accordion__panel-inner">
+                      <div className="product-accordion__content">
+                        <ul className="product-tabs__list" data-testid="pdp-shipping-list">
+                          {(productShipping || []).map((item, idx) => (
+                            <li key={idx} className="product-tabs__list-item">
+                              <span className="product-tabs__bullet">&bull;</span>
+                              <span>{item.replace(/^[•\s-]+/, '')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
+
+                {/* 3. WHAT IS VEYN-SELECTS / VEYN-OBJECTS? */}
+                {Boolean(brandStoryText) && (
+                  <div className="product-accordion-item" data-accordion-key="veynSelects">
+                    <button
+                      type="button"
+                      className="product-accordion__header"
+                      onClick={() => toggleAccordionSection('veynSelects')}
+                      aria-expanded={openAccordions.veynSelects}
+                      aria-controls="pdp-accordion-brand"
+                    >
+                      <span className="product-accordion__title">
+                        {isObject ? 'WHAT IS VEYN-OBJECTS?' : 'WHAT IS VEYN-SELECTS?'}
+                      </span>
+                      <span
+                        className={`product-accordion__icon ${
+                          openAccordions.veynSelects ? 'product-accordion__icon--open' : ''
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </span>
+                    </button>
+
+                    <div
+                      id="pdp-accordion-brand"
+                      role="region"
+                      aria-hidden={!openAccordions.veynSelects}
+                      className={`product-accordion__panel ${
+                        openAccordions.veynSelects ? 'product-accordion__panel--open' : ''
+                      }`}
+                    >
+                      <div className="product-accordion__panel-inner">
+                        <div className="product-accordion__content">
+                          <p className="product-accordion__text">
+                            {brandStoryText.startsWith('VEYN OBJECTS:') ? (
+                              <>
+                                <strong>VEYN OBJECTS:</strong>
+                                {brandStoryText.slice('VEYN OBJECTS:'.length)}
+                              </>
+                            ) : (
+                              brandStoryText
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Social Share Strip */}
@@ -3243,45 +3231,6 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* =========================================================
-            FEATURE HIGHLIGHTS BAR
-            ========================================================= */}
-        <div className="product-highlights">
-          <div className="product-highlights__item">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <rect x="1" y="3" width="15" height="13" />
-              <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-              <circle cx="5.5" cy="18.5" r="2.5" />
-              <circle cx="18.5" cy="18.5" r="2.5" />
-            </svg>
-            <div>
-              <h4 className="product-highlights__title">FREE SHIPPING</h4>
-              <p className="product-highlights__desc">Free Shipping in Select Locations</p>
-            </div>
-          </div>
-
-          <div className="product-highlights__item">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <div>
-              <h4 className="product-highlights__title">GUARANTEED CHECKOUT</h4>
-              <p className="product-highlights__desc">100% Encrypted & Safe payments</p>
-            </div>
-          </div>
-
-          <div className="product-highlights__item">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-            <div>
-              <h4 className="product-highlights__title">SUPPORT ONLINE</h4>
-              <p className="product-highlights__desc">Quick help on WhatsApp & Email</p>
             </div>
           </div>
         </div>
