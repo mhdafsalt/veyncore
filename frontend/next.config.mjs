@@ -18,6 +18,9 @@ const nextConfig = {
   },
   async headers() {
     const isDev = process.env.NODE_ENV !== 'production';
+    const isVercel = process.env.VERCEL === '1';
+    const configuredApi = String(process.env.NEXT_PUBLIC_API_URL || '').trim();
+    const allowLocalBackend = isDev || (!isVercel && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(configuredApi));
     const cspDirectives = [
       "default-src 'self'",
       `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
@@ -25,7 +28,7 @@ const nextConfig = {
       `img-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
       `media-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
       "font-src 'self' data: https://fonts.gstatic.com",
-      `connect-src 'self' https://api.veyncore.in https://veyncore.in https://www.veyncore.in https://res.cloudinary.com https://api.cloudinary.com${isDev ? ' http://localhost:5000 http://127.0.0.1:5000 ws://localhost:* ws://127.0.0.1:*' : ''}`,
+      `connect-src 'self' https://api.veyncore.in https://veyncore.in https://www.veyncore.in https://res.cloudinary.com https://api.cloudinary.com${allowLocalBackend ? ' http://localhost:5000 http://127.0.0.1:5000' : ''}${isDev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",

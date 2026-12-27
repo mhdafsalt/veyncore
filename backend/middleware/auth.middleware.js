@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import User from '../models/user.model.js';
+import { connectDB } from '../config/db.js';
 import { logSecurityEvent } from '../utils/securityUtils.js';
 
 const verifyJwtAndLoadUser = async (token) => {
@@ -21,7 +22,20 @@ const verifyJwtAndLoadUser = async (token) => {
     return { error: 'INVALID_CLAIMS' };
   }
 
-  const user = await User.findById(userId).select('-password').lean();
+  if (mongoose.connection.readyState !== 1 && typeof User.findById === 'function' && User.findById.name === 'findById') {
+    await connectDB().catch(() => null);
+  }
+
+  let user;
+  try {
+    user = await User.findById(userId).select('-password').lean();
+  } catch (dbErr) {
+    if (mongoose.connection.readyState !== 1 || /must be connected|topology|selection|timeout|ENOTFOUND|ECONNREFUSED/i.test(String(dbErr?.message || ''))) {
+      return { error: 'DATABASE_UNAVAILABLE' };
+    }
+    throw dbErr;
+  }
+
   if (!user) {
     return { error: 'USER_NOT_FOUND' };
   }
@@ -60,6 +74,15 @@ export const authenticate = async (req, res, next) => {
       return res.status(500).json({
         success: false,
         message: 'Authentication service configuration error. Please contact administrator.',
+      });
+    }
+
+    if (result.error === 'DATABASE_UNAVAILABLE') {
+      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is temporarily unavailable. Please try again shortly.',
+        error: 'DATABASE_UNAVAILABLE',
       });
     }
 

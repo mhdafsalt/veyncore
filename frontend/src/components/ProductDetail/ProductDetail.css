@@ -1466,7 +1466,7 @@
    ========================================================================== */
 .product-accordions {
   border-top: 1px solid #e5e5e5;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
 .product-accordion-item {
@@ -1633,6 +1633,10 @@
 }
 
 @media (max-width: 768px) {
+  .product-accordions {
+    margin-bottom: 12px;
+  }
+
   .product-share {
     gap: 10px 12px;
     flex-wrap: wrap;
@@ -1643,7 +1647,13 @@
    YOU MAY ALSO LIKE: RELATED DENIMS GRID
    ========================================================================== */
 .product-related {
-  margin-top: 48px;
+  margin-top: 30px;
+}
+
+@media (max-width: 768px) {
+  .product-related {
+    margin-top: 22px;
+  }
 }
 
 .product-related__header {

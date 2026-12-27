@@ -63,13 +63,15 @@ const devOrigins = [
   'http://127.0.0.1:3001',
 ];
 
+const VEYNCORE_VERCEL_PREVIEW_RE = /^https:\/\/veyncore(?:-[a-z0-9-]+)*\.vercel\.app$/i;
+
 const corsOptions = {
   origin: (origin, callback) => {
     // Allow server-to-server, mobile app, and CLI health probes (no Origin header)
     if (!origin) return callback(null, true);
 
     const isProduction = process.env.NODE_ENV === 'production';
-    const isAllowedProd = allowedOrigins.includes(origin);
+    const isAllowedProd = allowedOrigins.includes(origin) || VEYNCORE_VERCEL_PREVIEW_RE.test(origin);
     const isAllowedDev = !isProduction && devOrigins.includes(origin);
 
     if (isAllowedProd || isAllowedDev) {

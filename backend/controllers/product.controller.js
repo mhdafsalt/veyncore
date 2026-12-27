@@ -1121,6 +1121,10 @@ export const getProductByHandleOrId = async (req, res) => {
       }
 
       await connectDB();
+      if (mongoose.connection.readyState !== 1) {
+        res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.status(503).end();
+      }
       const headDoc = await findSingleProductByParam(rawParam, { selectFields: HEAD_CHECK_FIELDS });
       const existsPublicly = Boolean(headDoc && isProductPubliclyVisible(headDoc, now));
       setCachedResponse(headCacheKey, existsPublicly ? 'found' : 'missing', 15 * 1000);
@@ -1160,6 +1164,13 @@ export const getProductByHandleOrId = async (req, res) => {
     }
 
     await connectDB();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is temporarily unavailable. Please try again shortly.',
+        error: 'DATABASE_DISCONNECTED',
+      });
+    }
     // Run scheduled-publication sweep non-blocking; isProductPubliclyVisible enforces scheduled timestamps live
     publishDueScheduledProducts(now).catch(() => {});
 
@@ -1264,8 +1275,15 @@ export const getProductByHandleOrId = async (req, res) => {
 export const getAdminProducts = async (req, res) => {
   try {
     await connectDB();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is temporarily unavailable. Please try again shortly.',
+        error: 'DATABASE_DISCONNECTED',
+      });
+    }
     const now = new Date();
-    await publishDueScheduledProducts(now);
+    await publishDueScheduledProducts(now).catch(() => {});
 
     const limitNum = Math.min(500, Math.max(1, parseInt(req.query?.limit, 10) || 250));
     const products = await Product.find({ isDeleted: { $ne: true } })

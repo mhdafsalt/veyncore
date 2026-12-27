@@ -1,4 +1,5 @@
 import dns from 'node:dns';
+import dnsPromises from 'node:dns/promises';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import mongoose from 'mongoose';
@@ -25,6 +26,43 @@ const applyFallbackDNS = () => {
   }
 };
 
+const shouldUseFallbackDnsForError = (err) => {
+  const msg = String(err?.message || err?.code || '');
+  return /querySrv|ECONNREFUSED|ENOTFOUND|ETIMEOUT|ESERVFAIL|EAI_AGAIN|MongoServerSelectionError/i.test(
+    msg
+  );
+};
+
+const extractSrvHostname = (uri = '') => {
+  const match = String(uri || '').match(/^mongodb\+srv:\/\/(?:[^@]+@)?([^/?]+)/i);
+  return match ? match[1].trim() : '';
+};
+
+const probeSrvDnsOrFallback = async (uri) => {
+  if (hasLoopbackOnlyDns()) {
+    applyFallbackDNS();
+    return true;
+  }
+  const srvHost = extractSrvHostname(uri);
+  if (!srvHost) return false;
+
+  let timer;
+  try {
+    await Promise.race([
+      dnsPromises.resolveSrv(`_mongodb._tcp.${srvHost}`),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('SRV_PROBE_ETIMEOUT')), 1200);
+      }),
+    ]);
+    return false;
+  } catch {
+    applyFallbackDNS();
+    return true;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
 dotenv.config();
 dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
 
@@ -32,26 +70,47 @@ dotenv.config({ path: path.resolve(process.cwd(), 'backend/.env') });
 let cached = global.mongoose;
 
 if (!cached) {
-  cached = global.mongoose = { conn: null, promise: null };
+  cached = global.mongoose = { conn: null, promise: null, listenersBound: false };
 }
+
+const bindConnectionListeners = () => {
+  if (cached.listenersBound) return;
+  cached.listenersBound = true;
+
+  mongoose.connection.on('disconnected', () => {
+    cached.conn = null;
+  });
+  mongoose.connection.on('close', () => {
+    cached.conn = null;
+  });
+  mongoose.connection.on('error', () => {
+    if (mongoose.connection.readyState !== 1) {
+      cached.conn = null;
+    }
+  });
+};
 
 /**
  * Connect to MongoDB Atlas using Mongoose with Serverless & Persistent Runtime Optimization
  */
 export const connectDB = async () => {
+  bindConnectionListeners();
+
   // 1. Return existing connection if readyState is 1 (connected)
   if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
   }
 
-  // 2. If connection is already in progress, await the existing promise
+  // 2. If connection is already in progress, await the existing promise safely
   if (cached.promise) {
     try {
       cached.conn = await cached.promise;
-      return cached.conn;
-    } catch (err) {
+      if (mongoose.connection.readyState === 1) {
+        return cached.conn;
+      }
+    } catch {
       cached.promise = null;
-      throw err;
+      cached.conn = null;
     }
   }
 
@@ -86,22 +145,16 @@ export const connectDB = async () => {
 
   const executeConnect = async () => {
     let usedFallbackDns = false;
-    if (!isServerless && uri.startsWith('mongodb+srv://') && hasLoopbackOnlyDns()) {
-      applyFallbackDNS();
-      usedFallbackDns = true;
+    if (!isServerless && uri.startsWith('mongodb+srv://')) {
+      usedFallbackDns = await probeSrvDnsOrFallback(uri);
     }
 
     try {
       return await mongoose.connect(uri, opts);
     } catch (error) {
-      // If querySrv fails due to environment DNS (ECONNREFUSED / ENOTFOUND), retry once with fallback DNS
-      if (
-        !usedFallbackDns &&
-        error.message &&
-        (error.message.includes('querySrv') || error.message.includes('ECONNREFUSED')) &&
-        uri.startsWith('mongodb+srv://')
-      ) {
-        console.warn('[Database] SRV DNS resolution failed. Retrying with fallback DNS...');
+      // Retry once with fallback public DNS on SRV/host DNS failures
+      if (!usedFallbackDns && uri.startsWith('mongodb+srv://') && shouldUseFallbackDnsForError(error)) {
+        console.warn('[Database] SRV/host DNS resolution failed. Retrying with fallback DNS...');
         applyFallbackDNS();
         return await mongoose.connect(uri, opts);
       }

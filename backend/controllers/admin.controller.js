@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+import connectDB from '../config/db.js';
 import User from '../models/user.model.js';
 import Product, { publishDueScheduledProducts } from '../models/product.model.js';
 import WhatsAppClick from '../models/whatsappClick.model.js';
@@ -11,7 +13,16 @@ import Coupon from '../models/coupon.model.js';
  */
 export const getAdminOverview = async (req, res) => {
   try {
-    await publishDueScheduledProducts();
+    await connectDB();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is temporarily unavailable. Please try again shortly.',
+        error: 'DATABASE_DISCONNECTED',
+      });
+    }
+
+    await publishDueScheduledProducts().catch(() => {});
 
     const [
       userStats,
@@ -76,7 +87,7 @@ export const getAdminOverview = async (req, res) => {
       ]).catch(() => []),
       WhatsAppClick.countDocuments().catch(() => 0),
       WhatsAppClick.find().sort({ createdAt: -1 }).limit(10).lean().catch(() => []),
-      User.find().select('-password').sort({ createdAt: -1 }).limit(10).lean(),
+      User.find().select('-password').sort({ createdAt: -1 }).limit(10).lean().catch(() => []),
     ]);
 
     const uRow = userStats[0] || {};
@@ -119,6 +130,14 @@ export const getAdminOverview = async (req, res) => {
  */
 export const getAllUsers = async (req, res) => {
   try {
+    await connectDB();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database connection is temporarily unavailable. Please try again shortly.',
+        error: 'DATABASE_DISCONNECTED',
+      });
+    }
     const limitNum = Math.min(500, Math.max(1, parseInt(req.query?.limit, 10) || 200));
     const users = await User.find()
       .select('-password')
