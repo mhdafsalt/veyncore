@@ -6,6 +6,7 @@ import { uploadAdminLimiter } from '../utils/rateLimiters.js';
 import {
   handleSingleUpload,
   handleUnifiedMultiUpload,
+  handleHeroImageUpload,
   handlePromoImageUpload,
   handleDeletePromoImage,
   handleCloudinarySignature,
@@ -171,6 +172,46 @@ const handleBatchMediaMiddleware = (req, res, next) => {
   });
 };
 
+const HERO_IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB limit exclusively for Hero Section images
+
+const heroImageUpload = multer({
+  storage,
+  limits: {
+    fileSize: HERO_IMAGE_MAX_BYTES,
+  },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase().replace('.', '');
+    const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+    const okExt = /^(jpeg|jpg|png|webp|gif|svg|avif)$/i.test(ext);
+    const okMime = !mime || mime.startsWith('image/') || mime === 'image/svg+xml';
+    if (okExt && okMime) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file type. Only JPG, PNG, WEBP, GIF, SVG, and AVIF images are permitted.'));
+    }
+  },
+});
+
+const handleHeroImageMiddleware = (req, res, next) => {
+  heroImageUpload.single('image')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          success: false,
+          code: 'FILE_TOO_LARGE',
+          message: 'Image size must not exceed 10 MB.',
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_HERO_IMAGE',
+        message: err.message || 'Invalid hero image upload.',
+      });
+    }
+    next();
+  });
+};
+
 const promoImageUpload = multer({
   storage,
   limits: {
@@ -261,6 +302,12 @@ router.post('/verify-gif-url', authenticate, requireAdmin, handleVerifyGifUrl);
  * Safe backend GIF or MP4 URL format & remote header verification (Admin only)
  */
 router.post('/verify-media-url', authenticate, requireAdmin, handleVerifyMediaUrl);
+
+/**
+ * POST /api/upload/hero-image
+ * Validated Hero Section image upload (up to 10 MB, original quality preserved, Admin only)
+ */
+router.post('/hero-image', authenticate, requireAdmin, handleHeroImageMiddleware, handleHeroImageUpload);
 
 /**
  * POST /api/upload/promotion-image

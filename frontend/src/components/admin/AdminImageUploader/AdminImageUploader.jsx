@@ -80,9 +80,19 @@ export default function AdminImageUploader({
   previewObjectFit = 'cover',
   allowReplace = false,
   onUploadComplete = null,
+  uploadContext = '',
+  maxFileSizeBytes = null,
 }) {
   const allowMp4 = Boolean(acceptProductMedia);
   const isRestrictedMedia = Boolean(acceptGifOnly || acceptProductMedia);
+  const isHeroUpload = uploadContext === 'hero';
+  const effectiveMaxImageBytes =
+    Number(maxFileSizeBytes) > 0
+      ? Number(maxFileSizeBytes)
+      : isHeroUpload
+      ? 10 * 1024 * 1024
+      : 15 * 1024 * 1024;
+  const effectiveMaxImageLabel = `${Math.round(effectiveMaxImageBytes / (1024 * 1024))} MB`;
   const resolvedPreviewType = isRestrictedMedia ? getProductMediaType(value, mediaType) : '';
 
   // Modes: 'file' | 'url'
@@ -100,6 +110,7 @@ export default function AdminImageUploader({
   const verifyTimerRef = useRef(null);
   const verifyAbortRef = useRef(null);
   const onValidationRef = useRef(onValidationStateChange);
+  const uploadFileRef = useRef(null);
   onValidationRef.current = onValidationStateChange;
 
   const notifyValidation = useCallback((state) => {
@@ -213,15 +224,26 @@ export default function AdminImageUploader({
         detectedUploadMediaType = 'gif';
       }
     } else {
+      const lowerName = String(file.name || '').toLowerCase();
+      const mime = String(file.type || '').toLowerCase();
+      const hasAllowedExt = /\.(jpe?g|png|webp|gif|svg|avif)$/i.test(lowerName);
+      const isValidImageMime = mime ? mime.startsWith('image/') : hasAllowedExt;
+
       // Check file type
-      if (!file.type.startsWith('image/')) {
+      if (!isValidImageMime || (isHeroUpload && !hasAllowedExt)) {
         setUploadError('Please select a valid image file (JPG, PNG, WEBP, GIF, SVG, AVIF).');
+        if (fileInputRef.current) fileInputRef.current.value = '';
         return;
       }
 
-      // Check file size (max 15MB)
-      if (file.size > 15 * 1024 * 1024) {
-        setUploadError('Image size exceeds 15MB limit. Please choose a smaller file.');
+      // Check file size (10 MB max for Hero Section images; 15 MB default otherwise)
+      if (file.size > effectiveMaxImageBytes) {
+        setUploadError(
+          isHeroUpload
+            ? 'Image size must not exceed 10 MB.'
+            : `Image size exceeds ${effectiveMaxImageLabel} limit. Please choose a smaller file.`
+        );
+        if (fileInputRef.current) fileInputRef.current.value = '';
         return;
       }
     }
@@ -231,10 +253,124 @@ export default function AdminImageUploader({
       setUploadError(null);
       setUploadSuccess(false);
 
+      const token = getAuthToken();
+
+      if (isHeroUpload) {
+        const isGifHero =
+          String(file.name || '').toLowerCase().endsWith('.gif') ||
+          String(file.type || '').toLowerCase() === 'image/gif';
+        let uploadedData = null;
+
+        // Try direct browser-to-Cloudinary upload first so 5 MB - 10 MB Hero images bypass serverless body limits with original quality intact
+        try {
+          const sigRes = await fetch(`${API_BASE_URL}/api/upload/cloudinary-signature`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({
+              originalName: file.name || 'hero-image.jpg',
+              mediaCategory: isGifHero ? 'gif' : 'image',
+              size: file.size,
+              uploadContext: 'hero',
+            }),
+          });
+          const sigJson = await sigRes.json().catch(() => ({}));
+          if (!sigRes.ok) {
+            throw new Error(sigJson.message || 'Server rejected Hero image upload.');
+          }
+
+          if (sigJson?.directUploadSupported && sigJson?.uploadUrl && sigJson?.fields) {
+            const cloudForm = new FormData();
+            Object.entries(sigJson.fields).forEach(([k, v]) => {
+              cloudForm.append(k, String(v));
+            });
+            cloudForm.append('file', file);
+
+            const cloudRes = await fetch(sigJson.uploadUrl, {
+              method: 'POST',
+              body: cloudForm,
+            });
+            const cloudJson = await cloudRes.json().catch(() => ({}));
+            if (!cloudRes.ok || !cloudJson?.secure_url) {
+              const cloudErrMsg = String(cloudJson?.error?.message || '');
+              if (/file size too large/i.test(cloudErrMsg) || /10485760/.test(cloudErrMsg)) {
+                throw new Error('Image size must not exceed 10 MB.');
+              }
+              throw new Error(cloudErrMsg || 'Failed to upload Hero image to cloud storage.');
+            }
+
+            const regRes = await fetch(`${API_BASE_URL}/api/upload/register-cloudinary`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({
+                public_id: cloudJson.public_id,
+                version: cloudJson.version,
+                signature: cloudJson.signature,
+                secure_url: cloudJson.secure_url,
+                format: cloudJson.format,
+                resource_type: cloudJson.resource_type,
+                bytes: cloudJson.bytes,
+                pages: cloudJson.pages,
+                originalName: file.name || 'hero-image.jpg',
+                mediaCategory: isGifHero ? 'gif' : 'image',
+                uploadContext: 'hero',
+              }),
+            });
+            const regJson = await regRes.json().catch(() => ({}));
+            if (!regRes.ok || !regJson?.success || !regJson?.data?.url) {
+              throw new Error(regJson.message || 'Failed to verify uploaded Hero image.');
+            }
+            uploadedData = regJson.data;
+          }
+        } catch (directErr) {
+          // Propagate explicit validation / size errors immediately without falling through
+          if (
+            directErr?.message &&
+            !/Failed to fetch|NetworkError/i.test(directErr.message)
+          ) {
+            throw directErr;
+          }
+        }
+
+        if (!uploadedData) {
+          const heroFormData = new FormData();
+          heroFormData.append('image', file);
+          const heroRes = await fetch(`${API_BASE_URL}/api/upload/hero-image`, {
+            method: 'POST',
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: heroFormData,
+          });
+          const heroJson = await heroRes.json().catch(() => ({}));
+          if (!heroRes.ok || !heroJson?.success || !heroJson?.data?.url) {
+            throw new Error(
+              heroRes.status === 413
+                ? heroJson.message || 'Image size must not exceed 10 MB.'
+                : heroJson.message || 'Server rejected Hero image upload.'
+            );
+          }
+          uploadedData = heroJson.data;
+        }
+
+        setUploadError(null);
+        if (typeof onUploadComplete === 'function') {
+          onUploadComplete(uploadedData.url, uploadedData.mediaType || '');
+        }
+        onChange(uploadedData.url, uploadedData.mediaType || '');
+        setUploadSuccess(true);
+        setTimeout(() => setUploadSuccess(false), 3000);
+        return;
+      }
+
       const formData = new FormData();
       formData.append('image', file);
 
-      const token = getAuthToken();
       const uploadEndpoint = allowMp4
         ? `${API_BASE_URL}/api/upload?productMediaOnly=true`
         : acceptGifOnly
@@ -268,8 +404,8 @@ export default function AdminImageUploader({
         throw new Error(json.message || 'Server rejected file upload.');
       }
     } catch (err) {
-      if (isRestrictedMedia) {
-        setUploadError(err.message || 'Media upload failed. Please check the file and try again.');
+      if (isRestrictedMedia || isHeroUpload) {
+        setUploadError(err.message || 'Image upload failed. Please check the file and try again.');
         if (fileInputRef.current) fileInputRef.current.value = '';
       } else {
         console.warn('[AdminImageUploader] Upload failed, converting to data URI fallback:', err);
@@ -289,6 +425,7 @@ export default function AdminImageUploader({
       setIsUploading(false);
     }
   };
+  uploadFileRef.current = uploadFile;
 
   // Drag and Drop handlers
   const handleDragOver = useCallback((e) => {
@@ -310,10 +447,10 @@ export default function AdminImageUploader({
       setIsDragging(false);
 
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        uploadFile(e.dataTransfer.files[0]);
+        uploadFileRef.current?.(e.dataTransfer.files[0]);
       }
     },
-    [onChange]
+    []
   );
 
   const handleFileChange = (e) => {
@@ -610,7 +747,7 @@ export default function AdminImageUploader({
             ? 'image/gif,.gif,video/mp4,.mp4'
             : acceptGifOnly
             ? 'image/gif,.gif'
-            : 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif'
+            : '.jpg,.jpeg,.png,.webp,.gif,.svg,.avif,image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif'
         }
         className="admin-uploader__file-input"
         onChange={handleFileChange}
@@ -706,7 +843,7 @@ export default function AdminImageUploader({
                     ? 'Drag & drop animated GIF (.gif, Max 15MB) or MP4 video (.mp4, Max 50MB)'
                     : acceptGifOnly
                     ? 'Drag & drop animated GIF (.gif, Max 15MB)'
-                    : 'Drag & drop JPG, PNG, WEBP, GIF, SVG, AVIF (Max 15MB)'}
+                    : `Drag & drop JPG, PNG, WEBP, GIF, SVG, AVIF (Max ${effectiveMaxImageLabel})`}
                 </div>
               </>
             )}

@@ -34,6 +34,8 @@ import {
   logSecurityEvent,
 } from '../utils/securityUtils.js';
 
+export const HERO_IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB (10,485,760 bytes) exclusively for Hero Section images
+
 const verifyRemoteUrlResponse = async (req, res, { allowMp4 = false } = {}) => {
   try {
     const rawUrl = req.body?.url;
@@ -574,12 +576,21 @@ export const handleCloudinarySignature = async (req, res) => {
 
     const originalName = String(req.body?.originalName || 'media').trim();
     const rawCategory = String(req.body?.mediaCategory || 'image').toLowerCase();
+    const uploadContext = String(req.body?.uploadContext || '').trim().toLowerCase();
+    const isHeroContext = uploadContext === 'hero';
     const sourceFormat = String(req.body?.sourceFormat || '').toLowerCase();
     const limitProfile = String(req.body?.limitProfile || 'color').toLowerCase();
     const rawSectionCat = String(req.body?.sectionCategory || '').trim().toLowerCase();
     const size = Number(req.body?.size || 0);
 
-    if (!['image', 'gif', 'mp4'].includes(rawCategory)) {
+    if (isHeroContext) {
+      if (!['image', 'gif'].includes(rawCategory)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid file type for Hero Section image. Only image formats (JPG, PNG, WEBP, GIF, SVG, AVIF) are permitted.',
+        });
+      }
+    } else if (!['image', 'gif', 'mp4'].includes(rawCategory)) {
       return res.status(400).json({
         success: false,
         message: 'Invalid media category for signed upload.',
@@ -604,25 +615,39 @@ export const handleCloudinarySignature = async (req, res) => {
     }
 
     const liveLimits = await getLiveCloudinaryMediaLimits();
-    const limits = resolveUploadLimits(limitProfile, liveLimits);
-    const maxBytes =
-      rawCategory === 'mp4'
-        ? limits.maxVideoBytes
-        : rawCategory === 'gif'
-        ? limits.maxGifBytes
-        : limits.maxImageBytes;
-    if (size > maxBytes) {
-      const sizeMb = (size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
-      const limitLabel =
+    if (isHeroContext) {
+      const heroMaxBytes = Math.min(
+        HERO_IMAGE_MAX_BYTES,
+        Number(liveLimits?.imageMaxBytes) > 0 ? Number(liveLimits.imageMaxBytes) : HERO_IMAGE_MAX_BYTES
+      );
+      if (size > heroMaxBytes) {
+        return res.status(413).json({
+          success: false,
+          code: 'FILE_TOO_LARGE',
+          message: 'Image size must not exceed 10 MB.',
+        });
+      }
+    } else {
+      const limits = resolveUploadLimits(limitProfile, liveLimits);
+      const maxBytes =
         rawCategory === 'mp4'
-          ? limits.videoLimitLabel
+          ? limits.maxVideoBytes
           : rawCategory === 'gif'
-          ? limits.gifLimitLabel
-          : limits.imageLimitLabel;
-      return res.status(400).json({
-        success: false,
-        message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} Cloudinary account limit.`,
-      });
+          ? limits.maxGifBytes
+          : limits.maxImageBytes;
+      if (size > maxBytes) {
+        const sizeMb = (size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
+        const limitLabel =
+          rawCategory === 'mp4'
+            ? limits.videoLimitLabel
+            : rawCategory === 'gif'
+            ? limits.gifLimitLabel
+            : limits.imageLimitLabel;
+        return res.status(400).json({
+          success: false,
+          message: `${originalName} (${sizeMb} MB): Exceeds the ${limitLabel} Cloudinary account limit.`,
+        });
+      }
     }
 
     const rawExt = path.extname(originalName).toLowerCase();
@@ -747,7 +772,17 @@ export const handleRegisterCloudinaryUpload = async (req, res) => {
     const bytes = Number(req.body?.bytes || 0);
     const pages = req.body?.pages ?? null;
     const limitProfile = String(req.body?.limitProfile || 'live').toLowerCase();
+    const uploadContext = String(req.body?.uploadContext || '').trim().toLowerCase();
+    const isHeroContext = uploadContext === 'hero';
     const rawSectionCat = String(req.body?.sectionCategory || '').trim().toLowerCase();
+
+    if (isHeroContext && (!['image', 'gif'].includes(mediaCategory) || resourceType !== 'image')) {
+      await deleteFromCloudinary(publicId, resourceType).catch(() => {});
+      return res.status(400).json({
+        success: false,
+        message: `${originalName}: Invalid Hero Section image asset.`,
+      });
+    }
 
     if (
       (rawSectionCat === 'image' && mediaCategory !== 'image') ||
@@ -763,27 +798,42 @@ export const handleRegisterCloudinaryUpload = async (req, res) => {
     }
 
     const liveLimits = await getLiveCloudinaryMediaLimits();
-    const limits = resolveUploadLimits(limitProfile, liveLimits);
-    const maxAllowedBytes =
-      mediaCategory === 'mp4'
-        ? limits.maxVideoBytes
-        : mediaCategory === 'gif'
-        ? limits.maxGifBytes
-        : limits.maxImageBytes;
-
-    if (bytes > maxAllowedBytes) {
-      await deleteFromCloudinary(publicId, resourceType).catch(() => {});
-      const sizeMb = (bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
-      const limitLabel =
+    if (isHeroContext) {
+      const heroMaxBytes = Math.min(
+        HERO_IMAGE_MAX_BYTES,
+        Number(liveLimits?.imageMaxBytes) > 0 ? Number(liveLimits.imageMaxBytes) : HERO_IMAGE_MAX_BYTES
+      );
+      if (bytes > heroMaxBytes) {
+        await deleteFromCloudinary(publicId, resourceType).catch(() => {});
+        return res.status(413).json({
+          success: false,
+          code: 'FILE_TOO_LARGE',
+          message: 'Image size must not exceed 10 MB.',
+        });
+      }
+    } else {
+      const limits = resolveUploadLimits(limitProfile, liveLimits);
+      const maxAllowedBytes =
         mediaCategory === 'mp4'
-          ? limits.videoLimitLabel
+          ? limits.maxVideoBytes
           : mediaCategory === 'gif'
-          ? limits.gifLimitLabel
-          : limits.imageLimitLabel;
-      return res.status(400).json({
-        success: false,
-        message: `${originalName} (${sizeMb} MB): Exceeds the verified ${limitLabel} Cloudinary upload limit.`,
-      });
+          ? limits.maxGifBytes
+          : limits.maxImageBytes;
+
+      if (bytes > maxAllowedBytes) {
+        await deleteFromCloudinary(publicId, resourceType).catch(() => {});
+        const sizeMb = (bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
+        const limitLabel =
+          mediaCategory === 'mp4'
+            ? limits.videoLimitLabel
+            : mediaCategory === 'gif'
+            ? limits.gifLimitLabel
+            : limits.imageLimitLabel;
+        return res.status(400).json({
+          success: false,
+          message: `${originalName} (${sizeMb} MB): Exceeds the verified ${limitLabel} Cloudinary upload limit.`,
+        });
+      }
     }
 
     const filename = path.basename(secureUrl.split('?')[0]) || `${path.basename(publicId)}.${format}`;
@@ -1073,6 +1123,76 @@ export const deleteUploadedFile = async (req, res) => {
       success: false,
       message: 'Failed to delete file.',
       error: getSafeErrorMessage(error, 'DELETE_MEDIA_ERROR'),
+    });
+  }
+};
+
+/**
+ * POST /api/upload/hero-image
+ * Validates and uploads a Hero Section image (up to 10 MB, original resolution & quality preserved).
+ */
+export const handleHeroImageUpload = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        code: 'NO_FILE',
+        message: 'No hero image file was uploaded.',
+      });
+    }
+
+    if (Number(req.file.size || 0) > HERO_IMAGE_MAX_BYTES) {
+      return res.status(413).json({
+        success: false,
+        code: 'FILE_TOO_LARGE',
+        message: 'Image size must not exceed 10 MB.',
+      });
+    }
+
+    const originalName = req.file.originalname || 'hero-image.jpg';
+    const ext = path.extname(originalName).toLowerCase() || '.jpg';
+    const mime = String(req.file.mimetype || '').toLowerCase();
+
+    const imgCheck = inspectDefaultImageBuffer(req.file);
+    if (!imgCheck.valid) {
+      if (imgCheck.suspicious) {
+        logSecurityEvent('warn', 'SUSPICIOUS_UPLOAD_REJECTED', req, {
+          adminId: String(req.user?._id || ''),
+          filename: originalName,
+          mime,
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_HERO_IMAGE',
+        message: imgCheck.message || 'Invalid or unsafe hero image file.',
+      });
+    }
+
+    const detectedMediaType = imgCheck.detectedType === 'gif' ? 'gif' : '';
+    const mediaCategory = detectedMediaType === 'gif' ? 'gif' : 'image';
+
+    const data = await persistMediaBuffer(req.file, req, {
+      ext,
+      detectedMediaType,
+      mediaCategory,
+      format: ext.replace('.', ''),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: isCloudinaryConfigured()
+        ? 'Hero image uploaded successfully to Cloudinary.'
+        : 'Hero image uploaded successfully.',
+      data,
+    });
+  } catch (error) {
+    console.error('[Upload Controller] Hero image upload error:', error);
+    return res.status(500).json({
+      success: false,
+      code: 'HERO_IMAGE_UPLOAD_ERROR',
+      message: 'Failed to process hero image upload.',
+      error: getSafeErrorMessage(error, 'HERO_IMAGE_UPLOAD_ERROR'),
     });
   }
 };

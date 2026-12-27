@@ -748,13 +748,15 @@ export default function ItemModal({
                   onRemove={() => handleHeroImageFieldChange('desktopImage', '')}
                   aspectRatio="12/5"
                   allowReplace={true}
+                  uploadContext="hero"
+                  maxFileSizeBytes={10 * 1024 * 1024}
                   placeholder={
                     formData.targetSection === 'VEYN-OBJECTS'
                       ? '/images/hero/ObjectHero01.png'
                       : '/images/hero/heroimg01.jpg'
                   }
                   required={!formData.mobileImage && !formData.image}
-                  helpText="Recommended dimensions: 1920 × 800 px (landscape 12:5). Shown on desktop & laptop (1024px+)."
+                  helpText="Recommended dimensions: 1920 × 800 px (landscape 12:5) · Max 10 MB · Original quality preserved."
                 />
               </div>
 
@@ -769,13 +771,15 @@ export default function ItemModal({
                   onRemove={() => handleHeroImageFieldChange('mobileImage', '')}
                   aspectRatio="9/16"
                   allowReplace={true}
+                  uploadContext="hero"
+                  maxFileSizeBytes={10 * 1024 * 1024}
                   placeholder={
                     formData.targetSection === 'VEYN-OBJECTS'
                       ? '/images/hero/ObjectHero01-mobile.png'
                       : '/images/hero/heroimg01-mobile.jpg'
                   }
                   required={false}
-                  helpText="Recommended dimensions: 1080 × 1920 px (portrait 9:16). Shown on mobile (<768px); falls back to Desktop image if left empty."
+                  helpText="Recommended dimensions: 1080 × 1920 px (portrait 9:16) · Max 10 MB · Original quality preserved; falls back to Desktop image if left empty."
                 />
               </div>
 
