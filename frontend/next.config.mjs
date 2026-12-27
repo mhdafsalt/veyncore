@@ -21,6 +21,36 @@ const nextConfig = {
     const isVercel = process.env.VERCEL === '1';
     const configuredApi = String(process.env.NEXT_PUBLIC_API_URL || '').trim();
     const allowLocalBackend = isDev || (!isVercel && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(configuredApi));
+    let configuredApiOrigin = '';
+    if (configuredApi) {
+      try {
+        const parsedApiUrl = new URL(configuredApi);
+        const isLocalOrigin = parsedApiUrl.hostname === 'localhost' || parsedApiUrl.hostname === '127.0.0.1';
+        if (
+          parsedApiUrl.protocol === 'https:' ||
+          (allowLocalBackend && parsedApiUrl.protocol === 'http:' && isLocalOrigin)
+        ) {
+          configuredApiOrigin = parsedApiUrl.origin;
+        }
+      } catch {
+        // Ignore malformed NEXT_PUBLIC_API_URL values
+      }
+    }
+    const connectSrcOrigins = Array.from(
+      new Set(
+        [
+          "'self'",
+          'https://api.veyncore.in',
+          'https://veyncore.in',
+          'https://www.veyncore.in',
+          'https://res.cloudinary.com',
+          'https://api.cloudinary.com',
+          configuredApiOrigin,
+          ...(allowLocalBackend ? ['http://localhost:5000', 'http://127.0.0.1:5000'] : []),
+          ...(isDev ? ['ws://localhost:*', 'ws://127.0.0.1:*'] : []),
+        ].filter(Boolean)
+      )
+    );
     const cspDirectives = [
       "default-src 'self'",
       `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
@@ -28,7 +58,7 @@ const nextConfig = {
       `img-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
       `media-src 'self' data: blob: https:${isDev ? ' http:' : ''}`,
       "font-src 'self' data: https://fonts.gstatic.com",
-      `connect-src 'self' https://api.veyncore.in https://veyncore.in https://www.veyncore.in https://res.cloudinary.com https://api.cloudinary.com${allowLocalBackend ? ' http://localhost:5000 http://127.0.0.1:5000' : ''}${isDev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}`,
+      `connect-src ${connectSrcOrigins.join(' ')}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
