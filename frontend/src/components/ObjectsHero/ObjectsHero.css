@@ -179,10 +179,26 @@
 
 @media (max-width: 767px) {
   .objects-hero__link {
-    height: calc(114vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    height: calc(114svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    min-height: 520px;
-    max-height: 980px;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 9 / 16;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .objects-hero__picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .objects-hero__image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    transition: none;
   }
 
   .objects-hero__indicators {

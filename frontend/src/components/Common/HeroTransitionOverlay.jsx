@@ -43,6 +43,8 @@ export default function HeroTransitionOverlay({ transition }) {
                         media="(max-width: 767px)"
                         srcSet={mobileSources.srcSet || mobileSources.src}
                         sizes={mobileSources.sizes}
+                        width={1080}
+                        height={1920}
                       />
                     )}
                     <img

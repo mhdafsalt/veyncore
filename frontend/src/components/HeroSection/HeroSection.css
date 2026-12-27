@@ -207,13 +207,24 @@
   }
 
   .hero-carousel__card-link {
-    height: calc(114vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    height: calc(114svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 40px) + 34px)));
-    min-height: 520px;
-    max-height: 980px;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 9 / 16;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .hero-carousel__picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
   }
 
   .hero-carousel__card-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
     object-position: center;
   }
 

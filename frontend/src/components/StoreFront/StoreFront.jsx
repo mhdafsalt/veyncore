@@ -38,6 +38,7 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
   initialSubcategories,
   contentContainerRef,
   shellContainerRef,
+  stageContainerRef,
 }) {
   const navSlotRef = useRef(null);
   const [navVisibility, setNavVisibility] = useState({
@@ -53,6 +54,13 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
         : { mainHidden: false, subVisible: false }
     );
   }, [pathname]);
+
+  // Synchronize Hero stage transform with MainCategories hide/restore state (0px white gap, 0 React child re-renders)
+  useLayoutEffect(() => {
+    const stageEl = stageContainerRef?.current;
+    if (!stageEl) return;
+    stageEl.classList.toggle('storefront-scroll-stage--main-hidden', navVisibility.mainHidden);
+  }, [navVisibility.mainHidden, stageContainerRef]);
 
   // Synchronized 3-state scroll + Hero exit IntersectionObserver controller
   useEffect(() => {
@@ -148,7 +156,7 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
       const cssDefaultTotal = window.innerWidth <= 768 ? 124 : window.innerWidth <= 1024 ? 132 : 134;
       const shellEl = shellContainerRef.current;
       if (shellEl && measuredHeaderTotal > 0) {
-        if (Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
+        if (window.innerWidth > 767 && Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
           shellEl.style.setProperty('--storefront-header-height', `${measuredHeaderTotal}px`);
         } else {
           shellEl.style.removeProperty('--storefront-header-height');
@@ -334,6 +342,7 @@ export default function StoreFront({
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
 
   const shellContainerRef = useRef(null);
+  const stageContainerRef = useRef(null);
   const contentContainerRef = useRef(null);
 
   const activeCategory = optimisticCategory || routeCategory;
@@ -470,41 +479,45 @@ export default function StoreFront({
           initialSubcategories={initialSubcategories}
           contentContainerRef={contentContainerRef}
           shellContainerRef={shellContainerRef}
+          stageContainerRef={stageContainerRef}
         />
 
-        {/* 5. Active Storefront Route Content */}
-        <StorefrontProvider value={storefrontContextValue}>
-          <div
-            ref={contentContainerRef}
-            key={routeCategory}
-            className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
-          >
-            {children !== null && children !== undefined
-              ? children
-              : routeCategory === 'VEYN-OBJECTS'
-              ? renderObjects &&
-                renderObjects({
-                  activeSizeCardKey: activeDesktopSizeCardKey,
-                  onSizeCardChange: setActiveDesktopSizeCardKey,
-                  initialHeroSlides:
-                    initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
-                  initialObjectsProducts,
-                  onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-                })
-              : renderSelects &&
-                renderSelects({
-                  initialHeroSlides:
-                    initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
-                  activeSizeCardKey: activeDesktopSizeCardKey,
-                  onSizeCardChange: setActiveDesktopSizeCardKey,
-                  onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
-                  onNewArrivalsReady: handleNewArrivalsReady,
-                })}
-          </div>
-        </StorefrontProvider>
+        {/* Scroll-synchronized Hero + Sections stage (glides up with MainCategories hide, zero white gap) */}
+        <div className="storefront-scroll-stage" ref={stageContainerRef}>
+          {/* 5. Active Storefront Route Content */}
+          <StorefrontProvider value={storefrontContextValue}>
+            <div
+              ref={contentContainerRef}
+              key={routeCategory}
+              className={suppressWrapperFade ? undefined : 'storefront-content-fade'}
+            >
+              {children !== null && children !== undefined
+                ? children
+                : routeCategory === 'VEYN-OBJECTS'
+                ? renderObjects &&
+                  renderObjects({
+                    activeSizeCardKey: activeDesktopSizeCardKey,
+                    onSizeCardChange: setActiveDesktopSizeCardKey,
+                    initialHeroSlides:
+                      initialCategory === 'VEYN-OBJECTS' ? initialHeroSlides : null,
+                    initialObjectsProducts,
+                    onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+                  })
+                : renderSelects &&
+                  renderSelects({
+                    initialHeroSlides:
+                      initialCategory === 'VEYN-SELECTS' ? initialHeroSlides : null,
+                    activeSizeCardKey: activeDesktopSizeCardKey,
+                    onSizeCardChange: setActiveDesktopSizeCardKey,
+                    onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
+                    onNewArrivalsReady: handleNewArrivalsReady,
+                  })}
+            </div>
+          </StorefrontProvider>
 
-        {/* 6. Global Footer (Persistent across / and /veyn-objects) */}
-        <Footer />
+          {/* 6. Global Footer (Persistent across / and /veyn-objects) */}
+          <Footer />
+        </div>
       </div>
     </>
   );
