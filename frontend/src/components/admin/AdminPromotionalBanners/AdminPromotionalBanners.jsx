@@ -157,7 +157,7 @@ export default function AdminPromotionalBanners({
         <div>
           <h1 className="admin-view__title">PROMOTIONAL BANNERS</h1>
           <p className="admin-view__subtitle">
-            Displayed directly after SHOP NEW ARRIVALS on the Homepage. Recommended: Desktop 1920 × 700 px · Mobile 1080 × 1200 px.
+            Displayed directly after SHOP NEW ARRIVALS on the Homepage in 3:4 portrait aspect ratio. Recommended: Desktop 1200 × 1600 px (3:4) · Mobile 900 × 1200 px (3:4).
           </p>
         </div>
         <div className="admin-view__actions">
@@ -258,7 +258,7 @@ export default function AdminPromotionalBanners({
                         <div className="admin-promo-card__placeholder">NO IMAGE</div>
                       )}
                       <span className="admin-promo-card__device-pill">
-                        DESKTOP 1920×700{hasDesktopFallback ? ' · FALLBACK' : ''}
+                        DESKTOP 3:4 · 1200×1600{hasDesktopFallback ? ' · FALLBACK' : ''}
                       </span>
                     </div>
 
@@ -275,7 +275,7 @@ export default function AdminPromotionalBanners({
                         <div className="admin-promo-card__placeholder">NO IMAGE</div>
                       )}
                       <span className="admin-promo-card__device-pill">
-                        MOBILE 1080×1200{hasMobileFallback ? ' · AUTO' : ''}
+                        MOBILE 3:4 · 900×1200{hasMobileFallback ? ' · AUTO' : ''}
                       </span>
                     </div>
                   </div>

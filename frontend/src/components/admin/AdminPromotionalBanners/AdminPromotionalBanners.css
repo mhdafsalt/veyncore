@@ -67,7 +67,7 @@
 
 .admin-promo-card__dual-previews {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(0, 0.9fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   align-items: stretch;
 }
@@ -81,12 +81,11 @@
 }
 
 .admin-promo-card__slot--desktop {
-  aspect-ratio: 1920 / 700;
-  align-self: center;
+  aspect-ratio: 3 / 4;
 }
 
 .admin-promo-card__slot--mobile {
-  aspect-ratio: 1080 / 1200;
+  aspect-ratio: 3 / 4;
 }
 
 .admin-promo-card__img {
@@ -419,13 +418,15 @@
 }
 
 .admin-promo-preview-stage--desktop {
-  aspect-ratio: 1920 / 700;
+  max-width: 300px;
+  width: 100%;
+  aspect-ratio: 3 / 4;
 }
 
 .admin-promo-preview-stage--mobile {
-  max-width: 280px;
+  max-width: 260px;
   width: 100%;
-  aspect-ratio: 1080 / 1200;
+  aspect-ratio: 3 / 4;
 }
 
 .admin-promo-preview-stage__img {

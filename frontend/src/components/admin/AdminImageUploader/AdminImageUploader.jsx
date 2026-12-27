@@ -869,10 +869,15 @@ export default function AdminImageUploader({
         <div className="admin-uploader__preview-wrapper">
           <div
             className={`admin-uploader__preview-img-container ${
-              aspectRatio === '9/16' ? 'admin-uploader__preview-img-container--portrait' : ''
+              aspectRatio === '9/16' || aspectRatio === '3/4'
+                ? 'admin-uploader__preview-img-container--portrait'
+                : ''
             }`}
             style={
-              aspectRatio && aspectRatio !== 'auto' && aspectRatio !== '9/16'
+              aspectRatio &&
+              aspectRatio !== 'auto' &&
+              aspectRatio !== '9/16' &&
+              aspectRatio !== '3/4'
                 ? { aspectRatio }
                 : undefined
             }
@@ -902,7 +907,11 @@ export default function AdminImageUploader({
                 src={value}
                 alt={isRestrictedMedia ? 'Product Media Preview' : 'Preview'}
                 className={`admin-uploader__preview-img ${
-                  aspectRatio === '9/16' ? 'admin-uploader__preview-img--portrait' : ''
+                  aspectRatio === '9/16'
+                    ? 'admin-uploader__preview-img--portrait'
+                    : aspectRatio === '3/4'
+                    ? 'admin-uploader__preview-img--portrait-3-4'
+                    : ''
                 }`}
                 style={previewObjectFit && previewObjectFit !== 'cover' ? { objectFit: previewObjectFit } : undefined}
                 onError={(e) => {

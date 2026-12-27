@@ -1,7 +1,7 @@
 /* ==========================================================================
    Dynamic Promotional Banner Section (Immediately After New Arrivals)
-   Desktop/Tablet (768px+): Full-Width 1920 x 700 Landscape Aspect Ratio
-   Mobile (<= 767px): Independent 1080 x 1200 Portrait Aspect Ratio
+   Consistent 3:4 Portrait Aspect Ratio Across Desktop, Tablet & Mobile
+   Recommended: Desktop 1200 x 1600 px (3:4) · Mobile 900 x 1200 px (3:4)
    ========================================================================== */
 
 .promo-banner-section {
@@ -47,9 +47,10 @@
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 1920 / 700;
-  min-height: 240px;
-  max-height: 760px;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  min-height: 0;
+  max-height: none;
   overflow: hidden;
   background-color: #f3f3f5;
 }
@@ -68,14 +69,6 @@
   height: 100%;
   object-fit: cover;
   object-position: var(--promo-pos-desktop, center center);
-  transform: scale(1);
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .promo-banner__card:not(.promo-banner__card--static):hover .promo-banner__img {
-    transform: scale(1.015);
-  }
 }
 
 .promo-banner__scrim {
@@ -166,7 +159,7 @@
   }
 }
 
-/* Mobile: Independent 1080 x 1200 Portrait Framing */
+/* Mobile: 3:4 Portrait Framing (900 x 1200) */
 @media (max-width: 767px) {
   .promo-banner-section {
     margin: 8px 0 20px;
@@ -177,9 +170,9 @@
   }
 
   .promo-banner__frame {
-    aspect-ratio: 1080 / 1200;
+    aspect-ratio: 3 / 4;
     min-height: 0;
-    max-height: 82svh;
+    max-height: none;
   }
 
   .promo-banner__img {

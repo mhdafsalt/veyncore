@@ -358,7 +358,7 @@ export default function PromoBannerModal({
               {isEdit ? 'EDIT PROMOTIONAL BANNER' : 'ADD PROMOTIONAL BANNER'}
             </h2>
             <p className="admin-promo-modal__subtitle">
-              Appears after SHOP NEW ARRIVALS on the homepage with independent Desktop &amp; Mobile artwork.
+              Appears after SHOP NEW ARRIVALS on the homepage in 3:4 portrait aspect ratio (Desktop 1200×1600 · Mobile 900×1200).
             </p>
           </div>
           <button
@@ -543,20 +543,20 @@ export default function PromoBannerModal({
             {/* B. DESKTOP IMAGE */}
             <fieldset className="admin-promo-section-card">
               <legend className="admin-promo-section-card__legend">
-                B. DESKTOP IMAGE · RECOMMENDED 1920 × 700 PX
+                B. DESKTOP IMAGE · 3:4 PORTRAIT (1200 × 1600 PX)
               </legend>
 
               <AdminImageUploader
-                label="DESKTOP CAMPAIGN ARTWORK"
+                label="DESKTOP CAMPAIGN ARTWORK (3:4)"
                 value={formData.desktopImage}
                 onChange={(url) => handleImageFieldChange('desktopImage', url)}
                 onUploadComplete={handleUploadComplete}
                 onRemove={() => handleImageFieldChange('desktopImage', '')}
-                aspectRatio="1920/700"
+                aspectRatio="3/4"
                 allowReplace={true}
-                previewBadgeText="DESKTOP 1920×700"
+                previewBadgeText="DESKTOP 3:4 · 1200×1600"
                 placeholder="https://... or /images/..."
-                helpText="Recommended dimensions: 1920 × 700 px (landscape). Shown on Desktop & Tablet (768px+)."
+                helpText="Required 3:4 portrait aspect ratio (e.g. 1200 × 1600 px). Shown on Desktop & Tablet (768px+)."
               />
 
               <div className="admin-form-group admin-promo-modal__position-group">
@@ -583,20 +583,20 @@ export default function PromoBannerModal({
             {/* C. MOBILE IMAGE */}
             <fieldset className="admin-promo-section-card">
               <legend className="admin-promo-section-card__legend">
-                C. MOBILE IMAGE · RECOMMENDED 1080 × 1200 PX
+                C. MOBILE IMAGE · 3:4 PORTRAIT (900 × 1200 PX)
               </legend>
 
               <AdminImageUploader
-                label="MOBILE CAMPAIGN ARTWORK"
+                label="MOBILE CAMPAIGN ARTWORK (3:4)"
                 value={formData.mobileImage}
                 onChange={(url) => handleImageFieldChange('mobileImage', url)}
                 onUploadComplete={handleUploadComplete}
                 onRemove={() => handleImageFieldChange('mobileImage', '')}
-                aspectRatio="1080/1200"
+                aspectRatio="3/4"
                 allowReplace={true}
-                previewBadgeText="MOBILE 1080×1200"
+                previewBadgeText="MOBILE 3:4 · 900×1200"
                 placeholder="https://... or /images/..."
-                helpText="Recommended dimensions: 1080 × 1200 px (portrait). Shown on Mobile (<768px); falls back to Desktop image if omitted."
+                helpText="Required 3:4 portrait aspect ratio (e.g. 900 × 1200 px). Shown on Mobile (<768px); falls back to Desktop image if omitted."
               />
 
               <div className="admin-form-group admin-promo-modal__position-group">
@@ -633,7 +633,7 @@ export default function PromoBannerModal({
                       }`}
                       onClick={() => setPreviewDevice('desktop')}
                     >
-                      Desktop (1920×700)
+                      Desktop 3:4 (1200×1600)
                     </button>
                     <button
                       type="button"
@@ -642,7 +642,7 @@ export default function PromoBannerModal({
                       }`}
                       onClick={() => setPreviewDevice('mobile')}
                     >
-                      Mobile (1080×1200)
+                      Mobile 3:4 (900×1200)
                     </button>
                   </div>
                 </div>

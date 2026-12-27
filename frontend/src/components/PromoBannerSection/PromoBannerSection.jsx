@@ -78,7 +78,7 @@ function PromoBannerCard({ banner, index }) {
             media="(max-width: 767px)"
             srcSet={mobileSources.srcSet || mobileSources.src}
             sizes={mobileSources.sizes}
-            width={1080}
+            width={900}
             height={1200}
           />
         )}
@@ -88,8 +88,8 @@ function PromoBannerCard({ banner, index }) {
           sizes={desktopSources.sizes}
           alt={altLabel}
           className="promo-banner__img"
-          width={1920}
-          height={700}
+          width={1200}
+          height={1600}
           loading="lazy"
           decoding="async"
           fetchPriority="low"
