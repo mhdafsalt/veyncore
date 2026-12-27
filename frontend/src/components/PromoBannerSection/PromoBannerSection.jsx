@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { API_BASE_URL } from '@/lib/constants';
 import {
+  PROMO_BANNERS_UPDATED_EVENT,
   getCachedPromotionalBanners,
   seedPromotionalBannersCache,
   normalizePromotionalBannersList,
+  arePromotionalBannerListsEqual,
+  fetchPromotionalBannersCached,
   getPromoBannerResponsiveImageSources,
 } from '@/lib/siteContentCache';
 import {
@@ -16,10 +18,43 @@ import {
 import './PromoBannerSection.css';
 
 function PromoBannerCard({ banner, index }) {
-  const { desktopSources, mobileSources, hasIndependentMobile } =
+  const { desktopUrl, mobileUrl, desktopSources, mobileSources, hasIndependentMobile } =
     getPromoBannerResponsiveImageSources(banner);
 
-  if (!desktopSources?.src) return null;
+  const [failedState, setFailedState] = useState({
+    key: '',
+    mobileFallbackFailed: false,
+    allFailed: false,
+  });
+
+  const mediaKey = `${desktopUrl}|${mobileUrl}`;
+  const isMobileErrored = failedState.key === mediaKey && failedState.mobileFallbackFailed;
+  const isCardErrored = failedState.key === mediaKey && failedState.allFailed;
+
+  if (!desktopSources?.src || isCardErrored) return null;
+
+  const useMobileSource = Boolean(hasIndependentMobile && !isMobileErrored);
+
+  const handleImageError = () => {
+    if (
+      useMobileSource &&
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(max-width: 767px)').matches
+    ) {
+      setFailedState({
+        key: mediaKey,
+        mobileFallbackFailed: true,
+        allFailed: false,
+      });
+      return;
+    }
+    setFailedState({
+      key: mediaKey,
+      mobileFallbackFailed: isMobileErrored,
+      allFailed: true,
+    });
+  };
 
   const heading = String(banner.heading || '').trim();
   const description = String(banner.description || '').trim();
@@ -38,11 +73,13 @@ function PromoBannerCard({ banner, index }) {
       }}
     >
       <picture className="promo-banner__picture">
-        {hasIndependentMobile && (
+        {useMobileSource && (
           <source
             media="(max-width: 767px)"
             srcSet={mobileSources.srcSet || mobileSources.src}
             sizes={mobileSources.sizes}
+            width={1080}
+            height={1200}
           />
         )}
         <img
@@ -57,6 +94,7 @@ function PromoBannerCard({ banner, index }) {
           decoding="async"
           fetchPriority="low"
           draggable={false}
+          onError={handleImageError}
         />
       </picture>
 
@@ -129,10 +167,18 @@ export default function PromoBannerSection({
     return [];
   });
 
+  // Seed non-empty SSR payloads without ever allowing stale or empty SSR props to wipe fresher API state
   useEffect(() => {
-    if (Array.isArray(initialBanners)) {
-      seedPromotionalBannersCache(initialBanners);
-      setBanners(normalizePromotionalBannersList(initialBanners, { activeOnly: true }));
+    if (Array.isArray(initialBanners) && initialBanners.length > 0) {
+      seedPromotionalBannersCache(initialBanners, { source: 'ssr' });
+      const verified = getCachedPromotionalBanners({
+        activeOnly: true,
+        requireApiVerified: true,
+      });
+      if (!verified) {
+        const nextSsr = normalizePromotionalBannersList(initialBanners, { activeOnly: true });
+        setBanners((prev) => (arePromotionalBannerListsEqual(prev, nextSsr) ? prev : nextSsr));
+      }
     }
   }, [initialBanners]);
 
@@ -150,7 +196,7 @@ export default function PromoBannerSection({
           observer.disconnect();
         }
       },
-      { rootMargin: '400px 0px' }
+      { rootMargin: '600px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -158,40 +204,64 @@ export default function PromoBannerSection({
 
   const shouldFetch = canFetch || inView;
 
+  const syncBannersFromApi = useCallback(async ({ forceRefresh = false, signal = null } = {}) => {
+    try {
+      const latest = await fetchPromotionalBannersCached({
+        activeOnly: true,
+        forceRefresh,
+        signal,
+      });
+      if (Array.isArray(latest)) {
+        setBanners((prev) => (arePromotionalBannerListsEqual(prev, latest) ? prev : latest));
+      }
+    } catch {
+      // Preserve currently rendered valid banners on transient abort/network errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!shouldFetch) return undefined;
 
-    const cached = getCachedPromotionalBanners({ activeOnly: true });
-    if (Array.isArray(cached)) {
-      setBanners(cached);
-      return undefined;
+    const controller = new AbortController();
+    const verified = getCachedPromotionalBanners({
+      activeOnly: true,
+      requireApiVerified: true,
+    });
+    if (Array.isArray(verified)) {
+      setBanners((prev) => (arePromotionalBannerListsEqual(prev, verified) ? prev : verified));
+    } else {
+      syncBannersFromApi({ signal: controller.signal });
     }
 
-    let isMounted = true;
-    const controller = new AbortController();
+    return () => controller.abort();
+  }, [shouldFetch, syncBannersFromApi]);
 
-    const fetchPromotionalBanners = async () => {
+  // Cross-tab & in-tab live refresh when Admin updates, activates, or deactivates banners
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const handleLiveUpdate = () => {
+      syncBannersFromApi({ forceRefresh: true });
+    };
+
+    window.addEventListener(PROMO_BANNERS_UPDATED_EVENT, handleLiveUpdate);
+    let channel = null;
+    if (typeof window.BroadcastChannel === 'function') {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/content/promotionalBanners`, {
-          signal: controller.signal,
-          headers: { Accept: 'application/json' },
-        });
-        const json = await res.json();
-        if (isMounted && res.ok && json?.success && Array.isArray(json.data)) {
-          seedPromotionalBannersCache(json.data);
-          setBanners(normalizePromotionalBannersList(json.data, { activeOnly: true }));
-        }
-      } catch {
-        // Preserve current banners on transient errors
+        channel = new window.BroadcastChannel('veyncore_promobanners_sync');
+        channel.onmessage = handleLiveUpdate;
+      } catch {}
+    }
+
+    return () => {
+      window.removeEventListener(PROMO_BANNERS_UPDATED_EVENT, handleLiveUpdate);
+      if (channel) {
+        try {
+          channel.close();
+        } catch {}
       }
     };
-
-    fetchPromotionalBanners();
-    return () => {
-      isMounted = false;
-      controller.abort();
-    };
-  }, [shouldFetch]);
+  }, [syncBannersFromApi]);
 
   if (!banners || banners.length === 0) {
     return (

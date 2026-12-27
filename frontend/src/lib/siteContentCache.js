@@ -16,7 +16,21 @@ const CONTENT_CACHE_TTL_MS = 60 * 1000;
 const heroSlidesCacheBySection = new Map();
 const bottomBannerCacheBySection = new Map();
 let promotionalBannersCacheEntry = null;
+let promotionalBannersInFlightPromise = null;
 let heroSlidesInFlightPromise = null;
+
+const PROMO_BANNERS_VERSION_KEY = 'veyncore_promobanners_version';
+const PROMO_BANNERS_SYNC_CHANNEL = 'veyncore_promobanners_sync';
+export const PROMO_BANNERS_UPDATED_EVENT = 'veyncore:promobanners-updated';
+
+function getStoredPromoBannersVersion() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(PROMO_BANNERS_VERSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
 export function normalizePromotionalBannersList(rawList = [], { activeOnly = false } = {}) {
   if (!Array.isArray(rawList) || rawList.length === 0) return [];
@@ -37,29 +51,184 @@ export function normalizePromotionalBannersList(rawList = [], { activeOnly = fal
     : sorted;
 }
 
-export function seedPromotionalBannersCache(list = []) {
+export function arePromotionalBannerListsEqual(a = [], b = []) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i]?.id !== b[i]?.id ||
+      a[i]?.desktopImage !== b[i]?.desktopImage ||
+      a[i]?.mobileImage !== b[i]?.mobileImage ||
+      a[i]?.heading !== b[i]?.heading ||
+      a[i]?.description !== b[i]?.description ||
+      a[i]?.buttonText !== b[i]?.buttonText ||
+      a[i]?.buttonLink !== b[i]?.buttonLink ||
+      a[i]?.desktopPosition !== b[i]?.desktopPosition ||
+      a[i]?.mobilePosition !== b[i]?.mobilePosition ||
+      a[i]?.isActive !== b[i]?.isActive ||
+      a[i]?.displayOrder !== b[i]?.displayOrder
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function seedPromotionalBannersCache(list = [], { source = 'ssr' } = {}) {
   if (typeof window === 'undefined' || !Array.isArray(list)) return;
   const normalized = normalizePromotionalBannersList(list);
-  const nextKey = JSON.stringify(normalized);
+  const storedVersion = getStoredPromoBannersVersion();
+
+  // Never poison cache with an empty SSR fallback (e.g. cold-start timeout / stale ISR build)
+  if (source === 'ssr' && normalized.length === 0) return;
+
+  // Never let potentially stale ISR/SSR props overwrite fresher verified API/Admin cache
+  if (
+    source === 'ssr' &&
+    promotionalBannersCacheEntry &&
+    promotionalBannersCacheEntry.source === 'api' &&
+    Date.now() - promotionalBannersCacheEntry.timestamp <= CONTENT_CACHE_TTL_MS &&
+    (!storedVersion || promotionalBannersCacheEntry.versionKey === storedVersion)
+  ) {
+    return;
+  }
+
+  const resolvedVersion = source === 'api' ? storedVersion : '';
   const prevKey = promotionalBannersCacheEntry ? JSON.stringify(promotionalBannersCacheEntry.data) : '';
-  if (!promotionalBannersCacheEntry || prevKey !== nextKey) {
+  const nextKey = JSON.stringify(normalized);
+
+  if (
+    !promotionalBannersCacheEntry ||
+    prevKey !== nextKey ||
+    (source === 'api' && promotionalBannersCacheEntry.source !== 'api') ||
+    promotionalBannersCacheEntry.versionKey !== resolvedVersion
+  ) {
     promotionalBannersCacheEntry = {
       data: normalized,
       timestamp: Date.now(),
+      source,
+      versionKey: resolvedVersion,
     };
   }
 }
 
 export function invalidatePromotionalBannersCache() {
   promotionalBannersCacheEntry = null;
+  promotionalBannersInFlightPromise = null;
+
+  if (typeof window !== 'undefined') {
+    const nextVersion = String(Date.now());
+    try {
+      window.localStorage.setItem(PROMO_BANNERS_VERSION_KEY, nextVersion);
+    } catch {}
+    try {
+      window.dispatchEvent(
+        new CustomEvent(PROMO_BANNERS_UPDATED_EVENT, { detail: { version: nextVersion } })
+      );
+    } catch {}
+    if (typeof window.BroadcastChannel === 'function') {
+      try {
+        const ch = new window.BroadcastChannel(PROMO_BANNERS_SYNC_CHANNEL);
+        ch.postMessage({ version: nextVersion });
+        ch.close();
+      } catch {}
+    }
+  }
 }
 
-export function getCachedPromotionalBanners({ activeOnly = false } = {}) {
+export function getCachedPromotionalBanners({
+  activeOnly = false,
+  requireApiVerified = false,
+} = {}) {
   if (!promotionalBannersCacheEntry) return null;
   if (Date.now() - promotionalBannersCacheEntry.timestamp > CONTENT_CACHE_TTL_MS) return null;
-  return activeOnly
+  if (requireApiVerified && promotionalBannersCacheEntry.source !== 'api') return null;
+
+  const storedVersion = getStoredPromoBannersVersion();
+  if (storedVersion && promotionalBannersCacheEntry.versionKey !== storedVersion) {
+    return null;
+  }
+
+  const result = activeOnly
     ? normalizePromotionalBannersList(promotionalBannersCacheEntry.data, { activeOnly: true })
     : promotionalBannersCacheEntry.data;
+
+  // Never treat an unverified empty entry as an authoritative negative cache hit
+  if (!requireApiVerified && promotionalBannersCacheEntry.source !== 'api' && result.length === 0) {
+    return null;
+  }
+  return result;
+}
+
+export async function fetchPromotionalBannersCached({
+  activeOnly = true,
+  forceRefresh = false,
+  signal = null,
+} = {}) {
+  const storedVersion = getStoredPromoBannersVersion();
+
+  if (!forceRefresh) {
+    const verified = getCachedPromotionalBanners({ activeOnly, requireApiVerified: true });
+    if (Array.isArray(verified)) {
+      return verified;
+    }
+  }
+
+  if (!forceRefresh && promotionalBannersInFlightPromise) {
+    const raw = await awaitWithCallerSignal(promotionalBannersInFlightPromise, signal);
+    if (!Array.isArray(raw)) return null;
+    return normalizePromotionalBannersList(raw, { activeOnly });
+  }
+
+  const bypassBrowserHttpCache = forceRefresh || Boolean(storedVersion);
+  const querySuffix = activeOnly
+    ? '/api/content/promotionalBanners?activeOnly=true'
+    : '/api/content/promotionalBanners';
+  const urls = [`${API_BASE_URL}${querySuffix}`];
+  if (API_BASE_URL !== 'https://api.veyncore.in') {
+    urls.push(`https://api.veyncore.in${querySuffix}`);
+  }
+
+  const runPromise = (async () => {
+    for (const url of urls) {
+      const attemptCtrl = new AbortController();
+      const timeoutId = setTimeout(() => attemptCtrl.abort(), 8000);
+      try {
+        const res = await fetch(url, {
+          ...(bypassBrowserHttpCache ? { cache: 'no-store' } : {}),
+          signal: attemptCtrl.signal,
+          headers: { Accept: 'application/json' },
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) continue;
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          const normalized = normalizePromotionalBannersList(json.data);
+          promotionalBannersCacheEntry = {
+            data: normalized,
+            timestamp: Date.now(),
+            source: 'api',
+            versionKey: getStoredPromoBannersVersion(),
+          };
+          return normalized;
+        }
+      } catch {
+        clearTimeout(timeoutId);
+      }
+    }
+    return null;
+  })();
+
+  promotionalBannersInFlightPromise = runPromise;
+  try {
+    const raw = await awaitWithCallerSignal(runPromise, signal);
+    if (!Array.isArray(raw)) return null;
+    return normalizePromotionalBannersList(raw, { activeOnly });
+  } finally {
+    if (promotionalBannersInFlightPromise === runPromise) {
+      promotionalBannersInFlightPromise = null;
+    }
+  }
 }
 
 export function getPromoBannerResponsiveImageSources(banner) {

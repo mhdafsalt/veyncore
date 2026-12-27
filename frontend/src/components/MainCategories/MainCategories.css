@@ -161,28 +161,30 @@
   will-change: transform;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+  transition: transform 0.28s cubic-bezier(0.25, 0.1, 0.25, 1),
               visibility 0s linear 0s;
 }
 
+.storefront-shell--main-hidden .main-categories--in-slot,
 .main-categories--in-slot.main-categories--hidden {
   transform: translate3d(0, -100%, 0);
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-              visibility 0s linear 0.32s;
+  transition: transform 0.28s cubic-bezier(0.25, 0.1, 0.25, 1),
+              visibility 0s linear 0.28s;
 }
 
-/* Synchronized StoreFront stage shift so Hero glides up cleanly into freed nav space (0px white gap) */
+/* Synchronized StoreFront stage shift (pure compositor transform, zero margin/height reflow) */
 .storefront-scroll-stage {
   position: relative;
   transform: translate3d(0, 0, 0);
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+  will-change: transform;
+  transition: transform 0.28s cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
-.storefront-scroll-stage--main-hidden {
+.storefront-shell--main-hidden .storefront-scroll-stage {
   transform: translate3d(0, calc(-1 * var(--maincat-height, 44px)), 0);
-  margin-bottom: calc(-1 * var(--maincat-height, 44px));
 }
 
 @media (prefers-reduced-motion: reduce) {

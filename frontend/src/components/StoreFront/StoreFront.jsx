@@ -38,7 +38,6 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
   initialSubcategories,
   contentContainerRef,
   shellContainerRef,
-  stageContainerRef,
 }) {
   const navSlotRef = useRef(null);
   const [navVisibility, setNavVisibility] = useState({
@@ -48,19 +47,19 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
 
   // Restore initial Hero-top MainCategories state cleanly on route transition
   useEffect(() => {
+    const shellEl = shellContainerRef.current;
+    if (shellEl) {
+      shellEl.classList.remove('storefront-shell--main-hidden', 'storefront-shell--sub-visible');
+    }
+    if (navSlotRef.current) {
+      navSlotRef.current.classList.remove('store-category-nav-slot--empty');
+    }
     setNavVisibility((prev) =>
       !prev.mainHidden && !prev.subVisible
         ? prev
         : { mainHidden: false, subVisible: false }
     );
-  }, [pathname]);
-
-  // Synchronize Hero stage transform with MainCategories hide/restore state (0px white gap, 0 React child re-renders)
-  useLayoutEffect(() => {
-    const stageEl = stageContainerRef?.current;
-    if (!stageEl) return;
-    stageEl.classList.toggle('storefront-scroll-stage--main-hidden', navVisibility.mainHidden);
-  }, [navVisibility.mainHidden, stageContainerRef]);
+  }, [pathname, shellContainerRef]);
 
   // Synchronized 3-state scroll + Hero exit IntersectionObserver controller
   useEffect(() => {
@@ -70,54 +69,66 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
     let observedHero = null;
     let observedTopInset = -1;
     let heroExited = false;
+    let hasHeroEl = false;
+    let lastMainHidden = false;
+    let lastSubVisible = false;
+    let lastHeaderPropValue = '';
     let resizeObserver = null;
     let domObserver = null;
     let observedAnnouncement = null;
     let resizeRaf = 0;
-    let scrollRaf = 0;
+
+    const syncShellClasses = (mainHidden, subVisible) => {
+      const shellEl = shellContainerRef.current;
+      if (shellEl) {
+        shellEl.classList.toggle('storefront-shell--main-hidden', mainHidden);
+        shellEl.classList.toggle('storefront-shell--sub-visible', subVisible);
+      }
+      if (navSlotRef.current) {
+        navSlotRef.current.classList.toggle(
+          'store-category-nav-slot--empty',
+          mainHidden && !subVisible
+        );
+      }
+    };
 
     const applyNavVisibility = () => {
       if (document.body.style.overflow === 'hidden') return;
-      const rootContainer = contentContainerRef.current;
-      const heroEl = rootContainer
-        ? rootContainer.querySelector('.hero-carousel-section, .objects-hero')
-        : null;
-      if (!heroEl) {
-        setNavVisibility((prev) =>
-          !prev.mainHidden && !prev.subVisible
-            ? prev
-            : { mainHidden: false, subVisible: false }
-        );
+      if (!hasHeroEl) {
+        if (lastMainHidden || lastSubVisible) {
+          lastMainHidden = false;
+          lastSubVisible = false;
+          syncShellClasses(false, false);
+          setNavVisibility((prev) =>
+            !prev.mainHidden && !prev.subVisible
+              ? prev
+              : { mainHidden: false, subVisible: false }
+          );
+        }
         return;
       }
 
       const currentY = Math.max(0, window.scrollY || window.pageYOffset || 0);
-      setNavVisibility((prev) => {
-        const nextSubVisible = heroExited && currentY > SCROLL_DOWN_HIDE_THRESHOLD;
-        let nextMainHidden = prev.mainHidden;
+      const nextSubVisible = heroExited && currentY > SCROLL_DOWN_HIDE_THRESHOLD;
+      let nextMainHidden = lastMainHidden;
 
-        if (nextSubVisible) {
-          nextMainHidden = true;
-        } else if (currentY >= SCROLL_DOWN_HIDE_THRESHOLD) {
-          nextMainHidden = true;
-        } else if (currentY <= SCROLL_UP_SHOW_THRESHOLD) {
-          nextMainHidden = false;
-        }
-
-        if (prev.mainHidden === nextMainHidden && prev.subVisible === nextSubVisible) {
-          return prev;
-        }
-        return { mainHidden: nextMainHidden, subVisible: nextSubVisible };
-      });
-    };
-
-    const handleScroll = () => {
-      if (!scrollRaf) {
-        scrollRaf = window.requestAnimationFrame(() => {
-          scrollRaf = 0;
-          applyNavVisibility();
-        });
+      if (nextSubVisible) {
+        nextMainHidden = true;
+      } else if (currentY >= SCROLL_DOWN_HIDE_THRESHOLD) {
+        nextMainHidden = true;
+      } else if (currentY <= SCROLL_UP_SHOW_THRESHOLD) {
+        nextMainHidden = false;
       }
+
+      if (nextMainHidden === lastMainHidden && nextSubVisible === lastSubVisible) {
+        return;
+      }
+
+      lastMainHidden = nextMainHidden;
+      lastSubVisible = nextSubVisible;
+      // Apply both nav hide & Hero stage glide in the same synchronous DOM frame (0ms lag, 0 pause)
+      syncShellClasses(nextMainHidden, nextSubVisible);
+      setNavVisibility({ mainHidden: nextMainHidden, subVisible: nextSubVisible });
     };
 
     const attachHeroMeasurements = () => {
@@ -127,15 +138,16 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
         : null;
 
       if (!heroEl) {
+        hasHeroEl = false;
         heroExited = false;
-        setNavVisibility((prev) =>
-          !prev.mainHidden && !prev.subVisible
-            ? prev
-            : { mainHidden: false, subVisible: false }
-        );
+        applyNavVisibility();
         return false;
       }
 
+      hasHeroEl = true;
+
+      // Batch ALL layout reads before any style writes (zero forced synchronous layout)
+      const vw = window.innerWidth;
       const navbarEl = document.querySelector('.navbar');
       const slotEl = navSlotRef.current;
       const announcementEl = document.querySelector('.announcement-bar');
@@ -143,29 +155,36 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
       const announcementHeight = announcementEl ? announcementEl.offsetHeight : 0;
       const navbarHeight = navbarEl
         ? navbarEl.offsetHeight
-        : window.innerWidth <= 768
+        : vw <= 768
         ? 50
         : 56;
       const slotHeight = slotEl
         ? slotEl.offsetHeight
-        : window.innerWidth <= 768
+        : vw <= 768
         ? 40
         : 44;
-
-      const measuredHeaderTotal = Math.round(announcementHeight + navbarHeight + slotHeight);
-      const cssDefaultTotal = window.innerWidth <= 768 ? 124 : window.innerWidth <= 1024 ? 132 : 134;
-      const shellEl = shellContainerRef.current;
-      if (shellEl && measuredHeaderTotal > 0) {
-        if (window.innerWidth > 767 && Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1) {
-          shellEl.style.setProperty('--storefront-header-height', `${measuredHeaderTotal}px`);
-        } else {
-          shellEl.style.removeProperty('--storefront-header-height');
-        }
-      }
-
-      const topInset = Math.round(navbarHeight + slotHeight) + (window.innerWidth <= 768 ? 36 : 44);
+      const topInset = Math.round(navbarHeight + slotHeight) + (vw <= 768 ? 36 : 44);
       const heroRect = heroEl.getBoundingClientRect();
       heroExited = heroRect.bottom <= topInset + 2;
+
+      const measuredHeaderTotal = Math.round(announcementHeight + navbarHeight + slotHeight);
+      const cssDefaultTotal = vw <= 768 ? 124 : vw <= 1024 ? 132 : 134;
+      const desiredHeaderProp =
+        measuredHeaderTotal > 0 && vw > 767 && Math.abs(measuredHeaderTotal - cssDefaultTotal) > 1
+          ? `${measuredHeaderTotal}px`
+          : '';
+
+      if (desiredHeaderProp !== lastHeaderPropValue) {
+        lastHeaderPropValue = desiredHeaderProp;
+        const shellEl = shellContainerRef.current;
+        if (shellEl) {
+          if (desiredHeaderProp) {
+            shellEl.style.setProperty('--storefront-header-height', desiredHeaderProp);
+          } else {
+            shellEl.style.removeProperty('--storefront-header-height');
+          }
+        }
+      }
 
       if (!heroObserver || observedHero !== heroEl || observedTopInset !== topInset) {
         if (heroObserver) heroObserver.disconnect();
@@ -224,7 +243,7 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
       return true;
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scroll', applyNavVisibility, { passive: true });
 
     if (!attachHeroMeasurements() && contentContainerRef.current && typeof window.MutationObserver === 'function') {
       domObserver = new window.MutationObserver(() => {
@@ -237,8 +256,7 @@ const CategoryNavSlot = React.memo(function CategoryNavSlot({
     }
 
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (scrollRaf) window.cancelAnimationFrame(scrollRaf);
+      window.removeEventListener('scroll', applyNavVisibility);
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       if (heroObserver) {
         heroObserver.disconnect();
@@ -342,7 +360,6 @@ export default function StoreFront({
   const [activeDesktopSizeCardKey, setActiveDesktopSizeCardKey] = useState(null);
 
   const shellContainerRef = useRef(null);
-  const stageContainerRef = useRef(null);
   const contentContainerRef = useRef(null);
 
   const activeCategory = optimisticCategory || routeCategory;
@@ -463,7 +480,7 @@ export default function StoreFront({
     <>
       {showIntroOverlay && <VeyncoreLoader onComplete={handleIntroComplete} />}
 
-      <div className="min-h-screen bg-white text-black" ref={shellContainerRef}>
+      <div className="min-h-screen bg-white text-black storefront-shell" ref={shellContainerRef}>
         {/* 2. Navbar (Persistent across / and /veyn-objects) */}
         <Navbar
           activeMainCategory={activeCategory}
@@ -479,11 +496,10 @@ export default function StoreFront({
           initialSubcategories={initialSubcategories}
           contentContainerRef={contentContainerRef}
           shellContainerRef={shellContainerRef}
-          stageContainerRef={stageContainerRef}
         />
 
         {/* Scroll-synchronized Hero + Sections stage (glides up with MainCategories hide, zero white gap) */}
-        <div className="storefront-scroll-stage" ref={stageContainerRef}>
+        <div className="storefront-scroll-stage">
           {/* 5. Active Storefront Route Content */}
           <StorefrontProvider value={storefrontContextValue}>
             <div
