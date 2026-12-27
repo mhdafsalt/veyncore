@@ -147,7 +147,7 @@ export default function Footer({ showBanner = false, activeMainCategory = 'VEYN-
                 aria-label="VEYNCORE Home"
               >
                 <img
-                  src="/images/veyncoreLogo_black.svg"
+                  src="/images/veyncoreLogo_f3f3f5.svg"
                   alt="VEYNCORE"
                   width={2798}
                   height={369}

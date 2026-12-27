@@ -7,7 +7,7 @@
   overflow: hidden;
   background-color: #ffffff;
   box-sizing: border-box;
-  margin: 6px 0 24px;
+  margin: 6px 0 0;
   contain: layout;
 }
 
@@ -84,7 +84,7 @@
 
 @media (max-width: 768px) {
   .image-banner {
-    margin: 4px 0 18px;
+    margin: 4px 0 0;
   }
 
   .image-banner__header {
