@@ -563,20 +563,22 @@
     transform: scale(1.1);
   }
 
-  /* 4. Reposition counter to bottom-left corner with white card badge */
+  /* 4. Reposition counter to bottom-left corner with subtle translucent card badge */
   .product-gallery__counter {
     top: auto;
     right: auto;
     bottom: 14px;
     left: 14px;
-    background-color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     color: #111111;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: 0.04em;
     padding: 5px 12px;
     border-radius: 4px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
   }
 
   .product-gallery__counter--video {
