@@ -36,7 +36,7 @@ html {
 @media (max-width: 768px) {
   :root {
     --navbar-height: 50px;
-    --maincat-height: 40px;
+    --maincat-height: 34px;
     --subcat-height: 36px;
   }
 }

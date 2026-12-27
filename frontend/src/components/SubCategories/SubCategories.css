@@ -75,11 +75,11 @@
   }
 
   .main-categories ~ .subcategories:not(.subcategories--in-slot) {
-    top: calc(var(--navbar-height, 50px) + var(--maincat-height, 40px));
+    top: calc(var(--navbar-height, 50px) + var(--maincat-height, 34px));
   }
 
   .main-categories--hidden ~ .subcategories:not(.subcategories--in-slot) {
-    transform: translate3d(0, calc(-1 * var(--maincat-height, 40px)), 0);
+    transform: translate3d(0, calc(-1 * var(--maincat-height, 34px)), 0);
   }
 
   .subcategories--in-slot {

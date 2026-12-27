@@ -208,9 +208,9 @@ const PDP_CRITICAL_LAYOUT_CSS = `
 :where(.product-details__pricing){display:flex;align-items:baseline;flex-wrap:nowrap;gap:12px;margin-bottom:20px;white-space:nowrap;}
 :where(.product-details__sale-price){font-size:20px;font-weight:700;color:#000000;letter-spacing:0.02em;white-space:nowrap;}
 :where(.product-details__compare-price){font-size:15px;color:#888888;text-decoration:line-through;white-space:nowrap;}
-@media (max-width:991px){:where(.product-layout){grid-template-columns:1fr;gap:36px;}}
+@media (max-width:991px){:where(.product-page__container){padding:0 20px;}:where(.product-layout){grid-template-columns:1fr;gap:28px;padding-top:16px;}:where(.product-gallery){position:static;}}
 @media (min-width:1200px){:where(.product-details__title){font-size:30px;}}
-@media (max-width:768px){:where(.product-page){padding-bottom:8px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:#ffffff;color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
+@media (max-width:768px){:where(.product-page){padding-bottom:8px;}:where(.product-page__container){padding:0 8px;}:where(.product-layout){gap:22px;padding-top:8px;}:where(.product-layout__info){padding:0 6px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:#ffffff;color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
 `;
 
 const RELATED_PRODUCTS_LIMIT = 4;

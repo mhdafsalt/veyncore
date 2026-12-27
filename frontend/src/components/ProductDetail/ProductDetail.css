@@ -66,6 +66,18 @@
   padding: 0 24px;
 }
 
+@media (max-width: 991px) {
+  .product-page__container {
+    padding: 0 20px;
+  }
+}
+
+@media (max-width: 768px) {
+  .product-page__container {
+    padding: 0 8px;
+  }
+}
+
 /* ==========================================================================
    BREADCRUMBS
    ========================================================================== */
@@ -115,7 +127,16 @@
 @media (max-width: 991px) {
   .product-layout {
     grid-template-columns: 1fr;
-    gap: 36px;
+    gap: 28px;
+    padding-top: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .product-layout {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding-top: 8px;
   }
 }
 
@@ -133,6 +154,12 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+@media (max-width: 991px) {
+  .product-gallery {
+    position: static;
+  }
 }
 
 .product-gallery__viewer {
@@ -495,8 +522,13 @@
   display: none;
 }
 
-/* Mobile Responsive Gallery (Matches Image 1) */
+/* Mobile Responsive Gallery */
 @media (max-width: 768px) {
+  .product-layout__info,
+  .product-related {
+    padding: 0 6px;
+  }
+
   /* 1. Remove bottom thumbnail images on mobile */
   .product-gallery__thumbnails {
     display: none !important;

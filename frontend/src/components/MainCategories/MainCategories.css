@@ -213,13 +213,13 @@
 @media screen and (max-width: 768px) {
   .store-category-nav-slot {
     top: var(--navbar-height, 50px);
-    height: var(--maincat-height, 40px);
-    min-height: var(--maincat-height, 40px);
+    height: var(--maincat-height, 34px);
+    min-height: var(--maincat-height, 34px);
   }
 
   .main-categories {
-    height: var(--maincat-height, 40px);
-    min-height: var(--maincat-height, 40px);
+    height: var(--maincat-height, 34px);
+    min-height: var(--maincat-height, 34px);
   }
 
   .main-categories__list {
