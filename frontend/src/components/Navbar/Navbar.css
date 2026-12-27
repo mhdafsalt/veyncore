@@ -980,3 +980,12 @@
     font-size: 11px;
   }
 }
+
+/* iOS WebKit focus-zoom prevention on mobile search bar */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 768px) {
+    .navbar__search-input {
+      font-size: 16px;
+    }
+  }
+}

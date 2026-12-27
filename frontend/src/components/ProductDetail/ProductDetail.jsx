@@ -198,6 +198,9 @@ const PDP_CRITICAL_LAYOUT_CSS = `
 :where(.product-layout__media,.product-layout__info){width:100%;min-width:0;}
 :where(.product-gallery){position:sticky;top:calc(var(--navbar-height,56px) + var(--maincat-height,44px) + var(--subcat-height,41px) + 12px);display:flex;flex-direction:column;gap:16px;}
 :where(.product-gallery__viewer){position:relative;width:100%;aspect-ratio:3/4;background-color:#f6f6f6;border-radius:4px;overflow:hidden;}
+:where(.product-gallery__track){position:relative;width:100%;height:100%;}
+:where(.product-gallery__slide){display:none;position:absolute;inset:0;width:100%;height:100%;}
+:where(.product-gallery__slide--active){display:block;}
 :where(.product-gallery__shimmer){position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,#f6f6f6 25%,#ececec 50%,#f6f6f6 75%);background-size:200% 100%;pointer-events:none;}
 :where(.product-gallery__badge){position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;background-color:#000000;color:#ffffff;font-size:10px;font-weight:700;line-height:1;border-radius:2px;}
 :where(.product-gallery__counter){position:absolute;top:14px;right:14px;z-index:4;background-color:rgba(0,0,0,0.76);color:#ffffff;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;}
@@ -210,7 +213,7 @@ const PDP_CRITICAL_LAYOUT_CSS = `
 :where(.product-details__compare-price){font-size:15px;color:#888888;text-decoration:line-through;white-space:nowrap;}
 @media (max-width:991px){:where(.product-page__container){padding:0 20px;}:where(.product-layout){grid-template-columns:1fr;gap:28px;padding-top:16px;}:where(.product-gallery){position:static;}}
 @media (min-width:1200px){:where(.product-details__title){font-size:30px;}}
-@media (max-width:768px){:where(.product-page){padding-bottom:8px;}:where(.product-page__container){padding:0 8px;}:where(.product-layout){gap:22px;padding-top:8px;}:where(.product-layout__media){padding:0 8px;box-sizing:border-box;}:where(.product-layout__info){padding:0 6px;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:rgba(255,255,255,0.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
+@media (max-width:768px){:where(.product-page){padding-bottom:8px;}:where(.product-page__container){padding:0 8px;}:where(.product-layout){gap:22px;padding-top:8px;}:where(.product-layout__media){padding:0 8px;box-sizing:border-box;}:where(.product-layout__info){padding:0 6px;}:where(.product-gallery__track){display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x pan-y pinch-zoom;}:where(.product-gallery__slide){position:relative;flex:0 0 100%;width:100%;min-width:100%;height:100%;display:block;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden;}:where(.product-gallery__thumbnails,.product-gallery__arrow,.product-gallery__zoom-btn){display:none;}:where(.product-gallery__mobile-share-btn){display:flex;position:absolute;top:14px;right:14px;z-index:5;width:38px;height:38px;align-items:center;justify-content:center;background:transparent;border:none;}:where(.product-gallery__counter){top:auto;right:auto;bottom:14px;left:14px;background-color:rgba(255,255,255,0.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#111111;font-size:13px;padding:5px 12px;border-radius:4px;}}
 `;
 
 const RELATED_PRODUCTS_LIMIT = 4;
@@ -335,6 +338,10 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   const touchStartYRef = useRef(null);
   const inlineMultiTouchAtRef = useRef(0);
   const galleryViewerRef = useRef(null);
+  const galleryTrackRef = useRef(null);
+  const scrollRafRef = useRef(0);
+  const lastTrackScrollAtRef = useRef(0);
+  const activeIndexRef = useRef(0);
   const mainImgRef = useRef(null);
   const galleryVideoRef = useRef(null);
   const lightboxVideoRef = useRef(null);
@@ -442,6 +449,7 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     activeMediaUrl &&
       (isMp4Url(activeMediaUrl) || configuredMediaTypeByUrl.get(activeMediaUrl) === 'mp4')
   );
+  activeIndexRef.current = safeImageIndex;
   const isActiveGif = Boolean(
     !isActiveVideo &&
       activeMediaUrl &&
@@ -539,9 +547,37 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     }
   }, [productKey, configuredMediaSignature, clearVideoLoading]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setCurrentImageIndex(0);
+    if (galleryTrackRef.current) {
+      galleryTrackRef.current.scrollLeft = 0;
+    }
   }, [productKey]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = 0;
+      }
+    };
+  }, []);
+
+  // Sync mobile scroll-snap position when slide index changes outside touch scroll (e.g., closing Lightbox)
+  useEffect(() => {
+    const trackEl = galleryTrackRef.current;
+    if (!trackEl || trackEl.clientWidth <= 0) return;
+    if (trackEl.scrollWidth <= trackEl.clientWidth + 2) return;
+    if (Date.now() - lastTrackScrollAtRef.current < 260) return;
+
+    const targetLeft = safeImageIndex * trackEl.clientWidth;
+    if (Math.abs(trackEl.scrollLeft - targetLeft) > 4) {
+      trackEl.scrollTo({
+        left: targetLeft,
+        behavior: isLightboxOpen ? 'auto' : 'smooth',
+      });
+    }
+  }, [safeImageIndex, isLightboxOpen]);
 
   // Preload & async-decode adjacent gallery slides ONLY after primary image is ready
   // so slide preloads never steal Slow-4G bandwidth from the initial hero image.
@@ -1157,7 +1193,31 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
     handleNextImage,
   ]);
 
+  const isNativeMobileTrackActive = () => {
+    const trackEl = galleryTrackRef.current;
+    return Boolean(trackEl && trackEl.clientWidth > 0 && trackEl.scrollWidth > trackEl.clientWidth + 2);
+  };
+
+  const handleGalleryTrackScroll = useCallback(() => {
+    const trackEl = galleryTrackRef.current;
+    if (!trackEl || trackEl.clientWidth <= 0 || images.length <= 1) return;
+    lastTrackScrollAtRef.current = Date.now();
+    if (scrollRafRef.current || typeof window === 'undefined') return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const el = galleryTrackRef.current;
+      if (!el || el.clientWidth <= 0) return;
+      const maxIdx = Math.max(0, images.length - 1);
+      const nextIdx = Math.max(0, Math.min(maxIdx, Math.round(el.scrollLeft / el.clientWidth)));
+      if (nextIdx !== activeIndexRef.current) {
+        activeIndexRef.current = nextIdx;
+        setCurrentImageIndex(nextIdx);
+      }
+    });
+  }, [images.length]);
+
   const handleTouchStart = (e) => {
+    if (isNativeMobileTrackActive()) return;
     if (!e.touches || e.touches.length !== 1) {
       if (e.touches && e.touches.length >= 2) {
         inlineMultiTouchAtRef.current = Date.now();
@@ -1176,6 +1236,11 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   };
 
   const handleTouchEnd = (e) => {
+    if (isNativeMobileTrackActive()) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
     if (touchStartXRef.current === null || !e.changedTouches || e.changedTouches.length === 0) return;
     if (images.length <= 1) {
       touchStartXRef.current = null;
@@ -1219,14 +1284,26 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   }, [isActiveGif, isActiveVideo, activeMediaUrl]);
   const lightboxImageSrc = isActiveGif ? activeMediaUrl : optimizeImageUrl(activeMediaUrl, 1600);
 
-  const cachedPreviewSrc = useMemo(() => {
-    if (safeImageIndex !== 0 || isActiveGif || isActiveVideo || !activeMediaUrl) return '';
-    const hit = getCachedPreviewImage(productHandle, activeMediaUrl);
-    if (!hit || hit === mainImageSrc) return '';
-    return hit;
-  }, [safeImageIndex, isActiveGif, isActiveVideo, activeMediaUrl, productHandle, mainImageSrc]);
+  const primaryMediaUrl = images[0] || activeMediaUrl;
+  const primaryIsVideo = Boolean(
+    primaryMediaUrl &&
+      (isMp4Url(primaryMediaUrl) || configuredMediaTypeByUrl.get(primaryMediaUrl) === 'mp4')
+  );
+  const primaryIsGif = Boolean(
+    !primaryIsVideo &&
+      primaryMediaUrl &&
+      (isGifUrl(primaryMediaUrl) || configuredMediaTypeByUrl.get(primaryMediaUrl) === 'gif')
+  );
+  const primaryImageSrc = primaryIsGif ? primaryMediaUrl : optimizeImageUrl(primaryMediaUrl, 960);
 
-  const activeImageKey = `${productKey}::${safeImageIndex}::${mainImageSrc || activeMediaUrl || ''}`;
+  const cachedPreviewSrc = useMemo(() => {
+    if (primaryIsGif || primaryIsVideo || !primaryMediaUrl) return '';
+    const hit = getCachedPreviewImage(productHandle, primaryMediaUrl);
+    if (!hit || hit === primaryImageSrc) return '';
+    return hit;
+  }, [primaryIsGif, primaryIsVideo, primaryMediaUrl, productHandle, primaryImageSrc]);
+
+  const activeImageKey = `${productKey}::0::${primaryImageSrc || primaryMediaUrl || ''}`;
   const [prevImageStateKey, setPrevImageStateKey] = useState(activeImageKey);
   if (prevImageStateKey !== activeImageKey) {
     setPrevImageStateKey(activeImageKey);
@@ -1236,16 +1313,16 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
   }
 
   useLayoutEffect(() => {
-    if (isActiveVideo) return;
+    if (primaryIsVideo) return;
     const imgEl = mainImgRef.current;
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
       setMainImageReady(true);
       setDismissedPreviewKey(activeImageKey);
-    } else if (mainImageSrc && decodedImagesRef.current.get(mainImageSrc)?.status === 'ready') {
+    } else if (primaryImageSrc && decodedImagesRef.current.get(primaryImageSrc)?.status === 'ready') {
       setMainImageReady(true);
       setDismissedPreviewKey(activeImageKey);
     }
-  }, [activeImageKey, isActiveVideo, mainImageSrc]);
+  }, [activeImageKey, primaryIsVideo, primaryImageSrc]);
 
   useEffect(() => {
     if (!mainImageReady || dismissedPreviewKey === activeImageKey) return undefined;
@@ -1320,179 +1397,245 @@ const ProductGallerySection = React.memo(function ProductGallerySection({
 
             {/* Main Image / Animated GIF / Autoplaying MP4 Video */}
             <div
-              className={`product-gallery__image-wrap ${
-                isActiveVideo ? 'product-gallery__image-wrap--video' : ''
-              }`}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                overflow: 'hidden',
-                display: 'block',
-              }}
-              onMouseEnter={prefetchZoomTargets}
-              onClick={(e) => {
-                if (e.target && e.target.tagName === 'VIDEO') return;
-                if (Date.now() - inlineMultiTouchAtRef.current < 450) return;
-                setIsLightboxOpen(true);
-              }}
-              title={isActiveVideo ? `${productTitle} video showcase — click to zoom` : 'Click to zoom in'}
+              ref={galleryTrackRef}
+              className={`product-gallery__track${images.length > 1 ? ' product-gallery__track--multi' : ''}`}
+              onScroll={images.length > 1 ? handleGalleryTrackScroll : undefined}
             >
-              {isActiveVideo ? (
-                <>
-                  <video
-                    key={activeMediaUrl}
-                    ref={galleryVideoRef}
-                    src={activeMediaUrl}
-                    poster={getColorVideoPosterUrl(activeMediaUrl) || videoPosterUrl}
-                    controls
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="metadata"
-                    disablePictureInPicture
-                    aria-label={`${productTitle} - MP4 Product Video`}
-                    className="product-gallery__main-video"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'block',
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      objectPosition: 'center',
+              {images.map((slideMediaUrl, idx) => {
+                const isSlideActive = idx === safeImageIndex;
+                const isSlideVideo = Boolean(
+                  slideMediaUrl &&
+                    (isMp4Url(slideMediaUrl) || configuredMediaTypeByUrl.get(slideMediaUrl) === 'mp4')
+                );
+                const isSlideGif = Boolean(
+                  !isSlideVideo &&
+                    slideMediaUrl &&
+                    (isGifUrl(slideMediaUrl) || configuredMediaTypeByUrl.get(slideMediaUrl) === 'gif')
+                );
+                const slideMainSrc = isSlideGif
+                  ? slideMediaUrl
+                  : optimizeImageUrl(slideMediaUrl, 960);
+                let slideMobileSrcSet;
+                let slideMainSrcSet;
+                if (!isSlideGif && !isSlideVideo && slideMediaUrl) {
+                  const w480 = optimizeImageUrl(slideMediaUrl, 480);
+                  const w960 = slideMainSrc;
+                  const w1200 = optimizeImageUrl(slideMediaUrl, 1200);
+                  if (w480 !== w960) {
+                    slideMobileSrcSet = `${w480} 480w, ${w960} 960w`;
+                    slideMainSrcSet = `${w480} 480w, ${w960} 960w, ${w1200} 1200w`;
+                  }
+                }
+                const slideKey = `${productKey}::${idx}::${slideMainSrc || slideMediaUrl || ''}`;
+                const isPrimaryHeroSlide = idx === 0;
+                const isAdjacentToActive = Math.abs(idx - safeImageIndex) <= 1;
+
+                return (
+                  <div
+                    key={slideKey}
+                    className={`product-gallery__image-wrap product-gallery__slide${
+                      isSlideActive ? ' product-gallery__slide--active' : ''
+                    }${isSlideVideo ? ' product-gallery__image-wrap--video' : ''}`}
+                    onMouseEnter={isSlideActive ? prefetchZoomTargets : undefined}
+                    onClick={(e) => {
+                      if (e.target && e.target.tagName === 'VIDEO') return;
+                      if (Date.now() - inlineMultiTouchAtRef.current < 450) return;
+                      if (Date.now() - lastTrackScrollAtRef.current < 240) return;
+                      setIsLightboxOpen(true);
                     }}
-                    onPlay={() => {
-                      setAutoplayBlocked(false);
-                      clearVideoLoading();
-                    }}
-                    onPlaying={clearVideoLoading}
-                    onLoadedData={clearVideoLoading}
-                    onCanPlay={clearVideoLoading}
-                    onCanPlayThrough={clearVideoLoading}
-                    onPause={clearVideoLoading}
-                    onEnded={clearVideoLoading}
-                    onLoadStart={() => {
-                      if ((galleryVideoRef.current?.readyState || 0) < 2) {
-                        scheduleVideoLoading();
-                      }
-                    }}
-                    onWaiting={scheduleVideoLoading}
-                    onError={() => {
-                      clearVideoLoading();
-                      setAutoplayBlocked(false);
-                      if (configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                        setFailedMediaUrls((prev) =>
-                          prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                        );
-                      }
-                    }}
-                  />
-                  {isGalleryVideoLoading && (
-                    <div
-                      className={`product-gallery__video-status ${
-                        productBadge ? 'product-gallery__video-status--with-badge' : ''
-                      }`}
-                      aria-live="polite"
-                    >
-                      <span className="product-gallery__video-spinner" aria-hidden="true" />
-                      <span>Loading...</span>
-                    </div>
-                  )}
-                  {autoplayBlocked && (
-                    <button
-                      type="button"
-                      className="product-gallery__video-play-btn"
-                      aria-label="Play product video"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        galleryVideoRef.current?.play()?.then(() => setAutoplayBlocked(false)).catch(() => {});
-                      }}
-                    >
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <polygon points="7 4 20 12 7 20 7 4" />
-                      </svg>
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  {!mainImageReady && !showPreviewUnderlay && (
-                    <div className="product-gallery__shimmer" aria-hidden="true" />
-                  )}
-                  {showPreviewUnderlay && (
-                    <img
-                      src={cachedPreviewSrc}
-                      alt=""
-                      aria-hidden="true"
-                      className="product-gallery__preview-image"
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'block',
-                        width: '100%',
-                        height: '100%',
-                        maxWidth: '100%',
-                        objectFit: 'cover',
-                        objectPosition: 'center top',
-                      }}
-                      loading="eager"
-                      decoding="sync"
-                    />
-                  )}
-                  <picture style={{ display: 'contents' }}>
-                    {mobileImageSrcSet && (
-                      <source
-                        media="(max-width: 767px)"
-                        srcSet={mobileImageSrcSet}
-                        sizes="(max-width: 767px) 96vw, 50vw"
-                      />
+                    title={
+                      isSlideVideo
+                        ? `${productTitle} video showcase — click to zoom`
+                        : 'Click to zoom in'
+                    }
+                  >
+                    {isSlideVideo ? (
+                      isSlideActive ? (
+                        <>
+                          <video
+                            key={slideMediaUrl}
+                            ref={galleryVideoRef}
+                            src={slideMediaUrl}
+                            poster={getColorVideoPosterUrl(slideMediaUrl) || videoPosterUrl}
+                            controls
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                            preload="metadata"
+                            disablePictureInPicture
+                            aria-label={`${productTitle} - MP4 Product Video`}
+                            className="product-gallery__main-video"
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              display: 'block',
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'cover',
+                              objectPosition: 'center',
+                            }}
+                            onPlay={() => {
+                              setAutoplayBlocked(false);
+                              clearVideoLoading();
+                            }}
+                            onPlaying={clearVideoLoading}
+                            onLoadedData={clearVideoLoading}
+                            onCanPlay={clearVideoLoading}
+                            onCanPlayThrough={clearVideoLoading}
+                            onPause={clearVideoLoading}
+                            onEnded={clearVideoLoading}
+                            onLoadStart={() => {
+                              if ((galleryVideoRef.current?.readyState || 0) < 2) {
+                                scheduleVideoLoading();
+                              }
+                            }}
+                            onWaiting={scheduleVideoLoading}
+                            onError={() => {
+                              clearVideoLoading();
+                              setAutoplayBlocked(false);
+                              if (configuredMediaTypeByUrl.has(slideMediaUrl)) {
+                                setFailedMediaUrls((prev) =>
+                                  prev.includes(slideMediaUrl) ? prev : [...prev, slideMediaUrl]
+                                );
+                              }
+                            }}
+                          />
+                          {isGalleryVideoLoading && (
+                            <div
+                              className={`product-gallery__video-status ${
+                                productBadge ? 'product-gallery__video-status--with-badge' : ''
+                              }`}
+                              aria-live="polite"
+                            >
+                              <span className="product-gallery__video-spinner" aria-hidden="true" />
+                              <span>Loading...</span>
+                            </div>
+                          )}
+                          {autoplayBlocked && (
+                            <button
+                              type="button"
+                              className="product-gallery__video-play-btn"
+                              aria-label="Play product video"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                galleryVideoRef.current
+                                  ?.play()
+                                  ?.then(() => setAutoplayBlocked(false))
+                                  .catch(() => {});
+                              }}
+                            >
+                              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <polygon points="7 4 20 12 7 20 7 4" />
+                              </svg>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <img
+                          src={getColorVideoPosterUrl(slideMediaUrl) || videoPosterUrl}
+                          alt={`${productTitle} - Video Poster`}
+                          className="product-gallery__main-image product-gallery__main-image--visible"
+                          style={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'block',
+                            width: '100%',
+                            height: '100%',
+                            maxWidth: '100%',
+                            objectFit: 'cover',
+                            objectPosition: 'center top',
+                          }}
+                          loading="lazy"
+                          decoding="async"
+                          width={800}
+                          height={1067}
+                        />
+                      )
+                    ) : (
+                      <>
+                        {isPrimaryHeroSlide && !mainImageReady && !showPreviewUnderlay && (
+                          <div className="product-gallery__shimmer" aria-hidden="true" />
+                        )}
+                        {isPrimaryHeroSlide && showPreviewUnderlay && (
+                          <img
+                            src={cachedPreviewSrc}
+                            alt=""
+                            aria-hidden="true"
+                            className="product-gallery__preview-image"
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              display: 'block',
+                              width: '100%',
+                              height: '100%',
+                              maxWidth: '100%',
+                              objectFit: 'cover',
+                              objectPosition: 'center top',
+                            }}
+                            loading="eager"
+                            decoding="sync"
+                          />
+                        )}
+                        <picture style={{ display: 'contents' }}>
+                          {slideMobileSrcSet && (
+                            <source
+                              media="(max-width: 767px)"
+                              srcSet={slideMobileSrcSet}
+                              sizes="(max-width: 767px) 96vw, 50vw"
+                            />
+                          )}
+                          <img
+                            ref={isPrimaryHeroSlide ? mainImgRef : undefined}
+                            src={slideMainSrc}
+                            srcSet={slideMainSrcSet}
+                            sizes={slideMainSrcSet ? '(max-width: 767px) 96vw, 50vw' : undefined}
+                            alt={`${productTitle} - ${isSlideGif ? 'Animated GIF' : `View ${idx + 1}`}`}
+                            className={`product-gallery__main-image ${
+                              isPrimaryHeroSlide && showPreviewUnderlay && !mainImageReady
+                                ? 'product-gallery__main-image--pending-preview'
+                                : 'product-gallery__main-image--visible'
+                            }`}
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              display: 'block',
+                              width: '100%',
+                              height: '100%',
+                              maxWidth: '100%',
+                              objectFit: 'cover',
+                              objectPosition: 'center top',
+                            }}
+                            loading={isPrimaryHeroSlide || isAdjacentToActive ? 'eager' : 'lazy'}
+                            fetchPriority={isPrimaryHeroSlide ? 'high' : 'auto'}
+                            decoding="async"
+                            width={800}
+                            height={1067}
+                            onLoad={() => {
+                              if (isPrimaryHeroSlide || isSlideActive) {
+                                setMainImageReady(true);
+                              }
+                            }}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              if (isSlideGif && configuredMediaTypeByUrl.has(slideMediaUrl)) {
+                                setFailedMediaUrls((prev) =>
+                                  prev.includes(slideMediaUrl) ? prev : [...prev, slideMediaUrl]
+                                );
+                              } else {
+                                e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
+                              }
+                              if (isPrimaryHeroSlide || isSlideActive) {
+                                setMainImageReady(true);
+                              }
+                            }}
+                          />
+                        </picture>
+                      </>
                     )}
-                    <img
-                      key={activeImageKey}
-                      ref={mainImgRef}
-                      src={mainImageSrc}
-                      srcSet={mainImageSrcSet}
-                      sizes={mainImageSrcSet ? '(max-width: 767px) 96vw, 50vw' : undefined}
-                      alt={`${productTitle} - ${isActiveGif ? 'Animated GIF' : `View ${safeImageIndex + 1}`}`}
-                      className={`product-gallery__main-image ${
-                        showPreviewUnderlay && !mainImageReady
-                          ? 'product-gallery__main-image--pending-preview'
-                          : 'product-gallery__main-image--visible'
-                      }`}
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        display: 'block',
-                        width: '100%',
-                        height: '100%',
-                        maxWidth: '100%',
-                        objectFit: 'cover',
-                        objectPosition: 'center top',
-                      }}
-                      loading="eager"
-                      fetchPriority="high"
-                      decoding="async"
-                      width={800}
-                      height={1067}
-                      onLoad={() => setMainImageReady(true)}
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        if (isActiveGif && configuredMediaTypeByUrl.has(activeMediaUrl)) {
-                          setFailedMediaUrls((prev) =>
-                            prev.includes(activeMediaUrl) ? prev : [...prev, activeMediaUrl]
-                          );
-                        } else {
-                          e.currentTarget.src = '/images/products/artic-blue-wide.jpg';
-                        }
-                        setMainImageReady(true);
-                      }}
-                    />
-                  </picture>
-                </>
-              )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Prev / Next Arrows */}
@@ -3615,7 +3758,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
                         />
                       ) : (
                         <img
-                          src="/images/pants-measure-guide.png"
+                          src="/images/pants-measure-guide.svg"
                           alt="How to Measure Pants & Jeans diagram showing Waist, Rise, Thighs, Length, and Leg Opening"
                           className="size-modal__pants-img"
                         />

@@ -5,6 +5,7 @@
   inset: 0;
   z-index: 10000;
   visibility: hidden;
+  overscroll-behavior: contain;
   transition: visibility 0.35s ease;
 }
 
@@ -118,6 +119,7 @@
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   background-color: #ffffff;
 }
@@ -1023,7 +1025,7 @@
   }
 
   .cart-drawer__empty-footer {
-    padding: 14px 18px 20px;
+    padding: 14px 18px calc(20px + env(safe-area-inset-bottom, 0px));
   }
 
   .cart-drawer__items-list,
@@ -1032,6 +1034,19 @@
   .cart-drawer__footer {
     padding-left: 18px;
     padding-right: 18px;
+  }
+
+  .cart-drawer__footer {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* iOS WebKit focus-zoom prevention for promo input on iPhone */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 768px) {
+    .cart-drawer__discount-input {
+      font-size: 16px;
+    }
   }
 }
 

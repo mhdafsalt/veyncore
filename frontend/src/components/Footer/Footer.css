@@ -432,3 +432,12 @@
     font-size: 12.5px;
   }
 }
+
+/* iOS WebKit focus-zoom prevention on mobile newsletter input */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 768px) {
+    .modern-footer__input {
+      font-size: 16px;
+    }
+  }
+}

@@ -13,6 +13,7 @@
   background-color: rgba(0, 0, 0, 0.68);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
   animation: authFadeIn 0.22s ease-out;
 }
 
@@ -30,7 +31,10 @@
   width: 100%;
   max-width: 460px;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background-color: #ffffff;
   border: 1px solid #eaeaea;
   border-radius: 8px;
@@ -787,12 +791,15 @@
     width: 100%;
     max-width: 100%;
     margin: 0;
-    padding: 12px 18px 28px;
+    padding: 12px 18px calc(28px + env(safe-area-inset-bottom, 0px));
     border-radius: 20px 20px 0 0;
     border: none;
     border-top: 1px solid rgba(0, 0, 0, 0.08);
     max-height: 90vh;
+    max-height: 90dvh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25);
     animation: authSlideUpMobile 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
@@ -858,5 +865,15 @@
   }
   to {
     transform: translateY(0);
+  }
+}
+
+/* iOS WebKit focus-zoom prevention (keeps Android & Desktop typography unchanged) */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 768px) {
+    .auth-modal__floating-input,
+    .auth-modal__input {
+      font-size: 16px;
+    }
   }
 }
