@@ -524,6 +524,11 @@
 
 /* Mobile Responsive Gallery */
 @media (max-width: 768px) {
+  .product-layout__media {
+    padding: 0 8px;
+    box-sizing: border-box;
+  }
+
   .product-layout__info,
   .product-related {
     padding: 0 6px;

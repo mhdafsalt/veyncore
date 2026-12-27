@@ -71,6 +71,11 @@
     padding-top: 8px;
   }
 
+  .pdp-skeleton .product-layout__media {
+    padding: 0 8px;
+    box-sizing: border-box;
+  }
+
   .pdp-skeleton .product-layout__info {
     padding: 0 6px;
   }
