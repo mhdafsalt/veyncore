@@ -859,6 +859,38 @@ export default function AdminDashboard() {
 
       const cleanSubCat = String(productFormData.subCategory ?? '').trim();
 
+      const parseNumericInput = (val) => {
+        if (val === '' || val === null || val === undefined) return { empty: true, value: null };
+        const str = typeof val === 'string' ? val.replace(/,/g, '').trim() : String(val);
+        if (!str) return { empty: true, value: null };
+        const num = Number(str);
+        return Number.isFinite(num) && num >= 0 ? { empty: false, value: num } : { empty: false, invalid: true };
+      };
+
+      const parsedPrice = parseNumericInput(productFormData.price);
+      if (parsedPrice.empty || parsedPrice.invalid) {
+        const msg = 'Please enter a valid Sale Price (0 or higher).';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
+        setIsSaving(false);
+        return;
+      }
+
+      const parsedCompare = parseNumericInput(productFormData.comparePrice);
+      if (parsedCompare.invalid) {
+        const msg = 'Compare price must be a valid number (0 or higher).';
+        setProductSubmitError(msg);
+        showToast(msg, 'error');
+        setIsSaving(false);
+        return;
+      }
+
+      const normalizedHandleSlug = String(cleanHandle || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-+|-+$/g, '');
+
       const trimmedMediaUrl = String(productFormData.productGif ?? '').trim();
       const seenExtraUrls = new Set(trimmedMediaUrl ? [trimmedMediaUrl] : []);
       const cleanedExtraMedia = [];
@@ -881,12 +913,12 @@ export default function AdminDashboard() {
         : [];
       const payload = {
         title: cleanTitle,
-        handle: cleanHandle,
+        handle: normalizedHandleSlug || cleanHandle,
         category: productFormData.category || 'VEYN-SELECTS',
         subCategory: cleanSubCat,
         fit: String(productFormData.fit ?? '').trim() || cleanSubCat.toLowerCase(),
-        price: Number(productFormData.price) || 0,
-        comparePrice: productFormData.comparePrice ? Number(productFormData.comparePrice) : null,
+        price: parsedPrice.value,
+        comparePrice: !parsedCompare.empty && parsedCompare.value > 0 ? parsedCompare.value : null,
         badge: productFormData.badge ?? '',
         images: cleanedImages,
         thumbnail: derivedColorThumbnail || cleanedImages[0],
@@ -940,18 +972,35 @@ export default function AdminDashboard() {
       const isEdit = Boolean(editingProduct && (editingProduct._id || editingProduct.id || editingProduct.handle));
       const editKey = editingProduct?._id || editingProduct?.id || editingProduct?.handle;
       const url = isEdit
-        ? `${API_BASE_URL}/api/products/${editKey}`
+        ? `${API_BASE_URL}/api/products/${encodeURIComponent(String(editKey))}`
         : `${API_BASE_URL}/api/products`;
       const method = isEdit ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
-        method,
-        headers: getAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), 45000) : null;
+      let res;
+      try {
+        res = await fetch(url, {
+          method,
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
 
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const rawText = await res.text();
+      let data = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = null;
+        }
+      }
+
+      if (res.ok && data?.success) {
         const savedDoc = data.data;
         invalidateCachedProduct(editKey);
         if (editingProduct?.handle) invalidateCachedProduct(editingProduct.handle);
@@ -997,12 +1046,37 @@ export default function AdminDashboard() {
         fetchProducts();
         fetchOverview();
       } else {
-        const errMsg = data?.message || 'Unable to save product. Please review your fields and try again.';
+        let errMsg;
+        if (res.status === 401 || res.status === 403) {
+          errMsg =
+            data?.message ||
+            'Your admin session has expired. Your form edits are preserved — please sign in again and retry.';
+        } else if (res.status === 409) {
+          errMsg =
+            data?.message ||
+            'Another product already uses this URL handle. Please enter a unique URL handle.';
+        } else if (res.status === 413) {
+          errMsg =
+            'Product payload is too large to save in one request. Please verify your uploaded media assets.';
+        } else if (res.status >= 500) {
+          errMsg = data?.message
+            ? `${data.message} Please retry saving — your entered details are kept.`
+            : `Server error (${res.status}) while saving product. Your form data has been kept — please retry.`;
+        } else {
+          errMsg =
+            data?.message ||
+            `Unable to save product (HTTP ${res.status}). Please review your fields and try again.`;
+        }
         setProductSubmitError(errMsg);
         showToast(errMsg, 'error');
       }
     } catch (err) {
-      const errMsg = err?.message || 'Network error while saving product. Your form data has been kept.';
+      const errMsg =
+        err?.name === 'AbortError'
+          ? 'Save request timed out on the current connection. Your form data has been kept — please retry.'
+          : err?.message && !/unexpected token|json/i.test(err.message)
+          ? `${err.message} Your form data has been kept.`
+          : 'Network error while saving product. Your form data has been kept — please retry.';
       setProductSubmitError(errMsg);
       showToast(errMsg, 'error');
     } finally {

@@ -2156,6 +2156,7 @@ export default function ColorVariantInventoryEditor({
                               </button>
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min={reserved}
                                 step="1"
                                 className="admin-form-input product-modal__variant-qty-input"

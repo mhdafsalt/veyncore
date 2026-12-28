@@ -1418,6 +1418,92 @@ export const publishProductNow = async (req, res) => {
   }
 };
 
+const normalizeProductHandleSlug = (rawHandle, fallbackTitle = '') => {
+  const candidate = String(rawHandle ?? '').trim() || String(fallbackTitle ?? '').trim();
+  return candidate
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+};
+
+const parseOptionalNonNegativePrice = (rawValue, fieldLabel = 'Price') => {
+  if (rawValue === undefined || rawValue === null) {
+    return { valid: true, empty: true, value: null };
+  }
+  const normalized = typeof rawValue === 'string' ? rawValue.replace(/,/g, '').trim() : rawValue;
+  if (normalized === '') {
+    return { valid: true, empty: true, value: null };
+  }
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return {
+      valid: false,
+      message: `${fieldLabel} must be a valid non-negative number.`,
+    };
+  }
+  return { valid: true, empty: false, value: parsed };
+};
+
+const mapProductPersistenceError = (error, defaultMessage, safeCode) => {
+  if (error?.code === 11000) {
+    const dupFields = Object.keys(error?.keyValue || {});
+    if (dupFields.includes('handle')) {
+      const dupVal = String(error.keyValue.handle || '').trim();
+      return {
+        status: 409,
+        body: {
+          success: false,
+          message: dupVal
+            ? `Another product already uses URL handle "${dupVal}". Please choose a different handle.`
+            : 'Another product already uses this URL handle. Please choose a different handle.',
+        },
+      };
+    }
+    const fieldList = dupFields.join(', ') || 'value';
+    return {
+      status: 409,
+      body: {
+        success: false,
+        message: `A product with this ${fieldList} already exists.`,
+      },
+    };
+  }
+
+  if (error?.name === 'ValidationError') {
+    const messages = Object.values(error.errors || {})
+      .map((item) => item?.message)
+      .filter(Boolean);
+    return {
+      status: 400,
+      body: {
+        success: false,
+        message: messages[0] || 'Product validation failed. Please review your inputs.',
+      },
+    };
+  }
+
+  if (error?.name === 'CastError') {
+    const pathLabel = error?.path ? ` "${error.path}"` : '';
+    return {
+      status: 400,
+      body: {
+        success: false,
+        message: `Invalid value format for field${pathLabel}. Please check your inputs and retry.`,
+      },
+    };
+  }
+
+  return {
+    status: 500,
+    body: {
+      success: false,
+      message: defaultMessage,
+      error: getSafeErrorMessage(error, safeCode),
+    },
+  };
+};
+
 /**
  * POST /api/products
  * Admin only: Create a new product
@@ -1430,44 +1516,49 @@ export const createProduct = async (req, res) => {
       data.badge = 'NEW';
     }
 
-    const hasValidPrice =
-      data.price !== undefined &&
-      data.price !== null &&
-      String(data.price).trim() !== '' &&
-      Number.isFinite(Number(data.price)) &&
-      Number(data.price) >= 0;
-
-    if (!String(data.title || '').trim() || !hasValidPrice) {
+    const priceCheck = parseOptionalNonNegativePrice(data.price, 'Product price');
+    if (!String(data.title || '').trim() || priceCheck.empty || !priceCheck.valid) {
       return res.status(400).json({
         success: false,
         message: 'Product title and a valid price (0 or higher) are required.',
       });
     }
 
+    const compareCheck = parseOptionalNonNegativePrice(data.comparePrice, 'Compare price');
+    if (!compareCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        message: compareCheck.message,
+      });
+    }
+
     data.title = String(data.title).toUpperCase().trim();
 
-    // Auto-generate handle if missing
+    // Auto-generate and normalize handle slug cleanly
+    data.handle = normalizeProductHandleSlug(data.handle, data.title);
     if (!data.handle) {
-      data.handle = data.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)+/g, '');
+      return res.status(400).json({
+        success: false,
+        message: 'Product URL handle must contain at least one letter or number.',
+      });
     }
 
     // Ensure handle uniqueness
-    let existing = await Product.findOne({ handle: data.handle });
+    const existing = await Product.findOne({ handle: data.handle }).select('_id').lean();
     if (existing) {
       data.handle = `${data.handle}-${Date.now().toString().slice(-4)}`;
     }
 
-    // Formatting prices
-    const numPrice = Number(data.price);
-    const numCompare = data.comparePrice ? Number(data.comparePrice) : null;
+    // Formatting prices safely
+    const numPrice = priceCheck.value;
+    const numCompare = !compareCheck.empty && compareCheck.value > 0 ? compareCheck.value : null;
     data.price = numPrice;
     data.comparePrice = numCompare;
     data.salePrice = `Rs. ${numPrice.toLocaleString('en-IN')}.00`;
     if (numCompare) {
       data.regularPrice = `Rs. ${numCompare.toLocaleString('en-IN')}.00`;
+    } else {
+      data.regularPrice = '';
     }
 
     const hasExplicitMediaInput =
@@ -1599,11 +1690,8 @@ export const createProduct = async (req, res) => {
     });
   } catch (error) {
     console.error('[Product Controller] Error creating product:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to create product.',
-      error: getSafeErrorMessage(error, 'PRODUCT_CREATE_ERROR'),
-    });
+    const mapped = mapProductPersistenceError(error, 'Failed to create product.', 'PRODUCT_CREATE_ERROR');
+    return res.status(mapped.status).json(mapped.body);
   }
 };
 
@@ -1616,28 +1704,44 @@ export const updateProduct = async (req, res) => {
     const { id } = req.params;
     const updates = pickAllowedFields(req.body, PRODUCT_WRITABLE_FIELDS);
 
-    if (updates.title) {
-      updates.title = String(updates.title).toUpperCase().trim();
-    }
-
-    if (updates.price !== undefined && updates.price !== null && String(updates.price).trim() !== '') {
-      const parsedUpdPrice = Number(updates.price);
-      if (!Number.isFinite(parsedUpdPrice) || parsedUpdPrice < 0) {
+    if (updates.title !== undefined) {
+      const cleanedTitle = String(updates.title ?? '').toUpperCase().trim();
+      if (!cleanedTitle) {
         return res.status(400).json({
           success: false,
-          message: 'Product price must be 0 or higher.',
+          message: 'Product title is required.',
         });
       }
-      updates.price = parsedUpdPrice;
+      updates.title = cleanedTitle;
+    }
+
+    if (updates.price !== undefined) {
+      const priceCheck = parseOptionalNonNegativePrice(updates.price, 'Product price');
+      if (priceCheck.empty || !priceCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: priceCheck.message || 'Product price must be 0 or higher.',
+        });
+      }
+      updates.price = priceCheck.value;
       updates.salePrice = `Rs. ${updates.price.toLocaleString('en-IN')}.00`;
     }
 
-    if (updates.comparePrice) {
-      updates.comparePrice = Number(updates.comparePrice);
-      updates.regularPrice = `Rs. ${updates.comparePrice.toLocaleString('en-IN')}.00`;
-    } else if (updates.comparePrice === '' || updates.comparePrice === null) {
-      updates.comparePrice = null;
-      updates.regularPrice = '';
+    if (updates.comparePrice !== undefined) {
+      const compareCheck = parseOptionalNonNegativePrice(updates.comparePrice, 'Compare price');
+      if (!compareCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: compareCheck.message,
+        });
+      }
+      if (compareCheck.empty || compareCheck.value === 0) {
+        updates.comparePrice = null;
+        updates.regularPrice = '';
+      } else {
+        updates.comparePrice = compareCheck.value;
+        updates.regularPrice = `Rs. ${updates.comparePrice.toLocaleString('en-IN')}.00`;
+      }
     }
 
     if (updates.category === 'VEYN-OBJECTS') {
@@ -1647,7 +1751,8 @@ export const updateProduct = async (req, res) => {
     }
 
     if (updates.sizeChartImage !== undefined) {
-      updates.sizeChartImage = String(updates.sizeChartImage).trim();
+      updates.sizeChartImage =
+        updates.sizeChartImage === null ? '' : String(updates.sizeChartImage).trim();
     }
 
     const existingBeforeUpdate = mongoose.Types.ObjectId.isValid(id)
@@ -1664,6 +1769,32 @@ export const updateProduct = async (req, res) => {
         success: false,
         message: 'Product not found.',
       });
+    }
+
+    if (updates.handle !== undefined) {
+      const normalizedHandle = normalizeProductHandleSlug(
+        updates.handle,
+        updates.title ?? existingBeforeUpdate.title
+      );
+      if (!normalizedHandle) {
+        return res.status(400).json({
+          success: false,
+          message: 'Product URL handle must contain at least one letter or number.',
+        });
+      }
+      const conflictingProduct = await Product.findOne({
+        handle: normalizedHandle,
+        _id: { $ne: existingBeforeUpdate._id },
+      })
+        .select('_id')
+        .lean();
+      if (conflictingProduct) {
+        return res.status(409).json({
+          success: false,
+          message: `Another product already uses URL handle "${normalizedHandle}". Please choose a different handle.`,
+        });
+      }
+      updates.handle = normalizedHandle;
     }
 
     const previousStaticImages = Array.isArray(existingBeforeUpdate.images)
@@ -1845,28 +1976,10 @@ export const updateProduct = async (req, res) => {
       );
     }
 
-    let product;
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      product = await Product.findByIdAndUpdate(id, updates, {
-        new: true,
-        runValidators: true,
-      });
-    }
-    if (!product) {
-      product = await Product.findOneAndUpdate(
-        {
-          $or: [
-            { handle: String(id).toLowerCase().trim() },
-            { id: String(id).trim() },
-          ],
-        },
-        updates,
-        {
-          new: true,
-          runValidators: true,
-        }
-      );
-    }
+    const product = await Product.findByIdAndUpdate(existingBeforeUpdate._id, updates, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!product) {
       return res.status(404).json({
@@ -1914,11 +2027,8 @@ export const updateProduct = async (req, res) => {
     });
   } catch (error) {
     console.error('[Product Controller] Error updating product:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Failed to update product.',
-      error: getSafeErrorMessage(error, 'PRODUCT_UPDATE_ERROR'),
-    });
+    const mapped = mapProductPersistenceError(error, 'Failed to update product.', 'PRODUCT_UPDATE_ERROR');
+    return res.status(mapped.status).json(mapped.body);
   }
 };
 

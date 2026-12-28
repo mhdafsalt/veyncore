@@ -81,6 +81,18 @@ export default function ProductModal({
     }
   }, [isOpen, editingProduct]);
 
+  useEffect(() => {
+    if (!submitError || !isOpen) return;
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById('product-modal-submit-error');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+  }, [submitError, isOpen]);
+
   const handleUploadStateChange = useCallback((state) => {
     setIsMediaUploading(Boolean(state?.isUploading));
   }, []);
@@ -1015,7 +1027,7 @@ export default function ProductModal({
       return;
     }
 
-    const parsedPrice = Number(formData.price);
+    const parsedPrice = Number(String(formData.price ?? '').replace(/,/g, '').trim());
     if (formData.price === '' || formData.price === null || formData.price === undefined || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
       failValidation(e, 'Please enter a valid Sale Price (0 or higher).', {
         fieldKey: 'price',
@@ -1023,6 +1035,22 @@ export default function ProductModal({
         focus: true,
       });
       return;
+    }
+
+    if (
+      formData.comparePrice !== '' &&
+      formData.comparePrice !== null &&
+      formData.comparePrice !== undefined
+    ) {
+      const parsedCompare = Number(String(formData.comparePrice).replace(/,/g, '').trim());
+      if (!Number.isFinite(parsedCompare) || parsedCompare < 0) {
+        failValidation(e, 'Compare / Regular Price must be a valid non-negative number.', {
+          fieldKey: 'comparePrice',
+          scrollToId: 'product-compare-price-input',
+          focus: true,
+        });
+        return;
+      }
     }
 
     if (isMediaUploading) {
@@ -1367,14 +1395,22 @@ export default function ProductModal({
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">REGULAR / COMPARE PRICE (INR ₹)</label>
+              <label className="admin-form-label" htmlFor="product-compare-price-input">REGULAR / COMPARE PRICE (INR ₹)</label>
               <input
+                id="product-compare-price-input"
                 type="number"
-                className="admin-form-input"
+                inputMode="decimal"
+                className={`admin-form-input ${
+                  invalidFieldKey === 'comparePrice' ? 'product-modal__field-error-highlight' : ''
+                }`}
                 value={formData.comparePrice ?? ''}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, comparePrice: e.target.value }))
-                }
+                onChange={(e) => {
+                  if (invalidFieldKey === 'comparePrice') {
+                    setInvalidFieldKey('');
+                    setFormValidationError('');
+                  }
+                  setFormData((prev) => ({ ...prev, comparePrice: e.target.value }));
+                }}
                 placeholder="1799"
                 min="0"
               />
@@ -2074,6 +2110,7 @@ export default function ProductModal({
                                   </button>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={reserved}
                                     step="1"
                                     className="admin-form-input product-modal__variant-qty-input"
@@ -2207,6 +2244,7 @@ export default function ProductModal({
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <input
                       type="number"
+                      inputMode="numeric"
                       className="admin-form-input"
                       min={inventoryTotals.reserved}
                       step="1"
@@ -2364,6 +2402,7 @@ export default function ProductModal({
                           <input
                             id={`accessory-price-${acc.key}`}
                             type="number"
+                            inputMode="numeric"
                             min="0"
                             step="1"
                             className="admin-form-input product-modal__accessory-price-input"
@@ -2486,9 +2525,10 @@ export default function ProductModal({
                       value={formData.scheduledTime || ''}
                       onChange={(e) => {
                         setScheduleError('');
+                        const normalizedTime = String(e.target.value || '').slice(0, 5);
                         setFormData((prev) => ({
                           ...prev,
-                          scheduledTime: e.target.value,
+                          scheduledTime: normalizedTime,
                         }));
                       }}
                     />
