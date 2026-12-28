@@ -103,7 +103,7 @@ export const getActiveLaunchSales = async (req, res) => {
           remainingMs: Math.max(0, new Date(item.endDateTime).getTime() - now.getTime()),
         }));
     } else {
-      await publishDueScheduledProducts(now);
+      publishDueScheduledProducts(now).catch(() => {});
 
       const sales = await LaunchSale.find({
         status: { $nin: ['paused', 'expired'] },

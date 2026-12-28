@@ -521,6 +521,8 @@ productSchema.index({ swipeCategory: 1 });
 productSchema.index({ price: 1, _id: -1 });
 productSchema.index({ createdAt: -1, _id: -1 });
 productSchema.index({ category: 1, createdAt: -1, _id: -1 });
+productSchema.index({ category: 1, publishedAt: -1, createdAt: -1, _id: -1 });
+productSchema.index({ isObject: 1, publishedAt: -1, createdAt: -1, _id: -1 });
 
 const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 

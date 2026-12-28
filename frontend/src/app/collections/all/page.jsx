@@ -3,6 +3,9 @@ import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
 import AllDrops from '@/components/AllDrops/AllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
+import { fetchCollectionPageData } from '@/lib/serverStorefrontData';
+
+export const revalidate = 30;
 
 export const metadata = {
   title: {
@@ -29,7 +32,14 @@ function AllCollectionsFallback() {
   );
 }
 
-export default function AllCollectionsPage() {
+export default async function AllCollectionsPage() {
+  const {
+    initialProducts,
+    initialLaunchSales,
+    initialSubcategories,
+    initialNowMs,
+  } = await fetchCollectionPageData('VEYN-SELECTS');
+
   return (
     <main className="all-drops-page">
       {/* 1. Header with AnnouncementBar, Navbar, MainCategories & SubCategories */}
@@ -37,7 +47,12 @@ export default function AllCollectionsPage() {
 
       {/* 2. Collection View */}
       <Suspense fallback={<AllCollectionsFallback />}>
-        <AllDrops />
+        <AllDrops
+          initialProducts={initialProducts}
+          initialLaunchSales={initialLaunchSales}
+          initialSubcategories={initialSubcategories}
+          initialNowMs={initialNowMs}
+        />
       </Suspense>
 
       {/* 3. Footer */}

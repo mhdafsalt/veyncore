@@ -223,12 +223,11 @@ export default function PromoBannerSection({
     if (!shouldFetch) return undefined;
 
     const controller = new AbortController();
-    const verified = getCachedPromotionalBanners({
+    const cached = getCachedPromotionalBanners({
       activeOnly: true,
-      requireApiVerified: true,
     });
-    if (Array.isArray(verified)) {
-      setBanners((prev) => (arePromotionalBannerListsEqual(prev, verified) ? prev : verified));
+    if (Array.isArray(cached)) {
+      setBanners((prev) => (arePromotionalBannerListsEqual(prev, cached) ? prev : cached));
     } else {
       syncBannersFromApi({ signal: controller.signal });
     }

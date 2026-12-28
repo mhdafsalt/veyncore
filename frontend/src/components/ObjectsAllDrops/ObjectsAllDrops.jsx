@@ -12,7 +12,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
-import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
+import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -386,6 +386,7 @@ function ObjectsAllDropsContent({
   initialProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
+  initialSubcategories = null,
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -399,6 +400,15 @@ function ObjectsAllDropsContent({
   );
 
   const objectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-OBJECTS&limit=100&view=cards`;
+
+  if (typeof window !== 'undefined') {
+    if (Array.isArray(initialProducts) && initialProducts.length > 0) {
+      seedProductsCache(objectsApiUrl, initialProducts);
+    }
+    if (Array.isArray(initialSubcategories) && initialSubcategories.length > 0) {
+      seedSubcategoriesCache(initialSubcategories);
+    }
+  }
 
   const [productsList, setProductsList] = useState(() => {
     const cached = getCachedProducts(objectsApiUrl);
@@ -433,7 +443,13 @@ function ObjectsAllDropsContent({
     }
     return [];
   });
-  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState(() => {
+    if (Array.isArray(initialSubcategories) && initialSubcategories.length > 0) {
+      return initialSubcategories;
+    }
+    const cachedSubs = typeof window !== 'undefined' ? getCachedSubcategoriesList() : null;
+    return Array.isArray(cachedSubs) ? cachedSubs : [];
+  });
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(() => {
@@ -1462,6 +1478,7 @@ export default function ObjectsAllDrops({
   initialProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
+  initialSubcategories = null,
 }) {
   return (
     <Suspense fallback={<ObjectsAllDropsSkeleton />}>
@@ -1469,6 +1486,7 @@ export default function ObjectsAllDrops({
         initialProducts={initialProducts}
         initialLaunchSales={initialLaunchSales}
         initialNowMs={initialNowMs}
+        initialSubcategories={initialSubcategories}
       />
     </Suspense>
   );

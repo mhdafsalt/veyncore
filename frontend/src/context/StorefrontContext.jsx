@@ -7,6 +7,7 @@ const StorefrontContext = createContext({
   onSizeCardChange: () => {},
   onHeroPrimaryImageReady: () => {},
   onNewArrivalsReady: () => {},
+  initialSubcategories: null,
 });
 
 export function StorefrontProvider({ value, children }) {

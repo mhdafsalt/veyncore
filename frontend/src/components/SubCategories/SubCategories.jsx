@@ -10,6 +10,7 @@ import {
   invalidateSubcategoriesCacheEntry,
   seedSubcategoriesCache,
 } from '@/lib/siteContentCache';
+import { prefetchRouteOnHover, prefetchRouteOnIntent } from '@/lib/routePrefetch';
 import './SubCategories.css';
 
 const BASE_SELECTS_NAV = [
@@ -742,6 +743,38 @@ function SubCategoriesInner({
     return currentFull === targetUrl;
   };
 
+  const resolveSubTabHref = useCallback(
+    (sub) => {
+      if (!sub) return null;
+      const subId = (sub.id || '').toLowerCase().trim();
+      const subLabel = (sub.label || '').toUpperCase().trim();
+      const subHref = (sub.href || '').trim();
+      if (subId === 'home' || subHref === '#home' || subHref === '/' || subLabel === 'HOME') {
+        return activeMainCategory === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
+      }
+      if (subId === 'launch-sale' || subLabel.includes('LAUNCH SALE')) {
+        return '/collections/launch-sale';
+      }
+      if (subId === 'flash-sale' || subLabel.includes('FLASH SALE') || subId === 'obj-drops' || subLabel === 'OBJECT DROPS') {
+        return null;
+      }
+      if (subId === 'all-drops' || subHref === '#all-drops' || subHref.includes('/collections/all-drops') || subHref.includes('/collections/objects-drops') || subLabel === 'ALL DROPS') {
+        return activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
+      }
+      if (subId === 'new-drops' || subLabel === 'NEW DROPS') {
+        const dropsUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
+        return `${dropsUrl}?badge=new`;
+      }
+      if (subHref && (subHref.startsWith('/collections/') || subHref.startsWith('/products/'))) {
+        return subHref;
+      }
+      const categoryKey = subId.replace(/^obj-/, '') || subLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const targetDropsPage = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
+      return `${targetDropsPage}?category=${encodeURIComponent(categoryKey)}`;
+    },
+    [activeMainCategory]
+  );
+
   // Unified Dynamic Click Handler for any category tab
   const handleSubClick = (sub, e) => {
     setActiveSubId(sub.id);
@@ -905,6 +938,18 @@ function SubCategoriesInner({
                   role="tab"
                   aria-selected={isActive}
                   tabIndex={inSlot && !isVisible ? -1 : undefined}
+                  onMouseEnter={() => {
+                    const targetHref = resolveSubTabHref(sub);
+                    if (targetHref && targetHref !== pathname) {
+                      prefetchRouteOnHover(router, targetHref);
+                    }
+                  }}
+                  onPointerDown={() => {
+                    const targetHref = resolveSubTabHref(sub);
+                    if (targetHref && targetHref !== pathname) {
+                      prefetchRouteOnIntent(router, targetHref);
+                    }
+                  }}
                   onClick={(e) => handleSubClick(sub, e)}
                 >
                   <span className="subcategories__label">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useEffect, Suspense, startTransition } from 'react';
+import React, { Suspense } from 'react';
 import HeroSection from '@/components/HeroSection/HeroSection';
 import NewArrivals from '@/components/NewArrivals/NewArrivals';
 import PromoBannerSection from '@/components/PromoBannerSection/PromoBannerSection';
@@ -20,35 +20,13 @@ export default function SelectsHome({
   onHeroPrimaryImageReady,
   onNewArrivalsReady,
 }) {
-  const [heroPrimaryReady, setHeroPrimaryReady] = useState(() =>
-    !(Array.isArray(initialHeroSlides) && initialHeroSlides.length === 0)
-      ? false
-      : true
-  );
-
-  // Safety release if hero image fails or takes unusually long over poor network
-  useEffect(() => {
-    if (heroPrimaryReady) return undefined;
-    const safetyTimer = window.setTimeout(() => {
-      startTransition(() => setHeroPrimaryReady(true));
-    }, 650);
-    return () => window.clearTimeout(safetyTimer);
-  }, [heroPrimaryReady]);
-
-  const handleHeroPrimaryReady = useCallback(() => {
-    startTransition(() => setHeroPrimaryReady(true));
-    if (typeof onHeroPrimaryImageReady === 'function') {
-      onHeroPrimaryImageReady();
-    }
-  }, [onHeroPrimaryImageReady]);
-
   return (
     <>
       {/* Stage 1: Hero Section in an isolated Suspense boundary so touch/scroll never triggers below-the-fold synchronous hydration */}
       <Suspense fallback={null}>
         <HeroSection
           initialHeroSlides={initialHeroSlides}
-          onHeroPrimaryImageReady={handleHeroPrimaryReady}
+          onHeroPrimaryImageReady={onHeroPrimaryImageReady}
         />
       </Suspense>
 
@@ -61,13 +39,13 @@ export default function SelectsHome({
           fallbackProducts={initialSelectsProducts}
           initialLaunchSales={initialLaunchSales}
           initialNowMs={initialNowMs}
-          canFetch={heroPrimaryReady}
+          canFetch={true}
           onDataReady={onNewArrivalsReady}
         />
 
         <PromoBannerSection
           initialBanners={initialPromotionalBanners}
-          canFetch={heroPrimaryReady}
+          canFetch={true}
         />
 
         <CategoryFits
@@ -76,13 +54,13 @@ export default function SelectsHome({
           initialProducts={initialSelectsProducts}
           initialLaunchSales={initialLaunchSales}
           initialNowMs={initialNowMs}
-          canFetch={false}
+          canFetch={true}
         />
 
         <ImageBanner
           targetSection="VEYN-SELECTS"
           initialBanner={initialBottomBanner}
-          canFetch={false}
+          canFetch={true}
         />
       </Suspense>
     </>

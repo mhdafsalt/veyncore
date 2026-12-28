@@ -6,32 +6,10 @@ import AllDrops from '@/components/AllDrops/AllDrops';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import '@/components/AllDrops/AllDrops.css';
 import { SITE_URL, OG_IMAGE_URL, buildCollectionPageSchema } from '@/lib/seoSchema';
-import { API_BASE_URL } from '@/lib/constants';
 import { optimizeImageUrl } from '@/lib/imageUtils';
+import { fetchCollectionPageData } from '@/lib/serverStorefrontData';
 
 export const revalidate = 30;
-
-async function fetchInitialJson(path) {
-  const candidates = [API_BASE_URL];
-  if (API_BASE_URL !== 'https://api.veyncore.in') {
-    candidates.push('https://api.veyncore.in');
-  }
-  for (const base of candidates) {
-    try {
-      const res = await fetch(`${base}${path}`, {
-        next: { revalidate: 30, tags: ['products'] },
-        signal: AbortSignal.timeout(1500),
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const json = await res.json();
-      if (json?.success && Array.isArray(json.data)) return json.data;
-    } catch {
-      // Fallback to client fetch
-    }
-  }
-  return null;
-}
 
 const ALL_DROPS_TITLE = 'VEYN-SELECTS All Drops | Curated Denim & Clothing – VEYNCORE';
 const ALL_DROPS_DESC =
@@ -105,19 +83,12 @@ function AllDropsFallback({ initialProducts = null }) {
 }
 
 export default async function AllDropsPage() {
-  const [productsRes, launchSalesRes] = await Promise.allSettled([
-    fetchInitialJson('/api/products?category=VEYN-SELECTS&limit=100&view=cards'),
-    fetchInitialJson('/api/launch-sales/active'),
-  ]);
-  const initialProducts =
-    productsRes.status === 'fulfilled' && Array.isArray(productsRes.value)
-      ? productsRes.value
-      : null;
-  const initialLaunchSales =
-    launchSalesRes.status === 'fulfilled' && Array.isArray(launchSalesRes.value)
-      ? launchSalesRes.value
-      : null;
-  const initialNowMs = Date.now();
+  const {
+    initialProducts,
+    initialLaunchSales,
+    initialSubcategories,
+    initialNowMs,
+  } = await fetchCollectionPageData('VEYN-SELECTS', { revalidateSeconds: 30 });
   const schema = buildCollectionPageSchema({
     name: 'VEYN-SELECTS All Drops',
     url: `${SITE_URL}/collections/all-drops`,
@@ -143,6 +114,7 @@ export default async function AllDropsPage() {
         <AllDrops
           initialProducts={initialProducts}
           initialLaunchSales={initialLaunchSales}
+          initialSubcategories={initialSubcategories}
           initialNowMs={initialNowMs}
         />
       </Suspense>

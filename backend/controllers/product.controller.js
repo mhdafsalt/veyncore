@@ -691,7 +691,8 @@ export const getProducts = async (req, res) => {
     }
 
     const now = new Date();
-    await publishDueScheduledProducts(now);
+    // Run scheduled-publication sweep non-blocking; buildPublicProductVisibilityFilter enforces due timestamps live
+    publishDueScheduledProducts(now).catch(() => {});
 
     // Note: For newArrival === 'true', eligibility uses buildPublicProductVisibilityFilter
     // and the automatic 7-day publication window (no maximum product count limit).

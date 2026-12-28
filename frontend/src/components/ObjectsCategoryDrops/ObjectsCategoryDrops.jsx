@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -10,8 +10,9 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry } from '@/lib/productsApi';
-import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
+import { fetchSubcategoriesCached, getCachedSubcategoriesList } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
+import { useStorefront } from '@/context/StorefrontContext';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
 import {
@@ -625,12 +626,119 @@ function CategorySwipeRow({
  * Reads active VEYN-OBJECTS categories in ascending Admin sortOrder
  * and displays each eligible category's horizontal swipe row (up to 8 items + View all).
  */
+function buildObjectsCategoriesState(subList, prodItems) {
+  if (!Array.isArray(subList)) {
+    return { categories: [], categoryData: {} };
+  }
+
+  // Single source of truth: active VEYN-OBJECTS categories (excluding HOME / ALL DROPS) in ascending sortOrder
+  const orderedSubs = subList
+    .filter(
+      (s) =>
+        s &&
+        s.mainCategory === 'VEYN-OBJECTS' &&
+        s.active !== false &&
+        !isLockedSubcategory(s)
+    )
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const ordA =
+        a.item.sortOrder !== undefined && a.item.sortOrder !== null && a.item.sortOrder !== ''
+          ? Number(a.item.sortOrder)
+          : Number.MAX_SAFE_INTEGER;
+      const ordB =
+        b.item.sortOrder !== undefined && b.item.sortOrder !== null && b.item.sortOrder !== ''
+          ? Number(b.item.sortOrder)
+          : Number.MAX_SAFE_INTEGER;
+      if (Number.isFinite(ordA) && Number.isFinite(ordB) && ordA !== ordB) return ordA - ordB;
+      return a.idx - b.idx;
+    })
+    .map(({ item }) => {
+      const matchKey = resolveCategoryMatchKey(item);
+      return {
+        id: matchKey,
+        anchorId: matchKey,
+        label: String(item.label || matchKey).replace(/⚡|⚡️/g, '').trim(),
+        collectionPath: resolveObjectsCollectionPath(item, matchKey),
+      };
+    });
+
+  const activeCats = [];
+  const seenKeys = new Set();
+  orderedSubs.forEach((cat) => {
+    const slugKey = toCategorySlug(cat.id) || cat.id;
+    if (slugKey && !seenKeys.has(slugKey)) {
+      seenKeys.add(slugKey);
+      activeCats.push(cat);
+    }
+  });
+
+  const grouped = {};
+  if (Array.isArray(prodItems) && prodItems.length > 0) {
+    const sortedProds = [...prodItems]
+      .filter((p) => (p.category || 'VEYN-SELECTS') === 'VEYN-OBJECTS')
+      .sort((a, b) => {
+        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return dateB - dateA;
+      });
+
+    activeCats.forEach((cat) => {
+      const matchedList = [];
+      const seenProdIds = new Set();
+      sortedProds.forEach((p) => {
+        const pId = String(p._id || p.id || p.handle || '');
+        if (!pId || seenProdIds.has(pId)) return;
+        const labelSlug = toCategorySlug(cat.label);
+        const objectAwareProduct = { ...p, isObject: true, category: 'VEYN-OBJECTS' };
+        const isMatch =
+          matchProductCategory(objectAwareProduct, cat.id) ||
+          (labelSlug &&
+            [p.subCategory, p.fit, p.swipeCategory]
+              .filter(Boolean)
+              .some((val) => toCategorySlug(val) === labelSlug));
+        if (isMatch) {
+          seenProdIds.add(pId);
+          matchedList.push({
+            id: p._id || p.id,
+            title: p.title,
+            handle: p.handle,
+            category: 'VEYN-OBJECTS',
+            subCategory: p.subCategory || cat.label,
+            fit: p.fit || cat.id,
+            swipeCategory: p.swipeCategory || cat.id,
+            isObject: true,
+            salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
+            regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
+            price: p.price,
+            comparePrice: p.comparePrice,
+            badge: getEffectiveProductBadge(p),
+            publishedAt: p.publishedAt || null,
+            createdAt: p.createdAt || null,
+            images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
+            thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
+            availableSizes:
+              p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
+            ...extractProductInventoryFields(p),
+          });
+        }
+      });
+      if (matchedList.length > 0) {
+        grouped[cat.id] = matchedList;
+      }
+    });
+  }
+
+  return { categories: activeCats, categoryData: grouped };
+}
+
 export default function ObjectsCategoryDrops({
   activeSizeCardKey,
   onSizeCardChange,
   initialProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
+  initialSubcategories = null,
   canFetch = true,
 } = {}) {
   const sectionRef = useRef(null);
@@ -656,14 +764,43 @@ export default function ObjectsCategoryDrops({
   const handleCloseSizeSelector = (targetKey) => {
     setResolvedActiveKey((prev) => (prev === targetKey ? null : prev));
   };
+  const { initialSubcategories: contextSubcategories } = useStorefront() || {};
   const initialVersion = getStoredObjectsVersion();
   const hasFreshCache =
     Boolean(cachedObjectsCategories && cachedObjectsCategories.length > 0) &&
     (!initialVersion || initialVersion === (cachedObjectsVersion || ''));
 
-  const [categories, setCategories] = useState(() => (hasFreshCache ? cachedObjectsCategories : []));
-  const [categoryData, setCategoryData] = useState(() => (hasFreshCache ? cachedObjectsCategoryData || {} : {}));
-  const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
+  const ssrInitialState = useMemo(() => {
+    if (hasFreshCache) return null;
+    const subSource =
+      Array.isArray(initialSubcategories) && initialSubcategories.length > 0
+        ? initialSubcategories
+        : Array.isArray(contextSubcategories) && contextSubcategories.length > 0
+        ? contextSubcategories
+        : typeof window !== 'undefined'
+        ? getCachedSubcategoriesList(initialVersion)
+        : null;
+    if (!Array.isArray(subSource) || subSource.length === 0) return null;
+    if (!Array.isArray(initialProducts) || initialProducts.length === 0) return null;
+    const built = buildObjectsCategoriesState(subSource, initialProducts);
+    return built.categories.length > 0 ? built : null;
+  }, [hasFreshCache, initialSubcategories, contextSubcategories, initialVersion, initialProducts]);
+
+  const [categories, setCategories] = useState(() =>
+    hasFreshCache
+      ? cachedObjectsCategories
+      : ssrInitialState
+      ? ssrInitialState.categories
+      : []
+  );
+  const [categoryData, setCategoryData] = useState(() =>
+    hasFreshCache
+      ? cachedObjectsCategoryData || {}
+      : ssrInitialState
+      ? ssrInitialState.categoryData
+      : {}
+  );
+  const [isLoading, setIsLoading] = useState(() => !hasFreshCache && !ssrInitialState);
 
   useEffect(() => {
     if (canFetch || inView) return undefined;
@@ -696,103 +833,10 @@ export default function ObjectsCategoryDrops({
     const applyCategoriesAndProducts = (subList, prodItems) => {
       if (!isMounted || !Array.isArray(subList)) return;
 
-      // Single source of truth: active VEYN-OBJECTS categories (excluding HOME / ALL DROPS) in ascending sortOrder
-      const orderedSubs = subList
-        .filter(
-          (s) =>
-            s &&
-            s.mainCategory === 'VEYN-OBJECTS' &&
-            s.active !== false &&
-            !isLockedSubcategory(s)
-        )
-        .map((item, idx) => ({ item, idx }))
-        .sort((a, b) => {
-          const ordA =
-            a.item.sortOrder !== undefined && a.item.sortOrder !== null && a.item.sortOrder !== ''
-              ? Number(a.item.sortOrder)
-              : Number.MAX_SAFE_INTEGER;
-          const ordB =
-            b.item.sortOrder !== undefined && b.item.sortOrder !== null && b.item.sortOrder !== ''
-              ? Number(b.item.sortOrder)
-              : Number.MAX_SAFE_INTEGER;
-          if (Number.isFinite(ordA) && Number.isFinite(ordB) && ordA !== ordB) return ordA - ordB;
-          return a.idx - b.idx;
-        })
-        .map(({ item }) => {
-          const matchKey = resolveCategoryMatchKey(item);
-          return {
-            id: matchKey,
-            anchorId: matchKey,
-            label: String(item.label || matchKey).replace(/⚡|⚡️/g, '').trim(),
-            collectionPath: resolveObjectsCollectionPath(item, matchKey),
-          };
-        });
-
-      const activeCats = [];
-      const seenKeys = new Set();
-      orderedSubs.forEach((cat) => {
-        const slugKey = toCategorySlug(cat.id) || cat.id;
-        if (slugKey && !seenKeys.has(slugKey)) {
-          seenKeys.add(slugKey);
-          activeCats.push(cat);
-        }
-      });
-
-      const grouped = {};
-      if (Array.isArray(prodItems) && prodItems.length > 0) {
-        const sortedProds = [...prodItems]
-          .filter((p) => (p.category || 'VEYN-SELECTS') === 'VEYN-OBJECTS')
-          .sort((a, b) => {
-            const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-            return dateB - dateA;
-          });
-
-        activeCats.forEach((cat) => {
-          const matchedList = [];
-          const seenProdIds = new Set();
-          sortedProds.forEach((p) => {
-            const pId = String(p._id || p.id || p.handle || '');
-            if (!pId || seenProdIds.has(pId)) return;
-            const labelSlug = toCategorySlug(cat.label);
-            const objectAwareProduct = { ...p, isObject: true, category: 'VEYN-OBJECTS' };
-            const isMatch =
-              matchProductCategory(objectAwareProduct, cat.id) ||
-              (labelSlug &&
-                [p.subCategory, p.fit, p.swipeCategory]
-                  .filter(Boolean)
-                  .some((val) => toCategorySlug(val) === labelSlug));
-            if (isMatch) {
-              seenProdIds.add(pId);
-              matchedList.push({
-                id: p._id || p.id,
-                title: p.title,
-                handle: p.handle,
-                category: 'VEYN-OBJECTS',
-                subCategory: p.subCategory || cat.label,
-                fit: p.fit || cat.id,
-                swipeCategory: p.swipeCategory || cat.id,
-                isObject: true,
-                salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
-                regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
-                price: p.price,
-                comparePrice: p.comparePrice,
-                badge: getEffectiveProductBadge(p),
-                publishedAt: p.publishedAt || null,
-                createdAt: p.createdAt || null,
-                images: p.images && p.images.length > 0 ? p.images : ['/images/hero/hero-card-3.jpg'],
-                thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/hero/hero-card-3.jpg',
-                availableSizes:
-                  p.availableSizes && p.availableSizes.length > 0 ? p.availableSizes : ['ONE SIZE'],
-                ...extractProductInventoryFields(p),
-              });
-            }
-          });
-          if (matchedList.length > 0) {
-            grouped[cat.id] = matchedList;
-          }
-        });
-      }
+      const { categories: activeCats, categoryData: grouped } = buildObjectsCategoriesState(
+        subList,
+        prodItems
+      );
 
       setCategoryData(grouped);
       cachedObjectsCategoryData = grouped;

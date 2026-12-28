@@ -13,7 +13,7 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
-import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
+import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
 import ProductBadgeContent from '@/components/Common/ProductBadgeContent';
 import { getEffectiveProductBadge, resolveCardDisplayBadge } from '@/lib/newTagUtils';
@@ -387,7 +387,12 @@ function DropsProductCard({ product, launchSaleLookup = null, initialNowMs = nul
 /**
  * Main ALL DROPS Collection View
  */
-function AllDropsContent({ initialProducts = null, initialLaunchSales = null, initialNowMs = null }) {
+function AllDropsContent({
+  initialProducts = null,
+  initialLaunchSales = null,
+  initialNowMs = null,
+  initialSubcategories = null,
+}) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { launchSales } = useActiveLaunchSales({
@@ -400,6 +405,15 @@ function AllDropsContent({ initialProducts = null, initialLaunchSales = null, in
   );
 
   const selectsApiUrl = `${API_BASE_URL}/api/products?category=VEYN-SELECTS&limit=100&view=cards`;
+
+  if (typeof window !== 'undefined') {
+    if (Array.isArray(initialProducts) && initialProducts.length > 0) {
+      seedProductsCache(selectsApiUrl, initialProducts);
+    }
+    if (Array.isArray(initialSubcategories) && initialSubcategories.length > 0) {
+      seedSubcategoriesCache(initialSubcategories);
+    }
+  }
 
   const [productsList, setProductsList] = useState(() => {
     const cached = getCachedProducts(selectsApiUrl);
@@ -434,7 +448,13 @@ function AllDropsContent({ initialProducts = null, initialLaunchSales = null, in
     }
     return [];
   });
-  const [dynamicSubcategories, setDynamicSubcategories] = useState([]);
+  const [dynamicSubcategories, setDynamicSubcategories] = useState(() => {
+    if (Array.isArray(initialSubcategories) && initialSubcategories.length > 0) {
+      return initialSubcategories;
+    }
+    const cachedSubs = typeof window !== 'undefined' ? getCachedSubcategoriesList() : null;
+    return Array.isArray(cachedSubs) ? cachedSubs : [];
+  });
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -1475,6 +1495,7 @@ export default function AllDrops({
   initialProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
+  initialSubcategories = null,
 }) {
   return (
     <Suspense fallback={<AllDropsSkeleton />}>
@@ -1482,6 +1503,7 @@ export default function AllDrops({
         initialProducts={initialProducts}
         initialLaunchSales={initialLaunchSales}
         initialNowMs={initialNowMs}
+        initialSubcategories={initialSubcategories}
       />
     </Suspense>
   );

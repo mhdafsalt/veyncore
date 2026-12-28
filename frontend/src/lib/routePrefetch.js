@@ -35,20 +35,22 @@ function doPrefetchRoute(router, path) {
   }
 }
 
+function hasHoverPointerCapability() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return (
+    window.matchMedia('(hover: hover)').matches ||
+    window.matchMedia('(any-hover: hover)').matches ||
+    window.matchMedia('(pointer: fine)').matches
+  );
+}
+
 export function prefetchProductOnHover(router, path) {
   if (typeof window === 'undefined' || !router || typeof router.prefetch !== 'function' || !path) {
     return;
   }
-  if (hasConstrainedConnection()) {
-    return;
-  }
-
-  const hasHoverPointer =
-    typeof window.matchMedia === 'function' &&
-    (window.matchMedia('(hover: hover)').matches ||
-      window.matchMedia('(any-hover: hover)').matches ||
-      window.matchMedia('(pointer: fine)').matches);
-  if (!hasHoverPointer) {
+  if (hasConstrainedConnection() || !hasHoverPointerCapability()) {
     return;
   }
 
@@ -56,11 +58,26 @@ export function prefetchProductOnHover(router, path) {
 }
 
 /**
- * Prefetches a target PDP route on explicit user pointer/touch/focus intent across all devices.
+ * Prefetches any collection or destination route on desktop pointer hover when network permits.
+ */
+export function prefetchRouteOnHover(router, path) {
+  if (typeof window === 'undefined' || !router || typeof router.prefetch !== 'function' || !path) {
+    return;
+  }
+  if (hasConstrainedConnection() || !hasHoverPointerCapability()) {
+    return;
+  }
+  doPrefetchRoute(router, path);
+}
+
+/**
+ * Prefetches a target PDP or collection route on explicit user pointer/touch/focus intent across all devices.
  */
 export function prefetchProductOnIntent(router, path) {
   doPrefetchRoute(router, path);
 }
+
+export const prefetchRouteOnIntent = prefetchProductOnIntent;
 
 /**
  * Primes the shared `/products/[handle]` Next.js route bundle & loading shell at most once

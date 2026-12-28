@@ -8,7 +8,12 @@ import SubCategories from '@/components/SubCategories/SubCategories';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
-import { seedAllHeroSlidesCache, seedBottomBannerCache, seedPromotionalBannersCache } from '@/lib/siteContentCache';
+import {
+  seedAllHeroSlidesCache,
+  seedBottomBannerCache,
+  seedPromotionalBannersCache,
+  seedSubcategoriesCache,
+} from '@/lib/siteContentCache';
 import {
   beginCategoryHeroTransition,
   cancelCategoryHeroTransition,
@@ -321,6 +326,9 @@ export default function StoreFront({
   if (Array.isArray(initialAllHeroSlides) && initialAllHeroSlides.length > 0) {
     seedAllHeroSlidesCache(initialAllHeroSlides);
   }
+  if (typeof window !== 'undefined' && Array.isArray(initialSubcategories) && initialSubcategories.length > 0) {
+    seedSubcategoriesCache(initialSubcategories);
+  }
 
   const router = useRouter();
   const pathname = usePathname();
@@ -472,8 +480,14 @@ export default function StoreFront({
       onSizeCardChange: setActiveDesktopSizeCardKey,
       onHeroPrimaryImageReady: handleHeroPrimaryImageReady,
       onNewArrivalsReady: handleNewArrivalsReady,
+      initialSubcategories: Array.isArray(initialSubcategories) ? initialSubcategories : null,
     }),
-    [activeDesktopSizeCardKey, handleHeroPrimaryImageReady, handleNewArrivalsReady]
+    [
+      activeDesktopSizeCardKey,
+      handleHeroPrimaryImageReady,
+      handleNewArrivalsReady,
+      initialSubcategories,
+    ]
   );
 
   return (

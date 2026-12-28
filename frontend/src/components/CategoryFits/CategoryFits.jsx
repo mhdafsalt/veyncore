@@ -10,8 +10,9 @@ import { optimizeImageUrl } from '@/lib/imageUtils';
 import { warmProductNavigation } from '@/lib/cardInteractionUtils';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchProductsWithRetry, getCachedProducts } from '@/lib/productsApi';
-import { fetchSubcategoriesCached } from '@/lib/siteContentCache';
+import { fetchSubcategoriesCached, getCachedSubcategoriesList } from '@/lib/siteContentCache';
 import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils';
+import { useStorefront } from '@/context/StorefrontContext';
 import {
   useActiveLaunchSales,
   useSharedLaunchSaleNow,
@@ -648,6 +649,113 @@ function FitSwipeRow({
   );
 }
 
+function buildCategoryFitsState(subList, prodItems) {
+  if (!Array.isArray(subList)) {
+    return { categories: [], categoryData: {} };
+  }
+
+  // Single source of truth: active VEYN-SELECTS categories (excluding HOME / ALL DROPS) in ascending sortOrder
+  const orderedSubs = subList
+    .filter(
+      (s) =>
+        s &&
+        (s.mainCategory || 'VEYN-SELECTS') === 'VEYN-SELECTS' &&
+        s.active !== false &&
+        !isLockedSubcategory(s)
+    )
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const ordA =
+        a.item.sortOrder !== undefined && a.item.sortOrder !== null && a.item.sortOrder !== ''
+          ? Number(a.item.sortOrder)
+          : Number.MAX_SAFE_INTEGER;
+      const ordB =
+        b.item.sortOrder !== undefined && b.item.sortOrder !== null && b.item.sortOrder !== ''
+          ? Number(b.item.sortOrder)
+          : Number.MAX_SAFE_INTEGER;
+      if (Number.isFinite(ordA) && Number.isFinite(ordB) && ordA !== ordB) return ordA - ordB;
+      return a.idx - b.idx;
+    })
+    .map(({ item }) => {
+      const matchKey = resolveCategoryMatchKey(item);
+      return {
+        id: matchKey,
+        label: String(item.label || matchKey).replace(/⚡|⚡️/g, '').trim(),
+        collectionPath: resolveSelectsCollectionPath(item, matchKey),
+      };
+    });
+
+  // Deduplicate category keys while preserving Admin sortOrder
+  const activeCats = [];
+  const seenKeys = new Set();
+  orderedSubs.forEach((cat) => {
+    const slugKey = toCategorySlug(cat.id) || cat.id;
+    if (slugKey && !seenKeys.has(slugKey)) {
+      seenKeys.add(slugKey);
+      activeCats.push(cat);
+    }
+  });
+
+  const grouped = {};
+  if (Array.isArray(prodItems) && prodItems.length > 0) {
+    const sortedProds = [...prodItems]
+      .filter((p) => (p.category || 'VEYN-SELECTS') !== 'VEYN-OBJECTS')
+      .sort((a, b) => {
+        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return dateB - dateA;
+      });
+
+    activeCats.forEach((cat) => {
+      const matchedList = [];
+      const seenProdIds = new Set();
+      sortedProds.forEach((p) => {
+        const pId = String(p._id || p.id || p.handle || '');
+        if (!pId || seenProdIds.has(pId)) return;
+        const labelSlug = toCategorySlug(cat.label);
+        const isMatch =
+          matchProductCategory(p, cat.id) ||
+          (labelSlug &&
+            [p.subCategory, p.fit, p.swipeCategory]
+              .filter(Boolean)
+              .some((val) => toCategorySlug(val) === labelSlug));
+        if (isMatch) {
+          seenProdIds.add(pId);
+          matchedList.push({
+            id: p._id || p.id,
+            title: p.title,
+            handle: p.handle,
+            category: p.category || 'VEYN-SELECTS',
+            subCategory: p.subCategory || cat.label || '',
+            fit: p.fit || cat.id,
+            swipeCategory: p.swipeCategory || '',
+            isObject: Boolean(p.isObject),
+            salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
+            regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
+            price: p.price,
+            comparePrice: p.comparePrice,
+            badge: getEffectiveProductBadge(p),
+            publishedAt: p.publishedAt || null,
+            createdAt: p.createdAt || null,
+            images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
+            thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
+            availableSizes:
+              p.availableSizes && p.availableSizes.length > 0
+                ? p.availableSizes
+                : ['28', '30', '32', '34', '36'],
+            ...extractProductInventoryFields(p),
+          });
+        }
+      });
+      if (matchedList.length > 0) {
+        grouped[cat.id] = matchedList;
+      }
+    });
+  }
+
+  return { categories: activeCats, categoryData: grouped };
+}
+
 /**
  * Main Category Fits Showcase Component
  * Reads active VEYN-SELECTS categories in ascending Admin sortOrder
@@ -659,6 +767,7 @@ export default function CategoryFits({
   initialProducts = null,
   initialLaunchSales = null,
   initialNowMs = null,
+  initialSubcategories = null,
   canFetch = true,
 } = {}) {
   const sectionRef = useRef(null);
@@ -675,14 +784,43 @@ export default function CategoryFits({
   const handleCloseSizeSelector = (targetKey) => {
     setResolvedActiveKey((prev) => (prev === targetKey ? null : prev));
   };
+  const { initialSubcategories: contextSubcategories } = useStorefront() || {};
   const initialVersion = getStoredVersion();
   const hasFreshCache =
     Boolean(cachedFitsCategories && cachedFitsCategories.length > 0) &&
     (!initialVersion || initialVersion === (cachedFitsVersion || ''));
 
-  const [categories, setCategories] = useState(() => (hasFreshCache ? cachedFitsCategories : []));
-  const [categoryData, setCategoryData] = useState(() => (hasFreshCache ? cachedFitsCategoryData || {} : {}));
-  const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
+  const ssrInitialState = useMemo(() => {
+    if (hasFreshCache) return null;
+    const subSource =
+      Array.isArray(initialSubcategories) && initialSubcategories.length > 0
+        ? initialSubcategories
+        : Array.isArray(contextSubcategories) && contextSubcategories.length > 0
+        ? contextSubcategories
+        : typeof window !== 'undefined'
+        ? getCachedSubcategoriesList(initialVersion)
+        : null;
+    if (!Array.isArray(subSource) || subSource.length === 0) return null;
+    if (!Array.isArray(initialProducts) || initialProducts.length === 0) return null;
+    const built = buildCategoryFitsState(subSource, initialProducts);
+    return built.categories.length > 0 ? built : null;
+  }, [hasFreshCache, initialSubcategories, contextSubcategories, initialVersion, initialProducts]);
+
+  const [categories, setCategories] = useState(() =>
+    hasFreshCache
+      ? cachedFitsCategories
+      : ssrInitialState
+      ? ssrInitialState.categories
+      : []
+  );
+  const [categoryData, setCategoryData] = useState(() =>
+    hasFreshCache
+      ? cachedFitsCategoryData || {}
+      : ssrInitialState
+      ? ssrInitialState.categoryData
+      : {}
+  );
+  const [isLoading, setIsLoading] = useState(() => !hasFreshCache && !ssrInitialState);
 
   useEffect(() => {
     if (canFetch || inView) return undefined;
@@ -725,104 +863,10 @@ export default function CategoryFits({
     const applyCategoriesAndProducts = (subList, prodItems) => {
       if (!isMounted || !Array.isArray(subList)) return;
 
-      // Single source of truth: active VEYN-SELECTS categories (excluding HOME / ALL DROPS) in ascending sortOrder
-      const orderedSubs = subList
-        .filter(
-          (s) =>
-            s &&
-            (s.mainCategory || 'VEYN-SELECTS') === 'VEYN-SELECTS' &&
-            s.active !== false &&
-            !isLockedSubcategory(s)
-        )
-        .map((item, idx) => ({ item, idx }))
-        .sort((a, b) => {
-          const ordA =
-            a.item.sortOrder !== undefined && a.item.sortOrder !== null && a.item.sortOrder !== ''
-              ? Number(a.item.sortOrder)
-              : Number.MAX_SAFE_INTEGER;
-          const ordB =
-            b.item.sortOrder !== undefined && b.item.sortOrder !== null && b.item.sortOrder !== ''
-              ? Number(b.item.sortOrder)
-              : Number.MAX_SAFE_INTEGER;
-          if (Number.isFinite(ordA) && Number.isFinite(ordB) && ordA !== ordB) return ordA - ordB;
-          return a.idx - b.idx;
-        })
-        .map(({ item }) => {
-          const matchKey = resolveCategoryMatchKey(item);
-          return {
-            id: matchKey,
-            label: String(item.label || matchKey).replace(/⚡|⚡️/g, '').trim(),
-            collectionPath: resolveSelectsCollectionPath(item, matchKey),
-          };
-        });
-
-      // Deduplicate category keys while preserving Admin sortOrder
-      const activeCats = [];
-      const seenKeys = new Set();
-      orderedSubs.forEach((cat) => {
-        const slugKey = toCategorySlug(cat.id) || cat.id;
-        if (slugKey && !seenKeys.has(slugKey)) {
-          seenKeys.add(slugKey);
-          activeCats.push(cat);
-        }
-      });
-
-      const grouped = {};
-      if (Array.isArray(prodItems) && prodItems.length > 0) {
-        const sortedProds = [...prodItems]
-          .filter((p) => (p.category || 'VEYN-SELECTS') !== 'VEYN-OBJECTS')
-          .sort((a, b) => {
-            const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-            return dateB - dateA;
-          });
-
-        activeCats.forEach((cat) => {
-          const matchedList = [];
-          const seenProdIds = new Set();
-          sortedProds.forEach((p) => {
-            const pId = String(p._id || p.id || p.handle || '');
-            if (!pId || seenProdIds.has(pId)) return;
-            const labelSlug = toCategorySlug(cat.label);
-            const isMatch =
-              matchProductCategory(p, cat.id) ||
-              (labelSlug &&
-                [p.subCategory, p.fit, p.swipeCategory]
-                  .filter(Boolean)
-                  .some((val) => toCategorySlug(val) === labelSlug));
-            if (isMatch) {
-              seenProdIds.add(pId);
-              matchedList.push({
-                id: p._id || p.id,
-                title: p.title,
-                handle: p.handle,
-                category: p.category || 'VEYN-SELECTS',
-                subCategory: p.subCategory || cat.label || '',
-                fit: p.fit || cat.id,
-                swipeCategory: p.swipeCategory || '',
-                isObject: Boolean(p.isObject),
-                salePrice: p.salePrice || (p.price ? `Rs. ${p.price.toLocaleString('en-IN')}.00` : ''),
-                regularPrice: p.regularPrice || (p.comparePrice ? `Rs. ${p.comparePrice.toLocaleString('en-IN')}.00` : ''),
-                price: p.price,
-                comparePrice: p.comparePrice,
-                badge: getEffectiveProductBadge(p),
-                publishedAt: p.publishedAt || null,
-                createdAt: p.createdAt || null,
-                images: p.images && p.images.length > 0 ? p.images : ['/images/products/artic-blue-wide.jpg'],
-                thumbnail: p.thumbnail || (p.images && p.images[0]) || '/images/products/artic-blue-wide.jpg',
-                availableSizes:
-                  p.availableSizes && p.availableSizes.length > 0
-                    ? p.availableSizes
-                    : ['28', '30', '32', '34', '36'],
-                ...extractProductInventoryFields(p),
-              });
-            }
-          });
-          if (matchedList.length > 0) {
-            grouped[cat.id] = matchedList;
-          }
-        });
-      }
+      const { categories: activeCats, categoryData: grouped } = buildCategoryFitsState(
+        subList,
+        prodItems
+      );
 
       setCategoryData(grouped);
       cachedFitsCategoryData = grouped;

@@ -275,9 +275,9 @@ export function useActiveLaunchSales({
 } = {}) {
   const ssrValid = Array.isArray(initialSales) ? initialSales : null;
   const ssrTimeMs = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
-  // Seed client memory cache from SSR only when SSR returned active sales,
-  // preserving the SSR generation timestamp so aged ISR snapshots refresh in the background.
-  if (ssrValid !== null && ssrValid.length > 0) {
+  // Seed client memory cache from SSR snapshots (including empty [] snapshots when initialNowMs is provided)
+  // so storefront pages do not fire an immediate duplicate /api/launch-sales/active fetch on mount.
+  if (ssrValid !== null && (ssrValid.length > 0 || Number.isFinite(initialNowMs))) {
     seedLaunchSalesCache(ssrValid, ssrTimeMs, ssrTimeMs);
   }
 
