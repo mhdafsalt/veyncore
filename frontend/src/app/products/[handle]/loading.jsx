@@ -1,16 +1,18 @@
 import React from 'react';
 import StoreHeader from '@/components/StoreHeader/StoreHeader';
 import Footer from '@/components/Footer/Footer';
+import { PDP_SKELETON_CRITICAL_CSS } from '@/lib/pdpCriticalCss';
 import './ProductDetailSkeleton.css';
 
 /**
  * Instant streaming loading state for Product Details Page.
- * Automatically triggered by Next.js App Router on link click,
- * eliminating the navigation delay and providing zero-CLS visual feedback.
+ * Inlines zero-specificity critical skeleton CSS so the very first visible frame
+ * is properly styled even before external route CSS chunks finish downloading.
  */
 export default function ProductDetailLoading() {
   return (
     <main className="product-page-wrapper">
+      <style dangerouslySetInnerHTML={{ __html: PDP_SKELETON_CRITICAL_CSS }} />
       {/* 1. Header with active category placeholder */}
       <StoreHeader initialCategory="VEYN-SELECTS" />
 
@@ -23,6 +25,7 @@ export default function ProductDetailLoading() {
               <div className="pdp-skeleton__gallery">
                 <div className="pdp-skeleton__main-image" />
                 <div className="pdp-skeleton__thumbs">
+                  <div className="pdp-skeleton__thumb" />
                   <div className="pdp-skeleton__thumb" />
                   <div className="pdp-skeleton__thumb" />
                   <div className="pdp-skeleton__thumb" />
@@ -53,13 +56,20 @@ export default function ProductDetailLoading() {
                   <div className="pdp-skeleton__size-box" />
                   <div className="pdp-skeleton__size-box" />
                   <div className="pdp-skeleton__size-box" />
+                  <div className="pdp-skeleton__size-box" />
                 </div>
 
                 {/* Actions Skeleton */}
                 <div className="pdp-skeleton__actions">
-                  <div className="pdp-skeleton__btn pdp-skeleton__btn--add" />
+                  <div className="pdp-skeleton__cart-row">
+                    <div className="pdp-skeleton__stepper" />
+                    <div className="pdp-skeleton__btn pdp-skeleton__btn--add" />
+                  </div>
                   <div className="pdp-skeleton__btn pdp-skeleton__btn--wa" />
                 </div>
+
+                {/* Estimated Delivery Placeholder */}
+                <div className="pdp-skeleton__delivery-card" />
 
                 {/* Accordions Skeleton */}
                 <div className="pdp-skeleton__accordions">

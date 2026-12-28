@@ -20,9 +20,9 @@
 
 .pdp-skeleton {
   width: 100%;
-  min-height: 85vh;
+  min-height: 100vh;
   background-color: #ffffff;
-  padding-bottom: 60px;
+  padding-bottom: 44px;
 }
 
 .pdp-skeleton .product-page__container {
@@ -62,6 +62,10 @@
 }
 
 @media (max-width: 768px) {
+  .pdp-skeleton {
+    padding-bottom: 32px;
+  }
+
   .pdp-skeleton .product-page__container {
     padding: 0 8px;
   }
@@ -83,11 +87,24 @@
   .pdp-skeleton__thumbs {
     display: none;
   }
+
+  .pdp-skeleton__sizes {
+    gap: 6px;
+  }
+
+  .pdp-skeleton__size-box {
+    height: 42px;
+  }
+
+  .pdp-skeleton__delivery-card {
+    height: 145px;
+    margin-bottom: 20px;
+  }
 }
 
 .pdp-skeleton__gallery {
   position: sticky;
-  top: 90px;
+  top: calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + var(--subcat-height, 41px) + 12px);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -110,53 +127,52 @@
 }
 
 .pdp-skeleton__thumb {
-  width: 72px;
-  height: 96px;
-  flex-shrink: 0;
+  flex: 0 0 calc((100% - 40px) / 5);
+  aspect-ratio: 3 / 4;
   background: #f6f6f6;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .pdp-skeleton__info {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-top: 4px;
 }
 
 .pdp-skeleton__vendor {
   width: 110px;
-  height: 14px;
+  height: 16px;
   background: #f3f3f3;
   border-radius: 2px;
+  margin-bottom: 8px;
 }
 
 .pdp-skeleton__title {
-  width: 85%;
+  width: 82%;
   max-width: 420px;
-  height: 28px;
+  height: 32px;
   background: linear-gradient(90deg, #f6f6f6 25%, #eeeeee 50%, #f6f6f6 75%);
   background-size: 200% 100%;
   animation: pdp-shimmer 1.5s infinite ease-in-out;
   border-radius: 4px;
-  margin-bottom: 4px;
+  margin-bottom: 14px;
 }
 
 .pdp-skeleton__price-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 12px;
+  margin-bottom: 20px;
 }
 
 .pdp-skeleton__price {
-  width: 130px;
+  width: 120px;
   height: 24px;
   background: #f3f3f3;
   border-radius: 3px;
 }
 
 .pdp-skeleton__compare {
-  width: 80px;
+  width: 76px;
   height: 18px;
   background: #f3f3f3;
   border-radius: 3px;
@@ -164,33 +180,35 @@
 
 .pdp-skeleton__note {
   width: 220px;
-  height: 12px;
+  height: 14px;
   background: #f6f6f6;
   border-radius: 2px;
+  margin-bottom: 16px;
 }
 
 .pdp-skeleton__divider {
   width: 100%;
   height: 1px;
   background: #e5e5e5;
-  margin: 6px 0;
+  margin: 0 0 24px;
 }
 
 .pdp-skeleton__size-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 12px;
 }
 
 .pdp-skeleton__size-label {
-  width: 70px;
-  height: 14px;
+  width: 76px;
+  height: 16px;
   background: #f3f3f3;
   border-radius: 2px;
 }
 
 .pdp-skeleton__size-chart-btn {
-  width: 100px;
+  width: 96px;
   height: 14px;
   background: #f6f6f6;
   border-radius: 2px;
@@ -198,13 +216,15 @@
 
 .pdp-skeleton__sizes {
   display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  margin-bottom: 24px;
 }
 
 .pdp-skeleton__size-box {
-  width: 52px;
-  height: 42px;
+  flex: 1;
+  max-width: 72px;
+  height: 44px;
   background: #f6f6f6;
   border: 1px solid #eeeeee;
   border-radius: 4px;
@@ -214,33 +234,62 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 14px;
+  margin-bottom: 28px;
+}
+
+.pdp-skeleton__cart-row {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.pdp-skeleton__stepper {
+  width: 116px;
+  height: 52px;
+  flex: 0 0 auto;
+  background: #f6f6f6;
+  border: 1px solid #eeeeee;
+  border-radius: 4px;
 }
 
 .pdp-skeleton__btn {
   width: 100%;
-  height: 50px;
+  height: 52px;
   border-radius: 4px;
   background: linear-gradient(90deg, #f6f6f6 25%, #eeeeee 50%, #f6f6f6 75%);
   background-size: 200% 100%;
   animation: pdp-shimmer 1.5s infinite ease-in-out;
 }
 
+.pdp-skeleton__btn--add {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
 .pdp-skeleton__btn--wa {
   height: 52px;
-  background: #f0f0f0;
+  background: #eef5f0;
+}
+
+.pdp-skeleton__delivery-card {
+  width: 100%;
+  height: 155px;
+  border: 1px solid #e5e5e5;
+  border-radius: 2px;
+  background: #fafafa;
+  margin-bottom: 24px;
 }
 
 .pdp-skeleton__accordions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 18px;
+  border-top: 1px solid #e5e5e5;
+  margin-bottom: 18px;
 }
 
 .pdp-skeleton__accordion-item {
   width: 100%;
-  height: 44px;
-  background: #f9f9f9;
-  border-radius: 4px;
+  height: 50px;
+  border-bottom: 1px solid #e5e5e5;
+  background: #ffffff;
 }
