@@ -275,19 +275,17 @@ export function useActiveLaunchSales({
 } = {}) {
   const ssrValid = Array.isArray(initialSales) ? initialSales : null;
   const ssrTimeMs = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
-  // Seed client memory cache from SSR snapshots (including empty [] snapshots when initialNowMs is provided)
-  // so storefront pages do not fire an immediate duplicate /api/launch-sales/active fetch on mount.
-  if (ssrValid !== null && (ssrValid.length > 0 || Number.isFinite(initialNowMs))) {
-    seedLaunchSalesCache(ssrValid, ssrTimeMs, ssrTimeMs);
-  }
+  const hasAuthoritativeSsr =
+    ssrValid !== null && (ssrValid.length > 0 || Number.isFinite(initialNowMs));
 
   const initNow = Number.isFinite(initialNowMs) ? initialNowMs : Date.now();
   const [launchSales, setLaunchSales] = useState(() => {
+    // Prefer deterministic SSR snapshot during initial render so server HTML and client hydration match identically
+    if (hasAuthoritativeSsr) {
+      return ssrValid.length > 0 ? normalizeActiveLaunchSalesList(ssrValid, initNow) : [];
+    }
     const cached = getCachedLaunchSales(initNow);
     if (cached !== null) return cached;
-    if (ssrValid !== null && ssrValid.length > 0) {
-      return normalizeActiveLaunchSalesList(ssrValid, initNow);
-    }
     const staleCached = getCachedLaunchSales(initNow, { allowStale: true });
     if (staleCached !== null && staleCached.length > 0) {
       return staleCached;
@@ -295,12 +293,19 @@ export function useActiveLaunchSales({
     return [];
   });
   const [hasLoaded, setHasLoaded] = useState(() => {
+    if (hasAuthoritativeSsr) return true;
     if (getCachedLaunchSales() !== null) return true;
-    if (ssrValid !== null && ssrValid.length > 0) return true;
     const staleCached = getCachedLaunchSales(Date.now(), { allowStale: true });
     return staleCached !== null && staleCached.length > 0;
   });
   const [loadError, setLoadError] = useState(false);
+
+  // Seed shared client memory cache on mount so subsequent effects & sibling sections skip duplicate API calls
+  useEffect(() => {
+    if (hasAuthoritativeSsr) {
+      seedLaunchSalesCache(ssrValid, ssrTimeMs, ssrTimeMs);
+    }
+  }, [hasAuthoritativeSsr, ssrValid, ssrTimeMs]);
 
   useEffect(() => {
     const handleUpdate = (nextSales) => {

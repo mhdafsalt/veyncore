@@ -444,12 +444,15 @@ export default function LaunchSale({ initialSales = null, initialNowMs = null })
             ))}
           </div>
         ) : (
-          <div className="all-drops__empty">
-            <h2 className="all-drops__empty-title">NO ACTIVE LAUNCH SALES RIGHT NOW</h2>
-            <p className="all-drops__empty-text">
-              All promotional drops have ended. Check back soon or explore our latest catalog drops.
+          <div className="all-drops__empty launch-sale__empty">
+            <h2 className="all-drops__empty-title launch-sale__empty-title">NO ACTIVE DROPS</h2>
+            <p className="all-drops__empty-text launch-sale__empty-text">
+              No active launch sales at the moment. Explore our latest drops.
             </p>
-            <Link href="/collections/all-drops" className="all-drops__empty-btn">
+            <Link
+              href="/collections/all-drops"
+              className="all-drops__empty-btn launch-sale__empty-btn"
+            >
               EXPLORE ALL DROPS
             </Link>
           </div>
