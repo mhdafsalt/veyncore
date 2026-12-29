@@ -48,8 +48,8 @@ const allowedOrigins = Array.from(
     [
       'https://veyncore.in',
       'https://www.veyncore.in',
-      'https://veyncorein.vercel.app',
-      'https://veyncore.vercel.app',
+      'https://apiveyncore.vercel.app',
+      'https://veyncore-sable.vercel.app',
       process.env.CLIENT_URL ? process.env.CLIENT_URL.trim() : '',
       ...extraConfiguredOrigins,
     ].filter(Boolean)
