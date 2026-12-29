@@ -250,7 +250,7 @@ export default function ImageBanner({
   const galleryItems = banner.galleryImages;
   const count = galleryItems.length;
   const desktopSizes = count >= 5 ? '20vw' : count === 4 ? '25vw' : `${Math.round(100 / count)}vw`;
-  const responsiveSizes = count === 1 ? '100vw' : `(max-width: 768px) 70vw, ${desktopSizes}`;
+  const responsiveSizes = count === 1 ? '100vw' : `(max-width: 767px) 70vw, ${desktopSizes}`;
   const resolvedHeading = banner.headingEnabled !== false ? String(banner.headingText || '').trim() : '';
 
   return (
