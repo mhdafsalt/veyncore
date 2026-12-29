@@ -74,6 +74,34 @@ function wait(ms, signal) {
 }
 
 /**
+ * Attach an optional caller AbortSignal to a shared in-flight promise
+ * without aborting the underlying network request for other subscribers.
+ */
+function subscribeWithCallerSignal(promise, callerSignal) {
+  if (!callerSignal) {
+    return promise;
+  }
+  return new Promise((resolve, reject) => {
+    if (callerSignal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (data) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        resolve(data);
+      },
+      (err) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+/**
  * Fetch products with 12s timeout, 4 attempts total, deduplication, retry on empty, and caching.
  *
  * @param {string} url - Target API URL
@@ -112,26 +140,11 @@ export async function fetchProducts(url, options = {}) {
 
   // 2. In-flight request deduplication with caller-decoupled subscription
   if (!forceRefresh && inFlightRequests.has(url)) {
-    const inFlight = inFlightRequests.get(url);
-    if (callerSignal) {
-      return new Promise((resolve, reject) => {
-        if (callerSignal.aborted) {
-          return reject(new DOMException('Aborted', 'AbortError'));
-        }
-        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
-        callerSignal.addEventListener('abort', onAbort, { once: true });
-        inFlight
-          .then((data) => {
-            callerSignal.removeEventListener('abort', onAbort);
-            resolve(data);
-          })
-          .catch((err) => {
-            callerSignal.removeEventListener('abort', onAbort);
-            reject(err);
-          });
-      });
-    }
-    return inFlight;
+    return subscribeWithCallerSignal(inFlightRequests.get(url), callerSignal);
+  }
+
+  if (callerSignal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
 
   // 3. Initiate request with retry loop (runs with its own internal network controllers)
@@ -237,31 +250,17 @@ export async function fetchProducts(url, options = {}) {
 
   inFlightRequests.set(url, requestPromise);
 
-  requestPromise.finally(() => {
-    if (inFlightRequests.get(url) === requestPromise) {
-      inFlightRequests.delete(url);
-    }
-  });
-
-  if (callerSignal) {
-    return new Promise((resolve, reject) => {
-      if (callerSignal.aborted) {
-        return reject(new DOMException('Aborted', 'AbortError'));
+  // Clean up inFlightRequests on settle and terminate the detached chain so a
+  // failed request never triggers an unhandledrejection overlay in Next.js dev mode.
+  requestPromise
+    .finally(() => {
+      if (inFlightRequests.get(url) === requestPromise) {
+        inFlightRequests.delete(url);
       }
-      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
-      callerSignal.addEventListener('abort', onAbort, { once: true });
-      requestPromise
-        .then((data) => {
-          callerSignal.removeEventListener('abort', onAbort);
-          resolve(data);
-        })
-        .catch((err) => {
-          callerSignal.removeEventListener('abort', onAbort);
-          reject(err);
-        });
-    });
-  }
-  return requestPromise;
+    })
+    .catch(() => {});
+
+  return subscribeWithCallerSignal(requestPromise, callerSignal);
 }
 
 // Backward-compatible alias
