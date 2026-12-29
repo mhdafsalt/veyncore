@@ -82,13 +82,14 @@
   transform: none;
 }
 
-/* Tablet (768px - 1023px): Preserve 1080 x 1350 (4:5) Portrait Ratio */
+/* Tablet (768px - 1023px): Preserve 4:5 Aspect Ratio */
 @media (min-width: 768px) and (max-width: 1023px) {
   .image-banner__item,
   .image-banner__track--single .image-banner__item {
     width: 100%;
     height: auto;
     aspect-ratio: 4 / 5;
+    min-height: 0;
     max-height: none;
   }
 
@@ -97,6 +98,30 @@
     height: 100%;
     object-fit: cover;
     object-position: center center;
+  }
+}
+
+/* Tablet Portrait (768px - 1024px vertical): Full uncropped 4:5 Instagram portrait visibility */
+@media (min-width: 768px) and (max-width: 1024px) and (orientation: portrait) {
+  .image-banner__item,
+  .image-banner__track--single .image-banner__item {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 5;
+    min-height: 0;
+    max-height: none;
+    background-color: #ffffff;
+  }
+
+  .image-banner__img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center center;
+  }
+
+  .image-banner__item:hover .image-banner__img {
+    transform: none;
   }
 }
 
