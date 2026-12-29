@@ -61,6 +61,24 @@
   display: block;
 }
 
+@media (min-width: 1024px) {
+  .hero-transition-overlay__frame {
+    position: relative;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .hero-transition-overlay__picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+}
+
 @media (min-width: 768px) and (max-width: 1023px) {
   .hero-transition-overlay__frame {
     height: clamp(380px, 50vw, 480px);

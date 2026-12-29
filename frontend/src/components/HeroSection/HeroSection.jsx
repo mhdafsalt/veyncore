@@ -353,7 +353,7 @@ export default function HeroSection({
                         style={slide.objectPosition ? { objectPosition: slide.objectPosition } : undefined}
                         draggable={false}
                         width={1920}
-                        height={800}
+                        height={1080}
                         loading={shouldEagerLoad ? 'eager' : 'lazy'}
                         fetchPriority={
                           isLCP || isVisibleTransitionTarget
