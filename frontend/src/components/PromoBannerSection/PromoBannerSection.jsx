@@ -88,8 +88,8 @@ function PromoBannerCard({ banner, index }) {
           sizes={desktopSources.sizes}
           alt={altLabel}
           className="promo-banner__img"
-          width={1900}
-          height={800}
+          width={1920}
+          height={700}
           loading="lazy"
           decoding="async"
           fetchPriority="low"

@@ -1,7 +1,6 @@
 /* ==========================================================================
    Dynamic Promotional Banner Section (Immediately After New Arrivals)
-   Desktop/Laptop (1024px+): Full-Width 1900 x 800 Landscape Aspect Ratio (19:8)
-   Tablet (768px - 1023px): Full-Width 1920 x 700 Landscape Aspect Ratio
+   Desktop/Tablet (768px+): Full-Width 1920 x 700 Landscape Aspect Ratio
    Mobile (<= 767px): Independent 3:4 Portrait Aspect Ratio (900 x 1200)
    ========================================================================== */
 
@@ -157,14 +156,6 @@
   .promo-banner__card:hover .promo-banner__cta {
     background-color: #000000;
     color: #ffffff;
-  }
-}
-
-/* Desktop & Laptop: 1900 x 800 Landscape Framing (19:8 Aspect Ratio) */
-@media (min-width: 1024px) {
-  .promo-banner__frame {
-    aspect-ratio: 1900 / 800;
-    max-height: none;
   }
 }
 
