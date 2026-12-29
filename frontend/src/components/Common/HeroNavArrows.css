@@ -1,0 +1,65 @@
+/* Subtle Desktop & Laptop Only Hero Navigation Chevrons */
+
+.hero-nav-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 34px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #ffffff;
+  opacity: 0.82;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.2s ease;
+}
+
+.hero-nav-arrow--prev {
+  left: clamp(14px, 1.5vw, 24px);
+}
+
+.hero-nav-arrow--next {
+  right: clamp(14px, 1.5vw, 24px);
+}
+
+.hero-nav-arrow__icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .hero-nav-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .hero-nav-arrow {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-nav-arrow:hover {
+    color: #ffffff;
+    opacity: 1;
+  }
+}
+
+.hero-nav-arrow:focus-visible {
+  outline: 1.5px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
+}

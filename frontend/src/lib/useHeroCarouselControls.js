@@ -359,6 +359,22 @@ export function useHeroCarouselControls({
     [scheduleAutoplay]
   );
 
+  const goToNextSlide = useCallback(() => {
+    if (isNavigatingRef.current || isTransitioningRef.current || baseCount <= 1) return;
+    lastManualActionAtRef.current = Date.now();
+    clearAutoplayTimer();
+    handleNext();
+    scheduleAutoplay();
+  }, [baseCount, clearAutoplayTimer, handleNext, scheduleAutoplay]);
+
+  const goToPrevSlide = useCallback(() => {
+    if (isNavigatingRef.current || isTransitioningRef.current || baseCount <= 1) return;
+    lastManualActionAtRef.current = Date.now();
+    clearAutoplayTimer();
+    handlePrev();
+    scheduleAutoplay();
+  }, [baseCount, clearAutoplayTimer, handlePrev, scheduleAutoplay]);
+
   const goToSlide = useCallback(
     (targetSlideIndex) => {
       if (isNavigatingRef.current || baseCount <= 1) return;
@@ -509,6 +525,8 @@ export function useHeroCarouselControls({
     itemsPerView,
     setIsHovered,
     goToSlide,
+    goToNextSlide,
+    goToPrevSlide,
     handleTransitionEnd,
     handleTouchStart,
     handleTouchMove,

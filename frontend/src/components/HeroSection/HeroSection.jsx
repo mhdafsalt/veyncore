@@ -16,6 +16,7 @@ import {
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
 import { useHeroCarouselControls } from '@/lib/useHeroCarouselControls';
 import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
+import HeroNavArrows from '@/components/Common/HeroNavArrows';
 import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import './HeroSection.css';
 
@@ -190,6 +191,8 @@ export default function HeroSection({
     itemsPerView,
     setIsHovered,
     goToSlide,
+    goToNextSlide,
+    goToPrevSlide,
     handleTransitionEnd,
     handleTouchStart,
     handleTouchMove,
@@ -377,6 +380,14 @@ export default function HeroSection({
             })}
           </div>
         </div>
+        <HeroNavArrows
+          slideCount={baseCount}
+          onPrev={goToPrevSlide}
+          onNext={goToNextSlide}
+          onWarmAdjacent={warmAdjacentSlides}
+          onHoverChange={setIsHovered}
+          sectionLabel="VEYN-SELECTS hero"
+        />
         {baseCount > 1 && (
           <div
             className="hero-carousel__indicators"
