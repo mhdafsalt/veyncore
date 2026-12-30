@@ -253,3 +253,9 @@ Expected response:
 1. Start both backend (`cd backend && npm run dev`) and frontend (`cd frontend && npm run dev`).
 2. Open `http://localhost:3000` in your web browser.
 3. The interactive homepage will automatically ping `/api/health` and display a **Connected (200 OK)** status indicator along with the server response. Click **↻ Test Health Endpoint** anytime to re-verify.
+
+---
+
+## 11. Deployment Integration Status
+
+- **2026-12-30:** Verified GitHub-to-Vercel automatic deployment pipeline for `veyncore/veyncore` (`main`) across `veyncore` (`frontend/`) and `apiveyncore` (`backend/`).
