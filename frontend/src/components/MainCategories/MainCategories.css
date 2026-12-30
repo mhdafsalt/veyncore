@@ -177,8 +177,15 @@
 }
 
 /* Synchronized StoreFront stage shift (pure compositor transform, zero margin/height reflow) */
+.storefront-shell {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
 .storefront-scroll-stage {
   position: relative;
+  margin-bottom: calc(-1 * var(--maincat-height, 44px));
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
   will-change: transform;
