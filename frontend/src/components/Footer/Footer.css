@@ -35,10 +35,10 @@
 }
 
 .modern-footer__surface {
-  padding: 48px 0 18px;
+  padding: 44px 0 10px;
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 24px;
 }
 
 /* --------------------------------------------------------------------------
@@ -271,7 +271,7 @@
    Bottom Hairline Legal Bar
    -------------------------------------------------------------------------- */
 .modern-footer__bottom {
-  padding-top: 18px;
+  padding-top: 14px;
   border-top: 1px solid #ececee;
   display: flex;
   align-items: center;
@@ -369,8 +369,8 @@
   }
 
   .modern-footer__surface {
-    padding: 36px 0 14px;
-    gap: 28px;
+    padding: 32px 0 8px;
+    gap: 20px;
   }
 
   .modern-footer__logo-link {
@@ -401,7 +401,7 @@
   .modern-footer__bottom {
     flex-direction: column;
     align-items: flex-start;
-    padding-top: 16px;
+    padding-top: 12px;
     gap: 12px;
   }
 
