@@ -24,10 +24,14 @@ frontend/dist/
 
 # Environment secrets - NEVER commit secrets
 .env
+.env.*
+!.env.example
 /backend/.env
 /backend/.env.*
 !/backend/.env.example
-/frontend/.env*
+/frontend/.env
+/frontend/.env.*
+!/frontend/.env.example
 
 # Logs
 npm-debug.log*
