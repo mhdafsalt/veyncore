@@ -17,6 +17,7 @@ import {
   getFirstAvailableColor,
   resolveColorVariant,
   buildCartItemFromVariantStatus,
+  buildCartLineId,
 } from '@/lib/inventoryUtils';
 import {
   isShadesProduct,
@@ -52,8 +53,22 @@ function formatModalLaunchSaleCountdown(remainingMs) {
   return `${days} ${dayLabel} ${hours} ${hourLabel} ${minutes} ${minuteLabel}`;
 }
 
+function mergeFreshProductSnapshot(baseProduct, freshProduct) {
+  if (!freshProduct || typeof freshProduct !== 'object') return baseProduct;
+  return {
+    ...baseProduct,
+    ...freshProduct,
+    id: freshProduct._id || freshProduct.id || baseProduct?.id,
+    // Keep sale discount price if drawer was launched from LaunchSale card
+    price: baseProduct?.discountPercentage ? baseProduct.price : (freshProduct.price ?? baseProduct?.price),
+    comparePrice: baseProduct?.discountPercentage
+      ? baseProduct.comparePrice
+      : (freshProduct.comparePrice ?? baseProduct?.comparePrice),
+  };
+}
+
 export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
-  const { addItem, openCart, openCheckout } = useCart();
+  const { addItem, openCart, openCheckout, cartItems } = useCart();
   const [mounted, setMounted] = useState(false);
   const [isRendered, setIsRendered] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -64,12 +79,14 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   const [quantity, setQuantity] = useState(1);
   const [accessoryQuantities, setAccessoryQuantities] = useState({});
   const [stockFeedback, setStockFeedback] = useState('');
+  const [isValidatingStock, setIsValidatingStock] = useState(false);
   const [modalNowMs, setModalNowMs] = useState(() => Date.now());
 
   const closeTimerRef = useRef(null);
   const rafRef = useRef({ raf1: null, raf2: null });
   const productRef = useRef(product);
   productRef.current = product;
+  const revalidatingRef = useRef(false);
   const productIdentity = product ? String(product._id || product.id || product.handle || '') : '';
 
   // SSR portal mount check
@@ -102,6 +119,8 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
       setQuantity(1);
       setAccessoryQuantities({});
       setStockFeedback('');
+      setIsValidatingStock(false);
+      revalidatingRef.current = false;
       setIsRendered(true);
 
       rafRef.current.raf1 = requestAnimationFrame(() => {
@@ -164,6 +183,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
     fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}`, {
       signal: controller.signal,
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -171,16 +191,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         if (!isMounted || !json?.success || !json?.data) return;
         const fresh = json.data;
         setCachedProduct(lookup, fresh);
-        setLiveProduct({
-          ...openProduct,
-          ...fresh,
-          id: fresh._id || fresh.id || openProduct?.id,
-          // Keep sale discount price if drawer was launched from LaunchSale card
-          price: openProduct.discountPercentage ? openProduct.price : (fresh.price ?? openProduct.price),
-          comparePrice: openProduct.discountPercentage
-            ? openProduct.comparePrice
-            : (fresh.comparePrice ?? openProduct.comparePrice),
-        });
+        setLiveProduct(mergeFreshProductSnapshot(openProduct, fresh));
       })
       .catch(() => {});
 
@@ -270,11 +281,19 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     return computeInventorySummary(activeProduct);
   }, [activeProduct]);
 
-  const isAllSoldOut = useMemo(() => {
+  const isProductSoldOut = useMemo(() => {
     if (!activeProduct) return true;
-    if (!inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0) return true;
+    return !inventorySummary.inStock || inventorySummary.totalAvailableStock <= 0;
+  }, [activeProduct, inventorySummary]);
+
+  const isSelectedColorSoldOut = useMemo(() => {
+    if (!activeProduct) return true;
+    if (isProductSoldOut) return true;
+    if (!sizes || sizes.length === 0) return true;
     return sizes.every((s) => !getSizeInventoryStatus(activeProduct, s, activeColorRef).canPurchase);
-  }, [activeProduct, inventorySummary, sizes, activeColorRef]);
+  }, [activeProduct, isProductSoldOut, sizes, activeColorRef]);
+
+  const isAllSoldOut = isProductSoldOut || isSelectedColorSoldOut;
 
   const selectedSizeStatus = useMemo(() => {
     if (!activeProduct || !selectedSize) return null;
@@ -297,12 +316,14 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
   // Reset state safely if live stock update changes availability
   useEffect(() => {
     if (!isOpen || !activeProduct) return;
-    setStockFeedback('');
     const currentStatus = selectedSize
       ? getSizeInventoryStatus(activeProduct, selectedSize, activeColorRef)
       : null;
     if (!selectedSize || !currentStatus?.canPurchase) {
-      setSelectedSize(getFirstAvailableSize(activeProduct, activeColorRef) || '');
+      const nextAvailSize = getFirstAvailableSize(activeProduct, activeColorRef) || '';
+      if (nextAvailSize !== selectedSize) {
+        setSelectedSize(nextAvailSize);
+      }
       setQuantity(1);
       setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, 1));
       return;
@@ -410,102 +431,234 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
     });
   };
 
-  const handleAddToCart = (e) => {
+  const revalidateLiveInventory = async (targetSize, targetColorId) => {
+    const baseProd = productRef.current || activeProduct;
+    let resolvedProduct = activeProduct;
+    const lookup = baseProd?.handle || baseProd?._id || baseProd?.id;
+
+    if (lookup) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/products/${encodeURIComponent(lookup)}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && json?.data) {
+            setCachedProduct(lookup, json.data);
+            resolvedProduct = mergeFreshProductSnapshot(baseProd, json.data);
+            setLiveProduct(resolvedProduct);
+          }
+        }
+      } catch {
+        // Fallback to active client product snapshot; backend order validation still protects stock
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    const freshSummary = computeInventorySummary(resolvedProduct);
+    const freshColors = getColorVariants(resolvedProduct, { includeInactive: false });
+    const freshColorObj =
+      freshColors.length > 0
+        ? resolveColorVariant(resolvedProduct, targetColorId) ||
+          getFirstAvailableColor(resolvedProduct) ||
+          freshColors[0]
+        : null;
+    const freshColorRef = freshColorObj?.colorId || null;
+    const freshSizes = getProductDisplaySizes(resolvedProduct, freshColorRef);
+    const freshProductOut = !freshSummary.inStock || freshSummary.totalAvailableStock <= 0;
+    const freshColorOut =
+      freshProductOut ||
+      freshSizes.length === 0 ||
+      freshSizes.every((s) => !getSizeInventoryStatus(resolvedProduct, s, freshColorRef).canPurchase);
+    const freshSizeStatus = targetSize
+      ? getSizeInventoryStatus(resolvedProduct, targetSize, freshColorRef)
+      : null;
+
+    return {
+      product: resolvedProduct,
+      colorObj: freshColorObj,
+      sizeStatus: freshSizeStatus,
+      isProductOut: freshProductOut,
+      isColorOut: freshColorOut,
+    };
+  };
+
+  const handleAddToCart = async (e) => {
     e.preventDefault();
     e.stopPropagation();
 
+    if (revalidatingRef.current) return;
+
     if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
-      setStockFeedback('This item is currently sold out.');
+      setStockFeedback(
+        selectedSize
+          ? `${selectedColorObj ? `${selectedColorObj.name} / ` : ''}Size ${selectedSize} is currently sold out.`
+          : 'This item is currently sold out.'
+      );
       return;
     }
 
-    const avail = selectedSizeStatus.availableStock;
-    if (quantity > avail) {
-      const clampedAvail = Math.max(1, avail);
-      setQuantity(clampedAvail);
-      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
-      setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
-      return;
-    }
+    revalidatingRef.current = true;
+    setIsValidatingStock(true);
+    try {
+      const latest = await revalidateLiveInventory(selectedSize, activeColorRef);
+      const latestStatus = latest.sizeStatus;
 
-    const addQty = Math.min(quantity, avail);
-    const {
-      selectedAccessories: clampedAccessories,
-      accessoriesTotal: clampedAccTotal,
-    } = resolveSelectedAccessoriesFromQuantities(activeProduct, accessoryQuantities, addQty);
-    const lineItemTotal = numSalePrice * addQty + clampedAccTotal;
+      if (latest.isProductOut || latest.isColorOut || !latestStatus?.canPurchase) {
+        setStockFeedback(
+          latest.isProductOut
+            ? 'This item is currently sold out.'
+            : latest.isColorOut
+            ? `${latest.colorObj?.name || 'Selected color'} is currently sold out.`
+            : `${latest.colorObj ? `${latest.colorObj.name} / ` : ''}Size ${selectedSize} just sold out. Please select an available size.`
+        );
+        return;
+      }
 
-    const addResult = addItem(
-      buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
-        price: numSalePrice,
-        basePrice: numSalePrice,
-        accessoriesTotal: clampedAccTotal,
+      const avail = latestStatus.availableStock;
+      if (quantity > avail) {
+        const clampedAvail = Math.max(1, avail);
+        setQuantity(clampedAvail);
+        setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
+        setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
+        return;
+      }
+
+      const prodKey = latest.product._id || latest.product.id || latest.product.handle;
+      const compositeId = buildCartLineId(prodKey, {
+        colorId: latest.colorObj?.colorId || '',
+        colorName: latest.colorObj?.name || '',
+        size: selectedSize,
+        selectedAccessories,
+      });
+      const existingCartItem = (cartItems || []).find((c) => c.id === compositeId);
+      const alreadyInCart = existingCartItem ? Number(existingCartItem.quantity) || 0 : 0;
+      const variantLabel = `${latest.colorObj ? `${latest.colorObj.name} / ` : ''}Size ${selectedSize}`;
+
+      if (alreadyInCart + quantity > avail) {
+        const remaining = Math.max(0, avail - alreadyInCart);
+        setStockFeedback(
+          remaining === 0
+            ? `You already have all ${avail} available unit(s) of ${variantLabel} in your cart.`
+            : `Only ${avail} unit(s) available for ${variantLabel} (${alreadyInCart} already in cart).`
+        );
+        return;
+      }
+
+      const addQty = Math.min(quantity, avail);
+      const {
         selectedAccessories: clampedAccessories,
-        itemTotal: lineItemTotal,
-        comparePrice: numRegularPrice,
-        image: thumbnail,
-        quantity: addQty,
-      })
-    );
+        accessoriesTotal: clampedAccTotal,
+      } = resolveSelectedAccessoriesFromQuantities(latest.product, accessoryQuantities, addQty);
+      const lineItemTotal = numSalePrice * addQty + clampedAccTotal;
 
-    if (addResult && addResult.ok === false && addResult.message) {
-      setStockFeedback(addResult.message);
-      return;
+      const addResult = addItem(
+        buildCartItemFromVariantStatus(latest.product, latestStatus, selectedSize, {
+          price: numSalePrice,
+          basePrice: numSalePrice,
+          accessoriesTotal: clampedAccTotal,
+          selectedAccessories: clampedAccessories,
+          itemTotal: lineItemTotal,
+          comparePrice: numRegularPrice,
+          image: thumbnail,
+          quantity: addQty,
+        })
+      );
+
+      if (addResult && addResult.ok === false && addResult.message) {
+        setStockFeedback(addResult.message);
+        return;
+      }
+
+      setStockFeedback('');
+      onClose();
+      openCart();
+    } finally {
+      revalidatingRef.current = false;
+      setIsValidatingStock(false);
     }
-
-    setStockFeedback('');
-    onClose();
-    openCart();
   };
 
   // Direct WhatsApp Order - Opens Delivery Details checkout modal
-  const handleDirectWhatsAppClick = (e) => {
+  const handleDirectWhatsAppClick = async (e) => {
     e.preventDefault();
+    if (revalidatingRef.current) return;
+
     if (isAllSoldOut || !selectedSize || !selectedSizeStatus?.canPurchase) {
-      setStockFeedback('This item is currently sold out.');
-      return;
-    }
-
-    const avail = selectedSizeStatus.availableStock;
-    if (quantity > avail) {
-      const clampedAvail = Math.max(1, avail);
-      setQuantity(clampedAvail);
-      setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
-      setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
-      return;
-    }
-
-    const orderQty = Math.min(quantity, avail);
-    const {
-      selectedAccessories: clampedAccessories,
-      accessoriesTotal: clampedAccTotal,
-    } = resolveSelectedAccessoriesFromQuantities(activeProduct, accessoryQuantities, orderQty);
-    const lineItemTotal = numSalePrice * orderQty + clampedAccTotal;
-
-    const productUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/products/${activeProduct?.handle || activeProduct?.id}`
-        : '';
-
-    setStockFeedback('');
-    onClose();
-    if (openCheckout) {
-      openCheckout(
-        [
-          buildCartItemFromVariantStatus(activeProduct, selectedSizeStatus, selectedSize, {
-            price: numSalePrice,
-            basePrice: numSalePrice,
-            accessoriesTotal: clampedAccTotal,
-            selectedAccessories: clampedAccessories,
-            itemTotal: lineItemTotal,
-            comparePrice: numRegularPrice,
-            image: thumbnail,
-            quantity: orderQty,
-            url: productUrl,
-          }),
-        ],
-        'quick_buy'
+      setStockFeedback(
+        selectedSize
+          ? `${selectedColorObj ? `${selectedColorObj.name} / ` : ''}Size ${selectedSize} is currently sold out.`
+          : 'This item is currently sold out.'
       );
+      return;
+    }
+
+    revalidatingRef.current = true;
+    setIsValidatingStock(true);
+    try {
+      const latest = await revalidateLiveInventory(selectedSize, activeColorRef);
+      const latestStatus = latest.sizeStatus;
+
+      if (latest.isProductOut || latest.isColorOut || !latestStatus?.canPurchase) {
+        setStockFeedback(
+          latest.isProductOut
+            ? 'This item is currently sold out.'
+            : latest.isColorOut
+            ? `${latest.colorObj?.name || 'Selected color'} is currently sold out.`
+            : `${latest.colorObj ? `${latest.colorObj.name} / ` : ''}Size ${selectedSize} just sold out. Please select an available size.`
+        );
+        return;
+      }
+
+      const avail = latestStatus.availableStock;
+      if (quantity > avail) {
+        const clampedAvail = Math.max(1, avail);
+        setQuantity(clampedAvail);
+        setAccessoryQuantities((prev) => clampAccessoryQuantitiesMap(prev, clampedAvail));
+        setStockFeedback(`Only ${avail} unit(s) available for size ${selectedSize}.`);
+        return;
+      }
+
+      const orderQty = Math.min(quantity, avail);
+      const {
+        selectedAccessories: clampedAccessories,
+        accessoriesTotal: clampedAccTotal,
+      } = resolveSelectedAccessoriesFromQuantities(latest.product, accessoryQuantities, orderQty);
+      const lineItemTotal = numSalePrice * orderQty + clampedAccTotal;
+
+      const productUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/products/${latest.product?.handle || latest.product?.id}`
+          : '';
+
+      setStockFeedback('');
+      onClose();
+      if (openCheckout) {
+        openCheckout(
+          [
+            buildCartItemFromVariantStatus(latest.product, latestStatus, selectedSize, {
+              price: numSalePrice,
+              basePrice: numSalePrice,
+              accessoriesTotal: clampedAccTotal,
+              selectedAccessories: clampedAccessories,
+              itemTotal: lineItemTotal,
+              comparePrice: numRegularPrice,
+              image: thumbnail,
+              quantity: orderQty,
+              url: productUrl,
+            }),
+          ],
+          'quick_buy'
+        );
+      }
+    } finally {
+      revalidatingRef.current = false;
+      setIsValidatingStock(false);
     }
   };
 
@@ -604,6 +757,9 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                 <strong className="mobile-quick-buy__selected-value">
                   {selectedColorObj?.name || 'Select'}
                 </strong>
+                {isSelectedColorSoldOut && (
+                  <span className="mobile-quick-buy__color-soldout-tag">SOLD OUT</span>
+                )}
               </label>
             </div>
             <div className="mobile-quick-buy__color-list" role="radiogroup" aria-label="Select color">
@@ -637,7 +793,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                       style={{ backgroundColor: col.hex || '#111827' }}
                       aria-hidden="true"
                     />
-                    <span>{col.name}</span>
+                    <span className="mobile-quick-buy__color-pill-name">{col.name}</span>
                   </button>
                 );
               })}
@@ -786,11 +942,13 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
 
         {isAllSoldOut && (
           <div className="mobile-quick-buy__soldout-banner" role="status">
-            SOLD OUT — All sizes of this item are currently out of stock.
+            {isProductSoldOut
+              ? 'SOLD OUT — All sizes of this item are currently out of stock.'
+              : `SOLD OUT — ${selectedColorObj?.name || 'Selected color'} is currently out of stock.`}
           </div>
         )}
 
-        {stockFeedback && (
+        {stockFeedback && !isAllSoldOut && (
           <div className="mobile-quick-buy__stock-feedback" role="alert">
             {stockFeedback}
           </div>
@@ -823,10 +981,12 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
           <button
             type="button"
             className={`mobile-quick-buy__add-cart-btn ${
-              isAllSoldOut ? 'mobile-quick-buy__add-cart-btn--sold-out' : ''
+              isAllSoldOut || !selectedSizeStatus?.canPurchase
+                ? 'mobile-quick-buy__add-cart-btn--sold-out'
+                : ''
             }`}
             onClick={handleAddToCart}
-            disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
+            disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase || isValidatingStock}
           >
             <svg
               className="mobile-quick-buy__add-cart-icon"
@@ -851,7 +1011,7 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
                 d="M14.608 12.563v5m2.5-2.5h-5"
               />
             </svg>
-            <span>{isAllSoldOut ? 'Sold Out' : 'Add to cart'}</span>
+            <span>{isAllSoldOut || !selectedSizeStatus?.canPurchase ? 'SOLD OUT' : 'Add to cart'}</span>
           </button>
         </div>
 
@@ -859,10 +1019,12 @@ export default function MobileQuickBuyDrawer({ isOpen, onClose, product }) {
         <button
           type="button"
           className={`mobile-quick-buy__whatsapp-btn ${
-            isAllSoldOut ? 'mobile-quick-buy__whatsapp-btn--disabled' : ''
+            isAllSoldOut || !selectedSizeStatus?.canPurchase
+              ? 'mobile-quick-buy__whatsapp-btn--disabled'
+              : ''
           }`}
           onClick={handleDirectWhatsAppClick}
-          disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase}
+          disabled={isAllSoldOut || !selectedSizeStatus?.canPurchase || isValidatingStock}
           aria-label="Order via WhatsApp"
         >
           <FaWhatsapp className="mobile-quick-buy__whatsapp-icon" size={20} aria-hidden="true" />

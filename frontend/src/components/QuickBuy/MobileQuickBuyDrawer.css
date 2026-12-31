@@ -563,12 +563,36 @@
   border-color: #000000;
 }
 
+.mobile-quick-buy__color-soldout-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 4px 7px 3px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
 .mobile-quick-buy__color-pill--sold-out {
-  border-color: #d4d4d8;
-  background-color: #f4f4f5;
-  color: #71717a;
+  border-color: #d1d5db;
+  background-color: #f3f4f6;
+  color: #6b7280;
   border-style: dashed;
   opacity: 0.55;
+}
+
+.mobile-quick-buy__color-pill--sold-out.mobile-quick-buy__color-pill--selected {
+  opacity: 0.85;
+  border-style: solid;
+}
+
+.mobile-quick-buy__color-pill--sold-out .mobile-quick-buy__color-pill-name {
   text-decoration: line-through;
 }
 
@@ -597,17 +621,41 @@
 }
 
 .mobile-quick-buy__size-pill--sold-out,
-.mobile-quick-buy__size-pill--sold-out:hover {
-  border-color: #d4d4d8 !important;
-  background-color: #f4f4f5 !important;
-  color: #71717a !important;
-  opacity: 0.55;
-  filter: blur(0.25px);
+.mobile-quick-buy__size-pill--sold-out:hover,
+.mobile-quick-buy__size-pill--sold-out:focus,
+.mobile-quick-buy__size-pill--sold-out:active {
+  position: relative;
+  overflow: hidden;
+  opacity: 1;
+  filter: none !important;
+  background-color: #fafafa !important;
+  color: #111111 !important;
+  border: 1.5px solid #d4d4d8 !important;
   cursor: not-allowed !important;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mobile-quick-buy__size-pill--sold-out::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 0.75px),
+    rgba(115, 115, 115, 0.45) 50%,
+    transparent calc(50% + 0.75px)
+  );
 }
 
 .mobile-quick-buy__size-pill--sold-out .mobile-quick-buy__size-pill-text {
-  text-decoration: line-through;
+  position: relative;
+  z-index: 1;
+  opacity: 0.42;
+  text-decoration: none;
+  line-height: 1.05;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -628,14 +676,15 @@
 
 .mobile-quick-buy__soldout-banner {
   margin-bottom: 12px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 4px;
   background-color: #fef2f2;
   border: 1px solid #fecaca;
-  color: #b91c1c;
+  color: #991b1b;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   text-align: center;
 }
 
@@ -788,31 +837,29 @@
 }
 
 .mobile-quick-buy__add-cart-btn:disabled,
-.mobile-quick-buy__add-cart-btn--sold-out {
-  background-color: #d4d4d8;
-  color: #52525b;
-  cursor: not-allowed;
-}
-
-.mobile-quick-buy__add-cart-btn:disabled:hover,
-.mobile-quick-buy__add-cart-btn--sold-out:hover {
-  background-color: #d4d4d8;
+.mobile-quick-buy__add-cart-btn--sold-out,
+.mobile-quick-buy__add-cart-btn--sold-out:hover,
+.mobile-quick-buy__add-cart-btn--sold-out:active {
+  opacity: 0.48 !important;
+  background-color: #6b7280 !important;
+  border-color: #6b7280 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  transform: none !important;
+  cursor: not-allowed !important;
 }
 
 .mobile-quick-buy__whatsapp-btn:disabled,
-.mobile-quick-buy__whatsapp-btn--disabled {
-  background-color: #e4e4e7;
-  color: #71717a;
-  box-shadow: none;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.mobile-quick-buy__whatsapp-btn:disabled:hover,
-.mobile-quick-buy__whatsapp-btn--disabled:hover {
-  background-color: #e4e4e7;
-  box-shadow: none;
-  transform: none;
+.mobile-quick-buy__whatsapp-btn--disabled,
+.mobile-quick-buy__whatsapp-btn--disabled:hover,
+.mobile-quick-buy__whatsapp-btn--disabled:active {
+  opacity: 0.48 !important;
+  background-color: #6b7280 !important;
+  border-color: #6b7280 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  transform: none !important;
+  cursor: not-allowed !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
