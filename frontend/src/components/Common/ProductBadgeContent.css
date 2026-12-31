@@ -47,8 +47,15 @@
   }
 }
 
-/* Desktop & Laptop only: optical vertical & horizontal glyph centering (compensates letter-spacing overhang & font baseline) */
+/* Desktop & Laptop only: hide leading decorative icons + optical vertical & horizontal glyph centering */
 @media (min-width: 1025px) and (hover: hover) and (pointer: fine), (min-width: 1367px) {
+  .product-badge__new-star,
+  .product-badge__sale-star,
+  .product-gallery__badge-icon {
+    display: none !important;
+    animation: none !important;
+  }
+
   .all-drops-card__badge,
   .product-card__badge,
   .fit-card__badge,
@@ -59,6 +66,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 0 !important;
     box-sizing: border-box;
     line-height: 1;
   }
