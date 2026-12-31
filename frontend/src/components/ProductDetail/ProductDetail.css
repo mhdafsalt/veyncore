@@ -1608,6 +1608,7 @@
 
 .product-accordion__content {
   padding: 0 0 18px;
+  text-transform: uppercase;
 }
 
 .product-accordion__text {
