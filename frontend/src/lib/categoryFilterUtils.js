@@ -35,11 +35,12 @@ export const toCategorySlug = (str = '') =>
 /**
  * Robust category matching function.
  * Matches a product against a target category key or slug with:
- * - Exact and slug-normalized matching
- * - Singular/plural tolerance ('top'/'tops', 'baggy'/'baggies', 'denim'/'denims', 'cap'/'caps')
+ * - Strict VEYN-SELECTS vs VEYN-OBJECTS separation
+ * - Exact, slug-normalized, and singular/plural matching on product classification fields
+ *   (`subCategory`, `fit`, `swipeCategory`)
  * - Streetwear alias matching ('wide' <-> 'wide leg', 'straight' <-> 'stright', 'caps' <-> 'headwear')
  * - Denims vs Tops exclusivity (denims includes all pants fits, excludes tops/tees)
- * - Word-boundary title search
+ * - No title-based fallback for VEYN-SELECTS / fit categories or already-classified products
  */
 export function matchProductCategory(product, targetCategory) {
   if (!product || !targetCategory) return false;
@@ -58,6 +59,10 @@ export function matchProductCategory(product, targetCategory) {
   const subSlug = toCategorySlug(pSub);
   const fitSlug = toCategorySlug(pFit);
   const swipeSlug = toCategorySlug(pSwipe);
+  const metadataSlugs = [subSlug, fitSlug, swipeSlug].filter(Boolean);
+  const hasExplicitClassification = metadataSlugs.length > 0;
+  const hasMetadataToken = (...tokens) =>
+    metadataSlugs.some((slug) => tokens.some((tok) => slug.includes(tok)));
 
   // Strict separation: VEYN-SELECTS and VEYN-OBJECTS are completely independent
   const isObjectTarget = [
@@ -65,7 +70,7 @@ export function matchProductCategory(product, targetCategory) {
     'watches', 'belts', 'wallets', 'rings', 'accessories', 'utility'
   ].includes(targetSlug);
   const isSelectsTarget = [
-    'denims', 'denim', 'baggy', 'bootcut', 'wide', 'wideleg', 'straight', 'cargo', 'tops', 'top', 'tees'
+    'denims', 'denim', 'baggy', 'bootcut', 'wide', 'wideleg', 'straight', 'cargo', 'slim', 'tops', 'top', 'tees'
   ].includes(targetSlug);
 
   const isObjectProduct = Boolean(product?.isObject || pCat === 'VEYN-OBJECTS');
@@ -111,55 +116,33 @@ export function matchProductCategory(product, targetCategory) {
     return true;
   }
 
-  // 3. Domain-Specific Streetwear Category Mappings
+  // 3. Domain-Specific Streetwear Category Mappings (classification metadata only for fits/tops/denims)
+
+  const isTopClassified = hasMetadataToken(
+    'top',
+    'tee',
+    'shirt',
+    'hoodie',
+    'jacket',
+    'sweater',
+    'knit',
+    'polo'
+  );
 
   // --- TOPS (Tees, T-shirts, Hoodies, Shirts, Jackets, Sweaters) ---
   if (targetSlug === 'top' || targetSlug === 'tops' || targetSlug === 'tees' || targetSlug === 'tee') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('top') ||
-      fitSlug.includes('top') ||
-      subSlug.includes('tee') ||
-      subSlug.includes('shirt') ||
-      subSlug.includes('hoodie') ||
-      subSlug.includes('jacket') ||
-      subSlug.includes('sweater') ||
-      /\b(top|tops|tee|tees|t-shirt|shirt|hoodie|jacket|sweater|knit|polo)\b/i.test(pTitle)
-    );
+    return isTopClassified;
   }
 
   // --- DENIMS (All denim fits & pants; strictly excludes tops & accessories) ---
   if (targetSlug === 'denim' || targetSlug === 'denims') {
     if (isObjectProduct) return false;
-    const isTopItem =
-      subSlug.includes('top') ||
-      fitSlug.includes('top') ||
-      subSlug.includes('tee') ||
-      subSlug.includes('shirt') ||
-      subSlug.includes('hoodie') ||
-      /\b(top|tops|tee|tees|t-shirt|shirt|hoodie|jacket)\b/i.test(pTitle);
-    if (isTopItem) return false;
-
-    if (subSlug.includes('accessory') || subSlug.includes('accessories')) return false;
+    if (isTopClassified) return false;
+    if (hasMetadataToken('accessory', 'accessories')) return false;
 
     return (
-      subSlug.includes('denim') ||
-      fitSlug.includes('denim') ||
-      subSlug.includes('jean') ||
-      fitSlug.includes('jean') ||
-      subSlug.includes('baggy') ||
-      fitSlug.includes('baggy') ||
-      subSlug.includes('bootcut') ||
-      fitSlug.includes('bootcut') ||
-      subSlug.includes('wide') ||
-      fitSlug.includes('wide') ||
-      subSlug.includes('straight') ||
-      subSlug.includes('stright') ||
-      fitSlug.includes('straight') ||
-      fitSlug.includes('stright') ||
-      subSlug.includes('cargo') ||
-      fitSlug.includes('cargo') ||
-      /\b(denim|jean|jeans|pant|pants|trousers|bottoms|baggy|bootcut|wide|straight|cargo)\b/i.test(pTitle) ||
+      hasMetadataToken('denim', 'jean', 'baggy', 'bootcut', 'wide', 'straight', 'stright', 'cargo') ||
       (pCat === 'VEYN-SELECTS' && (subSlug === '' || subSlug === 'denims'))
     );
   }
@@ -167,148 +150,105 @@ export function matchProductCategory(product, targetCategory) {
   // --- WIDE / WIDE LEG ---
   if (targetSlug === 'wide' || targetSlug === 'wideleg' || targetSlug === 'wide-leg') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('wide') ||
-      fitSlug.includes('wide') ||
-      swipeSlug.includes('wide') ||
-      /\bwide\b/i.test(pTitle)
-    );
+    return hasMetadataToken('wide');
   }
 
   // --- BAGGY ---
   if (targetSlug === 'baggy' || targetSlug === 'baggies') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('baggy') ||
-      fitSlug.includes('baggy') ||
-      swipeSlug.includes('baggy') ||
-      /\bbaggy\b/i.test(pTitle)
-    );
+    return hasMetadataToken('baggy', 'baggie');
   }
 
   // --- BOOTCUT ---
   if (targetSlug === 'bootcut' || targetSlug === 'boot') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('boot') ||
-      fitSlug.includes('boot') ||
-      swipeSlug.includes('boot') ||
-      /\bbootcut\b/i.test(pTitle)
-    );
+    return hasMetadataToken('boot');
   }
 
   // --- STRAIGHT / STRIGHT ---
   if (targetSlug === 'straight' || targetSlug === 'stright') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('straight') ||
-      subSlug.includes('stright') ||
-      fitSlug.includes('straight') ||
-      fitSlug.includes('stright') ||
-      swipeSlug.includes('straight') ||
-      swipeSlug.includes('stright') ||
-      /\b(straight|stright)\b/i.test(pTitle)
-    );
+    return hasMetadataToken('straight', 'stright');
   }
 
   // --- CARGO ---
   if (targetSlug === 'cargo' || targetSlug === 'cargos') {
     if (isObjectProduct) return false;
-    return (
-      subSlug.includes('cargo') ||
-      fitSlug.includes('cargo') ||
-      swipeSlug.includes('cargo') ||
-      /\bcargo\b/i.test(pTitle)
-    );
+    return hasMetadataToken('cargo');
   }
 
   // --- VEYN-OBJECTS: BAGS ---
   if (targetSlug === 'bag' || targetSlug === 'bags' || targetSlug === 'bagsutility') {
     return (
-      subSlug.includes('bag') ||
-      swipeSlug.includes('bag') ||
-      /\b(bag|bags|tote|backpack|crossbody|duffle|utility)\b/i.test(pTitle)
+      hasMetadataToken('bag') ||
+      (!hasExplicitClassification && /\b(bag|bags|tote|backpack|crossbody|duffle|utility)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: CHAINS & HARDWARE ---
   if (targetSlug === 'chain' || targetSlug === 'chains' || targetSlug === 'hardware' || targetSlug === 'chainshardware') {
     return (
-      subSlug.includes('chain') ||
-      subSlug.includes('hardware') ||
-      swipeSlug.includes('chain') ||
-      swipeSlug.includes('hardware') ||
-      /\b(chain|chains|necklace|pendant|hardware|cuban|link)\b/i.test(pTitle)
+      hasMetadataToken('chain', 'hardware') ||
+      (!hasExplicitClassification && /\b(chain|chains|necklace|pendant|hardware|cuban|link)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: CAPS & HEADWEAR ---
   if (targetSlug === 'cap' || targetSlug === 'caps' || targetSlug === 'headwear' || targetSlug === 'capsheadwear') {
     return (
-      subSlug.includes('cap') ||
-      subSlug.includes('headwear') ||
-      subSlug.includes('hat') ||
-      swipeSlug.includes('cap') ||
-      swipeSlug.includes('headwear') ||
-      /\b(cap|caps|hat|headwear|beanie|bucket)\b/i.test(pTitle)
+      hasMetadataToken('cap', 'headwear', 'hat') ||
+      (!hasExplicitClassification && /\b(cap|caps|hat|headwear|beanie|bucket)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: SHADES & EYEWEAR ---
   if (targetSlug === 'shade' || targetSlug === 'shades' || targetSlug === 'eyewear' || targetSlug === 'shadeseyewear') {
     return (
-      subSlug.includes('shade') ||
-      subSlug.includes('eyewear') ||
-      swipeSlug.includes('shade') ||
-      swipeSlug.includes('eyewear') ||
-      /\b(shade|shades|sunglass|sunglasses|eyewear|glasses)\b/i.test(pTitle)
+      hasMetadataToken('shade', 'eyewear') ||
+      (!hasExplicitClassification && /\b(shade|shades|sunglass|sunglasses|eyewear|glasses)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: BRACELETS ---
   if (targetSlug === 'bracelet' || targetSlug === 'bracelets') {
     return (
-      subSlug.includes('bracelet') ||
-      swipeSlug.includes('bracelet') ||
-      fitSlug.includes('bracelet') ||
-      /\b(bracelet|bracelets|wristband|cuff)\b/i.test(pTitle)
+      hasMetadataToken('bracelet') ||
+      (!hasExplicitClassification && /\b(bracelet|bracelets|wristband|cuff)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: WATCHES ---
   if (targetSlug === 'watch' || targetSlug === 'watches') {
     return (
-      subSlug.includes('watch') ||
-      swipeSlug.includes('watch') ||
-      fitSlug.includes('watch') ||
-      /\b(watch|watches|chronograph|timepiece)\b/i.test(pTitle)
+      hasMetadataToken('watch') ||
+      (!hasExplicitClassification && /\b(watch|watches|chronograph|timepiece)\b/i.test(pTitle))
     );
   }
 
   // --- VEYN-OBJECTS: BELTS ---
   if (targetSlug === 'belt' || targetSlug === 'belts') {
     return (
-      subSlug.includes('belt') ||
-      swipeSlug.includes('belt') ||
-      fitSlug.includes('belt') ||
-      /\b(belt|belts|strap)\b/i.test(pTitle)
+      hasMetadataToken('belt') ||
+      (!hasExplicitClassification && /\b(belt|belts|strap)\b/i.test(pTitle))
     );
   }
 
-  // 4. Substring contains on slug (e.g. 'accessories', custom categories)
-  if (subSlug && (subSlug.includes(targetSlug) || targetSlug.includes(subSlug))) {
-    return true;
-  }
-  if (fitSlug && (fitSlug.includes(targetSlug) || targetSlug.includes(fitSlug))) {
+  // 4. Substring contains on classification slugs (e.g. 'accessories', custom categories)
+  if (
+    hasMetadataToken(targetSlug) ||
+    metadataSlugs.some((slug) => targetSlug.includes(slug))
+  ) {
     return true;
   }
 
-  // 5. Word boundary title match
-  try {
-    const wordRegex = new RegExp(`\\b${targetRaw}\\b`, 'i');
-    if (wordRegex.test(pTitle)) return true;
-  } catch (e) {
-    // ignore invalid regex characters
+  // 5. Legacy word-boundary title fallback only for unclassified non-fit items
+  if (!hasExplicitClassification && !isSelectsTarget) {
+    try {
+      const wordRegex = new RegExp(`\\b${targetRaw}\\b`, 'i');
+      if (wordRegex.test(pTitle)) return true;
+    } catch (e) {
+      // ignore invalid regex characters
+    }
   }
 
   return false;

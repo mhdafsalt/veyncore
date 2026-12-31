@@ -12,3 +12,10 @@
   /* Visually center uppercase glyphs within the 1em flex box by offsetting empty descender space */
   transform: translateY(0.055em);
 }
+
+@media (max-width: 768px) {
+  .product-badge__label {
+    /* On smaller mobile uppercase badge typography, compensate full cap-height vs descender asymmetry */
+    transform: translateY(0.095em);
+  }
+}

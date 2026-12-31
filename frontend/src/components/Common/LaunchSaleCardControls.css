@@ -48,10 +48,48 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  :is(.product-card, .fit-card, .all-drops-card, .obj-drop-card, .obj-all-card):hover
-    .launch-card__timer-bar {
-    opacity: 0.2;
+/* Desktop-only compact button timer (hidden on mobile/touch) */
+.launch-card__choose-timer {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .launch-card__timer-bar {
+    display: none !important;
+  }
+
+  .launch-card__quick-actions .launch-card__choose-bag-icon--sale,
+  .launch-card__quick-actions .launch-card__choose-default-label {
+    display: none;
+  }
+
+  .launch-card__quick-actions .launch-card__choose-timer {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .launch-card__choose-timer-icon {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    color: #dc2626;
+    transition: color 0.18s ease;
+  }
+
+  .launch-card__quick-actions button:hover .launch-card__choose-timer-icon {
+    color: #f87171;
+  }
+
+  .launch-card__choose-timer-text {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    white-space: nowrap;
   }
 }
 
@@ -140,7 +178,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .launch-card__progress-ring-fill {
+  .launch-card__progress-ring-fill,
+  .launch-card__choose-timer-icon {
     transition: none;
   }
 }

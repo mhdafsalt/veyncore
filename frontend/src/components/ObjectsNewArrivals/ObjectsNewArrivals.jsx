@@ -33,6 +33,7 @@ import {
 import {
   LaunchSaleTimerBar,
   LaunchSaleChooseRing,
+  LaunchSaleChooseButtonContent,
 } from '@/components/Common/LaunchSaleCardControls';
 import './ObjectsNewArrivals.css';
 
@@ -297,8 +298,12 @@ const ObjectCard = React.memo(function ObjectCard({
           )
         )}
 
-        {/* Launch Sale Desktop Countdown Timer Strip (hidden on mobile <= 768px) */}
-        <LaunchSaleTimerBar remainingMs={activeSale?.ringMetrics?.remainingMs} hidden={showSizes} />
+        {/* Launch Sale Countdown Timer Strip & Desktop Hover Progress Line */}
+        <LaunchSaleTimerBar
+          remainingMs={activeSale?.ringMetrics?.remainingMs}
+          ringMetrics={activeSale?.ringMetrics}
+          hidden={showSizes}
+        />
 
         {/* Quick Add "Choose" Pill Button */}
         <div
@@ -359,50 +364,12 @@ const ObjectCard = React.memo(function ObjectCard({
                 onClick={handleQuickAddClick}
                 aria-label={`Choose options for ${product.title}`}
               >
-                {addedStatus ? (
-                  <>
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="product-card__choose-icon"
-                    >
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>Added</span>
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      className="product-card__choose-icon"
-                      width="15"
-                      height="15"
-                      viewBox="0 0 20 20"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <path
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="1.2"
-                        d="M16.608 9.421V6.906H3.392v8.016c0 .567.224 1.112.624 1.513.4.402.941.627 1.506.627H8.63M8.818 3h2.333c.618 0 1.212.247 1.649.686a2.35 2.35 0 0 1 .683 1.658v1.562H6.486V5.344c0-.622.246-1.218.683-1.658A2.33 2.33 0 0 1 8.82 3"
-                      />
-                      <path
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeWidth="1.2"
-                        d="M14.608 12.563v5m2.5-2.5h-5"
-                      />
-                    </svg>
-                    <span>{isAllSoldOut ? 'Sold Out' : 'Choose'}</span>
-                  </>
-                )}
+                <LaunchSaleChooseButtonContent
+                  iconClassName="product-card__choose-icon"
+                  addedStatus={addedStatus}
+                  isAllSoldOut={isAllSoldOut}
+                  remainingMs={activeSale?.ringMetrics?.remainingMs}
+                />
               </button>
             </LaunchSaleChooseRing>
           )}

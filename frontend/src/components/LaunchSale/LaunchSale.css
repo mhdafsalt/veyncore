@@ -69,9 +69,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .all-drops-card:hover .launch-card__timer-bar {
-    opacity: 0.2;
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .launch-card__timer-bar {
+    display: none !important;
   }
 }
 

@@ -118,6 +118,26 @@ export function formatDesktopCountdown(remainingMs) {
   return `${days > 0 ? `${days}d : ` : ''}${pad(hours)}h : ${pad(minutes)}m : ${pad(seconds)}s`;
 }
 
+export function formatCompactDesktopCountdown(remainingMs) {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return '';
+  }
+  const totalSeconds = Math.max(1, Math.floor(remainingMs / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+
+  if (days >= 1) {
+    return `${days}D : ${pad(hours)}H`;
+  }
+  if (hours >= 1) {
+    return `${pad(hours)}H : ${pad(minutes)}M`;
+  }
+  return `${pad(minutes)}M : ${pad(seconds)}S`;
+}
+
 export function computeLaunchSaleRingMetrics(startDateTime, endDateTime, nowMs) {
   const startMs = startDateTime ? Date.parse(startDateTime) : NaN;
   const endMs = endDateTime ? Date.parse(endDateTime) : NaN;

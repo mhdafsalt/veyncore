@@ -1483,13 +1483,6 @@ input:checked + .admin-toggle-switch__thumb::after {
     touch-action: manipulation;
   }
 
-  /* Prevent iOS Safari automatic zoom when focusing < 16px form inputs inside modals */
-  .admin-modal .admin-form-input,
-  .admin-modal .admin-form-select,
-  .admin-modal .admin-form-textarea {
-    font-size: 16px !important;
-  }
-
   .admin-form-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -1530,5 +1523,50 @@ input:checked + .admin-toggle-switch__thumb::after {
 
   .admin-view__title {
     font-size: 18px;
+  }
+}
+
+/* ============================================================================
+   iPhone / iOS Safari Input-Focus Auto-Zoom Prevention (Admin Dashboard)
+   - Enforces >= 16px computed font-size across ALL Admin text-entry controls
+     (.admin-app views, toolbars, search inputs, inline forms, and all modals
+     including portaled .admin-modal-backdrop dialogs).
+   - Preserves Desktop & non-touch large-viewport typography unchanged.
+   ============================================================================ */
+@media (max-width: 768px) {
+  .admin-app input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']),
+  .admin-app textarea,
+  .admin-app select,
+  .admin-modal-backdrop .admin-modal input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']),
+  .admin-modal-backdrop .admin-modal textarea,
+  .admin-modal-backdrop .admin-modal select {
+    font-size: 16px !important;
+  }
+
+  .admin-app input::placeholder,
+  .admin-app textarea::placeholder,
+  .admin-modal-backdrop .admin-modal input::placeholder,
+  .admin-modal-backdrop .admin-modal textarea::placeholder {
+    font-size: 16px !important;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (hover: none) and (pointer: coarse) {
+    .admin-app input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']),
+    .admin-app textarea,
+    .admin-app select,
+    .admin-modal-backdrop .admin-modal input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']):not([type='image']),
+    .admin-modal-backdrop .admin-modal textarea,
+    .admin-modal-backdrop .admin-modal select {
+      font-size: 16px !important;
+    }
+
+    .admin-app input::placeholder,
+    .admin-app textarea::placeholder,
+    .admin-modal-backdrop .admin-modal input::placeholder,
+    .admin-modal-backdrop .admin-modal textarea::placeholder {
+      font-size: 16px !important;
+    }
   }
 }
