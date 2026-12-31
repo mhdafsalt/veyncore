@@ -26,6 +26,12 @@
   visibility: hidden;
 }
 
+html[data-vc-intro-done="1"] .veyn-loader {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
 .veyn-loader__content {
   width: min(55vw, 350px);
   display: flex;

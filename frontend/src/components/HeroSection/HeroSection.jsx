@@ -34,12 +34,12 @@ export default function HeroSection({
   const [slides, setSlides] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return propSlides;
     if (ssrSlides) return ssrSlides;
-    return getCachedHeroSlides('VEYN-SELECTS') || [];
+    return getCachedHeroSlides('VEYN-SELECTS', { allowStale: true }) || [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (Array.isArray(propSlides) && propSlides.length > 0) return false;
     if (ssrSlides) return false;
-    const cached = getCachedHeroSlides('VEYN-SELECTS');
+    const cached = getCachedHeroSlides('VEYN-SELECTS', { allowStale: true });
     return !(cached && cached.length > 0);
   });
   const [primaryImageReady, setPrimaryImageReady] = useState(false);

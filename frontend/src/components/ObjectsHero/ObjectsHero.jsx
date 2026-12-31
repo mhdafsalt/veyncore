@@ -34,12 +34,12 @@ export default function ObjectsHero({
   const [images, setImages] = useState(() => {
     if (Array.isArray(propImages)) return propImages;
     if (ssrSlides) return ssrSlides;
-    return getCachedHeroSlides('VEYN-OBJECTS') || [];
+    return getCachedHeroSlides('VEYN-OBJECTS', { allowStale: true }) || [];
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (Array.isArray(propImages)) return false;
     if (ssrSlides) return false;
-    const cached = getCachedHeroSlides('VEYN-OBJECTS');
+    const cached = getCachedHeroSlides('VEYN-OBJECTS', { allowStale: true });
     return !(cached && cached.length > 0);
   });
   const [primaryImageReady, setPrimaryImageReady] = useState(false);

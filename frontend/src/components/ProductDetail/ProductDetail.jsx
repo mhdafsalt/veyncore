@@ -1963,7 +1963,7 @@ export default function ProductDetail({ product: initialProduct, activeLaunchSal
   const router = useRouter();
   const [product, setProduct] = useState(() => {
     const key = initialProduct?.handle || initialProduct?._id || initialProduct?.id;
-    const cached = key ? getCachedProduct(key) : null;
+    const cached = key ? getCachedProduct(key, { allowStale: true }) : null;
     if (cached && (!initialProduct || cached.updatedAt === initialProduct.updatedAt)) {
       return { ...cached, ...initialProduct };
     }

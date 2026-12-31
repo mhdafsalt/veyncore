@@ -7,6 +7,7 @@ import { matchProductCategory, toCategorySlug } from '@/lib/categoryFilterUtils'
 import { fetchProductsWithRetry } from '@/lib/productsApi';
 import {
   fetchSubcategoriesCached,
+  getCachedSubcategoriesList,
   invalidateSubcategoriesCacheEntry,
   seedSubcategoriesCache,
 } from '@/lib/siteContentCache';
@@ -182,15 +183,27 @@ function SubCategoriesInner({
     if (ssrSubcategories) {
       return ssrSubcategories.filter((item) => item && item.active !== false);
     }
-    if (hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0) {
+    if (Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0) {
       return cachedSubcategories;
+    }
+    const sharedCached =
+      typeof window !== 'undefined'
+        ? getCachedSubcategoriesList(getStoredSubcategoriesVersion(), { allowStale: true })
+        : null;
+    if (Array.isArray(sharedCached) && sharedCached.length > 0) {
+      return sharedCached.filter((item) => item && item.active !== false);
     }
     return [];
   });
   const [productCatalog, setProductCatalog] = useState([]);
   const [isLoading, setIsLoading] = useState(() => {
     if (ssrSubcategories && ssrSubcategories.length > 0) return false;
-    return !(hasSubcategoriesHydrated && Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0);
+    if (Array.isArray(cachedSubcategories) && cachedSubcategories.length > 0) return false;
+    const sharedCached =
+      typeof window !== 'undefined'
+        ? getCachedSubcategoriesList(getStoredSubcategoriesVersion(), { allowStale: true })
+        : null;
+    return !(Array.isArray(sharedCached) && sharedCached.length > 0);
   });
 
   const containerRef = useRef(null);

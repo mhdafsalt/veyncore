@@ -441,6 +441,7 @@ export default function StoreFront({
   // Synchronize state on browser back/forward navigation
   useEffect(() => {
     const handlePopState = () => {
+      userSwitchedCategoryRef.current = false;
       cancelCategoryHeroTransition();
       setOptimisticCategory(null);
       setActiveDesktopSizeCardKey(null);

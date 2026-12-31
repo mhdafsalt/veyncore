@@ -427,7 +427,7 @@ const clearBackRestore = ({ restoreAuto = true } = {}) => {
     htmlEl.style.overflowAnchor = restore.prevOverflowAnchor;
   }
 
-  if (restoreAuto && !activePinState) {
+  if (restoreAuto && !activePinState && typeof window !== 'undefined' && window.location.hash) {
     setScrollRestorationMode('auto');
   }
 };
@@ -508,7 +508,7 @@ const commitBackRestore = (restore) => {
   }, BACK_POST_COMMIT_SETTLE_MS);
 };
 
-const startBackRestore = (targetFullUrl, targetY) => {
+const startBackRestore = (targetFullUrl, targetY, { commitImmediately = false } = {}) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const cleanFullUrl = normalizeFullUrlKey(targetFullUrl);
   const normalizedTarget = normalizeRoutePathname(cleanFullUrl);
@@ -579,7 +579,10 @@ const startBackRestore = (targetFullUrl, targetY) => {
 
   activeBackRestore = restore;
 
-  if (normalizeRoutePathname(window.location.pathname) === normalizedTarget) {
+  // Only pre-scroll immediately when the restored DOM is already mounted (e.g. native BFCache pageshow).
+  // During Next.js AppRouter popstate, window.location.pathname updates BEFORE ACTION_RESTORE commits
+  // the incoming page, so scrolling here would visibly jump the outgoing page before React swaps routes.
+  if (commitImmediately && normalizeRoutePathname(window.location.pathname) === normalizedTarget) {
     const htmlReady = htmlEl && htmlEl.scrollHeight - window.innerHeight >= cleanTargetY - 2;
     if (htmlReady) {
       forceInstantScrollTo(cleanTargetY);
@@ -629,7 +632,7 @@ const clearActivePinState = ({ applyAutoRestorationIfPending = false } = {}) => 
     htmlEl.style.overflowAnchor = pin.prevOverflowAnchor;
   }
 
-  if (applyAutoRestorationIfPending && pin.restoreAutoAfterSettle && !activeBackRestore) {
+  if (applyAutoRestorationIfPending && pin.restoreAutoAfterSettle && !activeBackRestore && typeof window !== 'undefined' && window.location.hash) {
     setScrollRestorationMode('auto');
   }
 };
@@ -983,7 +986,7 @@ export const syncRouteChangeWithYmalLedger = (rawRouteKey) => {
   }
 
   if ((!activePinState || activePinState.targetPath !== currentPath) && (!activeBackRestore || activeBackRestore.targetPath !== currentPath)) {
-    setScrollRestorationMode('auto');
+    setScrollRestorationMode('manual');
   }
 };
 
@@ -1077,7 +1080,7 @@ const handleWindowPopState = () => {
   // Default fallback
   clearBackRestore({ restoreAuto: false });
   pendingPopStateTransition = { path: destinationPath, fullUrl: destinationFullUrl, mode: 'auto', ts: Date.now() };
-  setScrollRestorationMode('auto');
+  setScrollRestorationMode(window.location.hash ? 'auto' : 'manual');
   setLastActiveEntry(
     targetEntry || {
       id: null,
@@ -1164,6 +1167,12 @@ export const initializeYmalScrollController = () => {
   if (typeof window === 'undefined') return () => {};
   if (initialized) return () => {};
   initialized = true;
+
+  // Keep native scrollRestoration in manual mode whenever there is no active URL hash so
+  // iPhone Safari / WebKit WKWebView and Chrome never apply a conflicting scroll jump before Next.js commits.
+  if (!window.location.hash) {
+    setScrollRestorationMode('manual');
+  }
 
   // Register capture-phase popstate BEFORE Next.js AppRouter mounts its bubble listener so Back/Forward
   // scroll decisions execute before React renders and never get re-ordered behind AppRouter on StrictMode remounts.

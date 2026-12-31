@@ -90,6 +90,12 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var p=location.pathname;if(sessionStorage.getItem('veyncore_intro_played')==='1'||(p!=='/'&&p!=='/veyn-objects')){document.documentElement.setAttribute('data-vc-intro-done','1');}}catch(e){}",
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://api.veyncore.in" crossOrigin="anonymous" />

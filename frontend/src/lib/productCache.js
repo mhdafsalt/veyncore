@@ -43,15 +43,14 @@ export function setCachedProduct(handleOrId, product) {
 /**
  * Retrieve a cached product object if not expired
  */
-export function getCachedProduct(handleOrId) {
+export function getCachedProduct(handleOrId, { allowStale = false } = {}) {
   if (typeof window === 'undefined' || !handleOrId) return null;
   const key = String(handleOrId).trim().toLowerCase();
   const entry = memoryCache.get(key);
   if (!entry) return null;
 
   // Check TTL freshness
-  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
-    memoryCache.delete(key);
+  if (!allowStale && Date.now() - entry.timestamp > CACHE_TTL_MS) {
     return null;
   }
 

@@ -50,7 +50,7 @@ import './AllDrops.css';
 const formatPrice = (str) => (!str ? '' : str.replace(/Rs\.\s*/g, 'Rs.\u00A0'));
 
 
-function DropsProductCard({ product, launchSaleLookup = null, initialNowMs = null }) {
+function DropsProductCard({ product, launchSaleLookup = null, initialNowMs = null, eagerImage = false }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
@@ -165,8 +165,8 @@ function DropsProductCard({ product, launchSaleLookup = null, initialNowMs = nul
               width={300}
               height={400}
               className="all-drops-card__image all-drops-card__image--primary"
-              loading="lazy"
-              decoding="async"
+              loading={eagerImage ? 'eager' : 'lazy'}
+              decoding={eagerImage ? 'sync' : 'async'}
               onError={(e) => {
                 e.target.onerror = null;
                 e.target.src = '/images/products/artic-blue-wide.jpg';
@@ -391,7 +391,7 @@ function AllDropsContent({
   }
 
   const [productsList, setProductsList] = useState(() => {
-    const cached = getCachedProducts(selectsApiUrl);
+    const cached = getCachedProducts(selectsApiUrl, { allowStale: true });
     const seedSource =
       Array.isArray(cached) && cached.length > 0
         ? cached
@@ -491,7 +491,7 @@ function AllDropsContent({
   );
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(() => {
-    const cached = getCachedProducts(selectsApiUrl);
+    const cached = getCachedProducts(selectsApiUrl, { allowStale: true });
     const hasSeed = Array.isArray(initialProducts) && initialProducts.length > 0;
     return (!cached || cached.length === 0) && !hasSeed;
   });
@@ -1352,7 +1352,7 @@ function AllDropsContent({
         </div>
 
         {/* Product Grid */}
-        {isLoading ? (
+        {(isLoading && productsList.length === 0) ? (
           <ProductGridSkeleton
             count={12}
             desktopColumns={desktopColumns}
@@ -1378,7 +1378,7 @@ function AllDropsContent({
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="all-drops__empty">
-            <h2 className="all-drops__empty-title">No products found</h2>
+            <h2 className="all-drops__empty-title">Currently unavailable</h2>
             <p className="all-drops__empty-text">
               Try adjusting your price range or availability filters.
             </p>
@@ -1387,19 +1387,20 @@ function AllDropsContent({
               className="all-drops__empty-btn"
               onClick={handleResetFilters}
             >
-              Reset all filters
+              View all drops
             </button>
           </div>
         ) : (
           <div
             className={`all-drops__grid all-drops__grid--${desktopColumns}col all-drops__grid--m${mobileColumns}col`}
           >
-            {visibleProducts.map((product) => (
+            {visibleProducts.map((product, idx) => (
               <DropsProductCard
                 key={product.handle || product.id}
                 product={product}
                 launchSaleLookup={launchSaleLookup}
                 initialNowMs={initialNowMs}
+                eagerImage={Boolean(initialRestoredUi) || idx < 4}
               />
             ))}
           </div>

@@ -200,6 +200,7 @@
   aspect-ratio: 3 / 4;
   background-color: #f6f6f6;
   overflow: hidden;
+  isolation: isolate;
   user-select: none;
 }
 
@@ -207,6 +208,8 @@
   display: block;
   width: 100%;
   height: 100%;
+  position: relative;
+  z-index: 1;
   text-decoration: none;
   color: inherit;
 }
@@ -215,6 +218,7 @@
   width: 100%;
   height: 100%;
   position: relative;
+  z-index: 1;
   overflow: hidden;
 }
 
@@ -231,8 +235,10 @@
   opacity: 1;
 }
 
-.fit-card:hover .fit-card__image {
-  transform: scale(1.03);
+@media (hover: hover) and (pointer: fine) {
+  .fit-card:hover .fit-card__image {
+    transform: scale(1.03);
+  }
 }
 
 /* Sale Badge */
@@ -255,7 +261,11 @@
   border-radius: 2px;
   white-space: nowrap;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .fit-card__badge svg {

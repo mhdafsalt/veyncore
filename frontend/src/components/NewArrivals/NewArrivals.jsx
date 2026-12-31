@@ -444,7 +444,9 @@ export default function NewArrivals({
       }
       return mapped;
     }
-    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, {
+      allowStale: true,
+    });
     if (existing && Array.isArray(existing) && existing.length > 0) {
       const mapped = mapProductsToNewArrivals(existing, renderNowMs);
       cachedNewArrivalsProducts = mapped;
@@ -460,7 +462,9 @@ export default function NewArrivals({
   });
   const [isLoading, setIsLoading] = useState(() => {
     if (ssrProducts) return false;
-    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`);
+    const existing = getCachedProducts(`${API_BASE_URL}/api/products?${NEW_ARRIVALS_API_PATH}`, {
+      allowStale: true,
+    });
     if (existing && Array.isArray(existing) && existing.length > 0) return false;
     return !(cachedNewArrivalsProducts && cachedNewArrivalsProducts.length > 0);
   });

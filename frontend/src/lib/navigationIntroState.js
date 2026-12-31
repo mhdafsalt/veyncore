@@ -47,5 +47,8 @@ export function markStorefrontIntroCompleted() {
     try {
       window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
     } catch (_) {}
+    try {
+      document.documentElement.setAttribute('data-vc-intro-done', '1');
+    } catch (_) {}
   }
 }

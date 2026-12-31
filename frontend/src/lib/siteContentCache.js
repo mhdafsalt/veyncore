@@ -286,10 +286,10 @@ export function invalidateBottomBannerCache(targetSection = null) {
   }
 }
 
-export function getCachedBottomBanner(targetSection = 'VEYN-SELECTS') {
+export function getCachedBottomBanner(targetSection = 'VEYN-SELECTS', { allowStale = false } = {}) {
   const entry = bottomBannerCacheBySection.get(targetSection);
   if (!entry) return null;
-  if (Date.now() - entry.timestamp > CONTENT_CACHE_TTL_MS) return null;
+  if (!allowStale && Date.now() - entry.timestamp > CONTENT_CACHE_TTL_MS) return null;
   return entry.data;
 }
 
@@ -359,16 +359,17 @@ export function getHeroResponsiveImageSources(slide) {
   };
 }
 
-export function getCachedHeroSlides(targetSection = 'VEYN-SELECTS') {
+export function getCachedHeroSlides(targetSection = 'VEYN-SELECTS', { allowStale = false } = {}) {
   const entry = heroSlidesCacheBySection.get(targetSection);
   if (!entry) return null;
-  if (Date.now() - entry.timestamp > CONTENT_CACHE_TTL_MS) return null;
+  if (!allowStale && Date.now() - entry.timestamp > CONTENT_CACHE_TTL_MS) return null;
   return entry.data;
 }
 
 export function seedHeroSlidesCache(targetSection = 'VEYN-SELECTS', slides = []) {
   if (typeof window === 'undefined' || !Array.isArray(slides) || slides.length === 0) return;
-  if (!heroSlidesCacheBySection.has(targetSection)) {
+  const existing = heroSlidesCacheBySection.get(targetSection);
+  if (!existing || Date.now() - existing.timestamp > CONTENT_CACHE_TTL_MS) {
     heroSlidesCacheBySection.set(targetSection, {
       data: slides,
       timestamp: Date.now(),
@@ -381,10 +382,12 @@ export function seedAllHeroSlidesCache(rawSlides = []) {
   const now = Date.now();
   const selects = filterAndSortHeroSlides(rawSlides, 'VEYN-SELECTS');
   const objects = filterAndSortHeroSlides(rawSlides, 'VEYN-OBJECTS');
-  if (selects.length > 0 && !heroSlidesCacheBySection.has('VEYN-SELECTS')) {
+  const exSelects = heroSlidesCacheBySection.get('VEYN-SELECTS');
+  const exObjects = heroSlidesCacheBySection.get('VEYN-OBJECTS');
+  if (selects.length > 0 && (!exSelects || now - exSelects.timestamp > CONTENT_CACHE_TTL_MS)) {
     heroSlidesCacheBySection.set('VEYN-SELECTS', { data: selects, timestamp: now });
   }
-  if (objects.length > 0 && !heroSlidesCacheBySection.has('VEYN-OBJECTS')) {
+  if (objects.length > 0 && (!exObjects || now - exObjects.timestamp > CONTENT_CACHE_TTL_MS)) {
     heroSlidesCacheBySection.set('VEYN-OBJECTS', { data: objects, timestamp: now });
   }
 }
@@ -577,10 +580,10 @@ export function invalidateSubcategoriesCacheEntry() {
   subcategoriesInFlightPromise = null;
 }
 
-export function getCachedSubcategoriesList(versionKey = '') {
+export function getCachedSubcategoriesList(versionKey = '', { allowStale = false } = {}) {
   if (!subcategoriesCacheEntry) return null;
-  if (Date.now() - subcategoriesCacheEntry.timestamp > CONTENT_CACHE_TTL_MS) return null;
   if (versionKey && subcategoriesCacheEntry.versionKey !== versionKey) return null;
+  if (!allowStale && Date.now() - subcategoriesCacheEntry.timestamp > CONTENT_CACHE_TTL_MS) return null;
   return subcategoriesCacheEntry.data;
 }
 

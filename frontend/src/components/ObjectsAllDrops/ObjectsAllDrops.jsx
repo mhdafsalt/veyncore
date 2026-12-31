@@ -59,7 +59,7 @@ const SORT_OPTIONS = [
 /**
  * Individual Object Product Card in the All Drops Collection Grid
  */
-function ObjectCardItem({ product, launchSaleLookup = null, initialNowMs = null }) {
+function ObjectCardItem({ product, launchSaleLookup = null, initialNowMs = null, eagerImage = false }) {
   const router = useRouter();
   const { addItem, openCart } = useCart();
   const [showSizes, setShowSizes] = useState(false);
@@ -166,8 +166,8 @@ function ObjectCardItem({ product, launchSaleLookup = null, initialNowMs = null 
               width={300}
               height={400}
               className="obj-all-card__image obj-all-card__image--primary"
-              loading="lazy"
-              decoding="async"
+              loading={eagerImage ? 'eager' : 'lazy'}
+              decoding={eagerImage ? 'sync' : 'async'}
               onError={(e) => {
                 e.currentTarget.src = '/images/hero/hero-card-3.jpg';
               }}
@@ -387,7 +387,7 @@ function ObjectsAllDropsContent({
   }
 
   const [productsList, setProductsList] = useState(() => {
-    const cached = getCachedProducts(objectsApiUrl);
+    const cached = getCachedProducts(objectsApiUrl, { allowStale: true });
     const seedSource =
       Array.isArray(cached) && cached.length > 0
         ? cached
@@ -429,7 +429,7 @@ function ObjectsAllDropsContent({
   const [fetchError, setFetchError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [isLoading, setIsLoading] = useState(() => {
-    const cached = getCachedProducts(objectsApiUrl);
+    const cached = getCachedProducts(objectsApiUrl, { allowStale: true });
     const hasSeed = Array.isArray(initialProducts) && initialProducts.length > 0;
     return (!cached || cached.length === 0) && !hasSeed;
   });
@@ -1347,7 +1347,7 @@ function ObjectsAllDropsContent({
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="obj-all__empty">
-            <h2 className="obj-all__empty-title">No artifacts found</h2>
+            <h2 className="obj-all__empty-title">Currently unavailable</h2>
             <p className="obj-all__empty-text">
               Try adjusting your category selection, price range, or availability filters.
             </p>
@@ -1356,7 +1356,7 @@ function ObjectsAllDropsContent({
               className="obj-all__empty-btn"
               onClick={handleResetFilters}
             >
-              Reset all filters
+              View all drops
             </button>
           </div>
         ) : (
@@ -1364,12 +1364,13 @@ function ObjectsAllDropsContent({
             <div
               className={`obj-all__grid obj-all__grid--${desktopColumns}col obj-all__grid--m${mobileColumns}col`}
             >
-              {filteredProducts.slice(0, displayCount).map((product) => (
+              {filteredProducts.slice(0, displayCount).map((product, idx) => (
                 <ObjectCardItem
                   key={product.handle || product.id}
                   product={product}
                   launchSaleLookup={launchSaleLookup}
                   initialNowMs={initialNowMs}
+                  eagerImage={Boolean(initialRestoredUi) || idx < 4}
                 />
               ))}
             </div>

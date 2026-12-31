@@ -19,12 +19,11 @@ const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
 /**
  * Synchronous cache lookup for initial component state (Frame-0 instant paint)
  */
-export function getCachedProducts(url) {
+export function getCachedProducts(url, { allowStale = false } = {}) {
   if (typeof window === 'undefined' || !url) return null;
   const entry = memoryCache.get(url);
   if (!entry) return null;
-  if (Date.now() - entry.timestamp > CACHE_TTL_MS) {
-    memoryCache.delete(url);
+  if (!allowStale && Date.now() - entry.timestamp > CACHE_TTL_MS) {
     return null;
   }
   return entry.data;
