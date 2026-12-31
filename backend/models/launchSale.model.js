@@ -29,7 +29,7 @@ const launchSaleSchema = new mongoose.Schema(
     },
     displayPriority: {
       type: Number,
-      default: 0,
+      default: 1,
     },
   },
   {

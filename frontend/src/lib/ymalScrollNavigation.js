@@ -14,10 +14,12 @@ const EDGES_STORAGE_KEY = 'vc_ymal_edges_v1';
 const LAST_ENTRY_STORAGE_KEY = 'vc_ymal_last_entry_v1';
 const PENDING_FORWARD_STORAGE_KEY = 'vc_ymal_pending_forward_v1';
 const PAGE_SCROLL_STORAGE_KEY = 'vc_page_scroll_v1';
+const LISTING_UI_STORAGE_KEY = 'vc_listing_ui_v1';
 const LEGACY_OBJECTS_SCROLL_KEY = 'vc_objects_scroll_v1';
 
 const PENDING_FORWARD_TTL_MS = 15000;
 const POPSTATE_MARKER_TTL_MS = 5000;
+const LISTING_RESTORE_TTL_MS = 2500;
 const COMMIT_FALLBACK_TIMEOUT_MS = 3500;
 const BACK_RESTORE_FALLBACK_MS = 2500;
 const BACK_POST_COMMIT_SETTLE_MS = 450;
@@ -31,7 +33,9 @@ let inMemoryPendingForward = null;
 let pendingPopStateTransition = null;
 let activePinState = null;
 let activeBackRestore = null;
+let activeListingRestore = null;
 let inMemoryPageScroll = {};
+let inMemoryListingUi = {};
 let scrollPersistTimer = null;
 
 export const normalizeRoutePathname = (rawPath) => {
@@ -148,6 +152,79 @@ const lookupSavedPageScrollY = (targetEntry, fullUrlKey) => {
     return Math.max(0, Math.round(map[`url:${fullUrlKey}`].y));
   }
   return null;
+};
+
+const readListingUiMap = () => {
+  const stored = readSessionJson(LISTING_UI_STORAGE_KEY, null);
+  const base = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  return { ...base, ...inMemoryListingUi };
+};
+
+export const saveListingUiState = (fullUrlKey, uiState) => {
+  if (typeof window === 'undefined' || !fullUrlKey || !uiState || typeof uiState !== 'object') return;
+  const cleanUrl = normalizeFullUrlKey(fullUrlKey);
+  if (!cleanUrl) return;
+  const entryMeta = resolveCurrentHistoryEntryMeta();
+  const entryId = entryMeta?.id || getLastActiveEntry()?.id || null;
+  const payload = { ...uiState, ts: Date.now() };
+  if (entryId) {
+    inMemoryListingUi[`id:${entryId}`] = payload;
+  }
+  inMemoryListingUi[`url:${cleanUrl}`] = payload;
+
+  const map = readListingUiMap();
+  if (entryId) map[`id:${entryId}`] = payload;
+  map[`url:${cleanUrl}`] = payload;
+
+  const keys = Object.keys(map);
+  if (keys.length > MAX_STORED_EDGES * 2) {
+    keys
+      .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+      .slice(0, keys.length - MAX_STORED_EDGES * 2)
+      .forEach((oldKey) => {
+        delete map[oldKey];
+        delete inMemoryListingUi[oldKey];
+      });
+  }
+  writeSessionJson(LISTING_UI_STORAGE_KEY, map);
+};
+
+export const getRestoredListingUiState = (fullUrlKey) => {
+  if (typeof window === 'undefined') return null;
+  const cleanUrl = normalizeFullUrlKey(fullUrlKey || getCurrentFullUrlKey());
+  if (!cleanUrl) return null;
+  const map = readListingUiMap();
+  const activeRestoreEntryId =
+    activeListingRestore && activeListingRestore.fullUrl === cleanUrl ? activeListingRestore.entryId : null;
+  const currentMetaId = activeRestoreEntryId || resolveCurrentHistoryEntryMeta()?.id || null;
+  if (currentMetaId && map[`id:${currentMetaId}`] && typeof map[`id:${currentMetaId}`] === 'object') {
+    return map[`id:${currentMetaId}`];
+  }
+  if (map[`url:${cleanUrl}`] && typeof map[`url:${cleanUrl}`] === 'object') {
+    return map[`url:${cleanUrl}`];
+  }
+  return null;
+};
+
+const markListingHistoryRestore = (fullUrlKey, entryId = null) => {
+  const cleanUrl = normalizeFullUrlKey(fullUrlKey);
+  if (!cleanUrl) return;
+  activeListingRestore = {
+    fullUrl: cleanUrl,
+    path: normalizeRoutePathname(cleanUrl),
+    entryId: entryId || null,
+    expiresAt: Date.now() + LISTING_RESTORE_TTL_MS,
+  };
+};
+
+export const isListingHistoryRestoreActive = (fullUrlKey) => {
+  if (typeof window === 'undefined' || !activeListingRestore) return false;
+  if (Date.now() > activeListingRestore.expiresAt) {
+    activeListingRestore = null;
+    return false;
+  }
+  const cleanUrl = normalizeFullUrlKey(fullUrlKey || getCurrentFullUrlKey());
+  return Boolean(cleanUrl && activeListingRestore.fullUrl === cleanUrl);
 };
 
 const readStoredEdges = () => {
@@ -273,15 +350,21 @@ const writeCurrentHistoryEntryMeta = (metaPatch, { forceNewId = false } = {}) =>
     ...metaPatch,
   };
 
-  try {
-    window.history.replaceState(
-      {
-        ...currentState,
-        __vcNav: nextNav,
-      },
-      ''
-    );
-  } catch (_) {}
+  // Only attach metadata via history.replaceState when Next.js AppRouter already owns
+  // this entry (__NA or _N). Mutating pre-Next/external referrer entries triggers an
+  // internal ACTION_RESTORE or WebKit history state replacement race on iOS Safari.
+  if (currentState.__NA || currentState._N) {
+    try {
+      window.history.replaceState(
+        {
+          ...currentState,
+          __vcNav: nextNav,
+        },
+        '',
+        window.location.href
+      );
+    } catch (_) {}
+  }
 
   persistEdgeEntry(nextNav);
   return nextNav;
@@ -601,6 +684,7 @@ const startPinToTop = (targetUrl, { restoreAutoAfterSettle = true, commitImmedia
   const normalizedTarget = normalizeRoutePathname(cleanFullUrl);
   if (!normalizedTarget) return;
 
+  activeListingRestore = null;
   clearBackRestore({ restoreAuto: false });
   clearActivePinState({ applyAutoRestorationIfPending: false });
   setScrollRestorationMode('manual');
@@ -971,6 +1055,7 @@ const handleWindowPopState = () => {
 
   // Case C: Non-YMAL Back/Forward across listings, categories, home, or normal product pages
   clearActivePinState({ applyAutoRestorationIfPending: false });
+  markListingHistoryRestore(destinationFullUrl, targetEntry?.id || null);
   const savedY = lookupSavedPageScrollY(targetEntry, destinationFullUrl);
   if (savedY !== null && !window.location.hash) {
     const nextEntry =
@@ -1052,11 +1137,13 @@ const handleCaptureDocumentClick = (e) => {
   if (typeof window === 'undefined' || !e) return;
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
-  // Snapshot outgoing scroll position before any <Link> or programmatic router.push runs
+  // Snapshot outgoing scroll position cleanly to memory/sessionStorage without mutating
+  // history.state via replaceState during click capture (prevents AppRouter & iOS Safari races).
   const currentY = Math.max(0, Math.round(window.scrollY || 0));
   const currentFullUrl = getCurrentFullUrlKey();
-  const currentMeta = writeCurrentHistoryEntryMeta({ pageScrollY: currentY });
-  savePageScrollPosition(currentMeta?.id, currentFullUrl, currentY);
+  const existingMeta = resolveCurrentHistoryEntryMeta();
+  const entryId = existingMeta?.id || getLastActiveEntry()?.id || null;
+  savePageScrollPosition(entryId, currentFullUrl, currentY, { persistToStorage: true });
 };
 
 const handlePassiveScrollRecord = () => {

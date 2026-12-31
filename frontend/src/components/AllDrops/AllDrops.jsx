@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -12,7 +12,14 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
-import { isActiveScrollRestorationPending } from '@/lib/ymalScrollNavigation';
+import {
+  isActiveScrollRestorationPending,
+  applyObjectsBackRestoreOnLayout,
+  saveListingUiState,
+  getRestoredListingUiState,
+  isListingHistoryRestoreActive,
+  normalizeFullUrlKey,
+} from '@/lib/ymalScrollNavigation';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -429,6 +436,18 @@ function AllDropsContent({
   // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
   const selectedCategory = categoryParam;
+  const searchQueryString = searchParams ? searchParams.toString() : '';
+  const listingUrlKey = normalizeFullUrlKey(
+    searchQueryString ? `/collections/all-drops?${searchQueryString}` : '/collections/all-drops'
+  );
+
+  const initialRestoredUiRef = useRef(undefined);
+  if (initialRestoredUiRef.current === undefined) {
+    initialRestoredUiRef.current = isListingHistoryRestoreActive(listingUrlKey)
+      ? getRestoredListingUiState(listingUrlKey)
+      : null;
+  }
+  const initialRestoredUi = initialRestoredUiRef.current;
 
   useEffect(() => {
     if (categoryParam === 'launch-sale' || categoryParam === 'launch') {
@@ -437,15 +456,39 @@ function AllDropsContent({
   }, [categoryParam, router]);
 
   const [activeDropdown, setActiveDropdown] = useState(null);
-  const [selectedAvailability, setSelectedAvailability] = useState([]);
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState('date-desc');
+  const [selectedAvailability, setSelectedAvailability] = useState(() =>
+    Array.isArray(initialRestoredUi?.selectedAvailability) ? initialRestoredUi.selectedAvailability : []
+  );
+  const [minPrice, setMinPrice] = useState(() =>
+    typeof initialRestoredUi?.minPrice === 'string' || typeof initialRestoredUi?.minPrice === 'number'
+      ? String(initialRestoredUi.minPrice)
+      : ''
+  );
+  const [maxPrice, setMaxPrice] = useState(() =>
+    typeof initialRestoredUi?.maxPrice === 'string' || typeof initialRestoredUi?.maxPrice === 'number'
+      ? String(initialRestoredUi.maxPrice)
+      : ''
+  );
+  const [sortBy, setSortBy] = useState(() =>
+    typeof initialRestoredUi?.sortBy === 'string' ? initialRestoredUi.sortBy : 'date-desc'
+  );
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [desktopColumns, setDesktopColumns] = useState('4'); // '4' or '2' for desktop
-  const [mobileColumns, setMobileColumns] = useState('2'); // '2' or '1' for mobile
-  const [displayCount, setDisplayCount] = useState(60);
+  const [desktopColumns, setDesktopColumns] = useState(() =>
+    initialRestoredUi?.desktopColumns === '2' || initialRestoredUi?.desktopColumns === '4'
+      ? initialRestoredUi.desktopColumns
+      : '4'
+  ); // '4' or '2' for desktop
+  const [mobileColumns, setMobileColumns] = useState(() =>
+    initialRestoredUi?.mobileColumns === '1' || initialRestoredUi?.mobileColumns === '2'
+      ? initialRestoredUi.mobileColumns
+      : '2'
+  ); // '2' or '1' for mobile
+  const [displayCount, setDisplayCount] = useState(() =>
+    typeof initialRestoredUi?.displayCount === 'number' && initialRestoredUi.displayCount >= 16
+      ? initialRestoredUi.displayCount
+      : 16
+  );
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(() => {
     const cached = getCachedProducts(selectsApiUrl);
@@ -459,15 +502,73 @@ function AllDropsContent({
     }
   }, [selectsApiUrl, initialProducts]);
 
-  // Reset pagination count immediately whenever category param changes
-  const prevCategoryRef = useRef(categoryParam);
-  if (prevCategoryRef.current !== categoryParam) {
-    prevCategoryRef.current = categoryParam;
-    setDisplayCount(60);
-  }
-
   const dropdownRef = useRef(null);
   const sentinelRef = useRef(null);
+  const prevLayoutUrlKeyRef = useRef(listingUrlKey);
+  const lastHandledFilterSigRef = useRef(
+    JSON.stringify([
+      Array.isArray(initialRestoredUi?.selectedAvailability) ? initialRestoredUi.selectedAvailability : [],
+      typeof initialRestoredUi?.minPrice === 'string' || typeof initialRestoredUi?.minPrice === 'number'
+        ? String(initialRestoredUi.minPrice)
+        : '',
+      typeof initialRestoredUi?.maxPrice === 'string' || typeof initialRestoredUi?.maxPrice === 'number'
+        ? String(initialRestoredUi.maxPrice)
+        : '',
+      typeof initialRestoredUi?.sortBy === 'string' ? initialRestoredUi.sortBy : 'date-desc',
+    ])
+  );
+
+  // Restore saved filters/sort/pagination on Back/Forward same-component category switches,
+  // or reset cleanly on forward category switches.
+  useLayoutEffect(() => {
+    if (prevLayoutUrlKeyRef.current !== listingUrlKey) {
+      prevLayoutUrlKeyRef.current = listingUrlKey;
+      const isRestore = isListingHistoryRestoreActive(listingUrlKey);
+      const restored = isRestore ? getRestoredListingUiState(listingUrlKey) : null;
+      const nextAvail = Array.isArray(restored?.selectedAvailability) ? restored.selectedAvailability : [];
+      const nextMin =
+        typeof restored?.minPrice === 'string' || typeof restored?.minPrice === 'number'
+          ? String(restored.minPrice)
+          : '';
+      const nextMax =
+        typeof restored?.maxPrice === 'string' || typeof restored?.maxPrice === 'number'
+          ? String(restored.maxPrice)
+          : '';
+      const nextSort = typeof restored?.sortBy === 'string' ? restored.sortBy : 'date-desc';
+      const nextDesktopCols =
+        restored?.desktopColumns === '2' || restored?.desktopColumns === '4' ? restored.desktopColumns : '4';
+      const nextMobileCols =
+        restored?.mobileColumns === '1' || restored?.mobileColumns === '2' ? restored.mobileColumns : '2';
+      const nextDisplayCount =
+        typeof restored?.displayCount === 'number' && restored.displayCount >= 16 ? restored.displayCount : 16;
+
+      lastHandledFilterSigRef.current = JSON.stringify([nextAvail, nextMin, nextMax, nextSort]);
+      setSelectedAvailability(nextAvail);
+      setMinPrice(nextMin);
+      setMaxPrice(nextMax);
+      setSortBy(nextSort);
+      setDesktopColumns(nextDesktopCols);
+      setMobileColumns(nextMobileCols);
+      setDisplayCount(nextDisplayCount);
+    }
+
+    if (isActiveScrollRestorationPending()) {
+      applyObjectsBackRestoreOnLayout(listingUrlKey);
+    }
+  }, [listingUrlKey]);
+
+  // Persist current listing state for accurate Back/Forward restoration
+  useEffect(() => {
+    saveListingUiState(listingUrlKey, {
+      selectedAvailability,
+      minPrice,
+      maxPrice,
+      sortBy,
+      displayCount,
+      desktopColumns,
+      mobileColumns,
+    });
+  }, [listingUrlKey, selectedAvailability, minPrice, maxPrice, sortBy, displayCount, desktopColumns, mobileColumns]);
 
   useEffect(() => {
     setMounted(true);
@@ -640,7 +741,6 @@ function AllDropsContent({
     const cleanId = (catId || '').toLowerCase().trim();
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
     if (targetCat !== (selectedCategory || 'all')) {
-      setDisplayCount(60);
       if (targetCat === 'all') {
         router.push('/collections/all-drops');
       } else {
@@ -693,8 +793,10 @@ function AllDropsContent({
     setMinPrice('');
     setMaxPrice('');
     setSortBy('date-desc');
-    setDisplayCount(60);
-    router.replace('/collections/all-drops', { scroll: false });
+    setDisplayCount(16);
+    if (searchParams && searchParams.toString()) {
+      router.push('/collections/all-drops');
+    }
   };
 
   const hasActiveFilters =
@@ -794,10 +896,13 @@ function AllDropsContent({
   const visibleProducts = filteredProducts.slice(0, displayCount);
   const remainingCount = filteredProducts.length - visibleProducts.length;
 
-  // Reset display count when any filter changes
+  // Reset display count only when interactive filter or sort values change (never clobber restored Back count)
+  const currentFilterSig = JSON.stringify([selectedAvailability, minPrice, maxPrice, sortBy]);
   useEffect(() => {
+    if (lastHandledFilterSigRef.current === currentFilterSig) return;
+    lastHandledFilterSigRef.current = currentFilterSig;
     setDisplayCount(16);
-  }, [selectedCategory, selectedAvailability, minPrice, maxPrice, sortBy]);
+  }, [currentFilterSig]);
 
   const badgeParam = searchParams ? searchParams.get('badge')?.toLowerCase() : null;
   const isNewDrops = badgeParam === 'new';

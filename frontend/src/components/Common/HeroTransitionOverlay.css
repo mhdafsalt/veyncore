@@ -3,12 +3,18 @@
 .hero-transition-overlay {
   --hero-overlay-items: 1;
   position: absolute;
-  inset: 0;
-  z-index: 5;
-  background-color: #ffffff;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(110vh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  height: calc(110svh - var(--storefront-header-height, calc(var(--navbar-height, 56px) + var(--maincat-height, 44px) + 34px)));
+  min-height: 500px;
+  z-index: 15;
+  background-color: transparent;
   opacity: 1;
   pointer-events: none;
   overflow: hidden;
+  transform: translateZ(0);
   transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
@@ -62,14 +68,18 @@
 }
 
 @media (max-width: 767px) {
+  .hero-transition-overlay,
+  .hero-transition-overlay__frame {
+    height: calc(110vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 34px) + 34px)));
+    height: calc(110svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 34px) + 34px)));
+    min-height: 500px;
+    max-height: none;
+  }
+
   .hero-transition-overlay__frame {
     position: relative;
     width: 100%;
-    height: calc(110vh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 34px) + 34px)));
-    height: calc(110svh - var(--storefront-header-height, calc(var(--navbar-height, 50px) + var(--maincat-height, 34px) + 34px)));
     aspect-ratio: auto;
-    min-height: 500px;
-    max-height: none;
   }
 
   .hero-transition-overlay__picture {

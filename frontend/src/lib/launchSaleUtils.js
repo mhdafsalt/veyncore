@@ -70,6 +70,28 @@ export function isSaleActiveAt(sale, nowMs = Date.now()) {
   return true;
 }
 
+export function compareLaunchSalesByPriority(a, b) {
+  const aRaw = Number(a?.displayPriority);
+  const bRaw = Number(b?.displayPriority);
+  const aValid = Number.isFinite(aRaw) && aRaw >= 1;
+  const bValid = Number.isFinite(bRaw) && bRaw >= 1;
+
+  if (aValid && bValid && aRaw !== bRaw) {
+    return aRaw - bRaw;
+  }
+  if (aValid !== bValid) {
+    return aValid ? -1 : 1;
+  }
+
+  const aCreated = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bCreated = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (aCreated !== bCreated) {
+    return bCreated - aCreated;
+  }
+
+  return String(a?._id || '').localeCompare(String(b?._id || ''));
+}
+
 export function normalizeActiveLaunchSalesList(items, nowMs = Date.now()) {
   if (!Array.isArray(items) || items.length === 0) return [];
   const seenProductIds = new Set();
@@ -86,7 +108,7 @@ export function normalizeActiveLaunchSalesList(items, nowMs = Date.now()) {
     activeValid.push(item);
   }
 
-  return activeValid;
+  return activeValid.sort(compareLaunchSalesByPriority);
 }
 
 /**

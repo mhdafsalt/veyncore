@@ -138,6 +138,7 @@ export function triggerCategoryHeroCrossfade(transitionId) {
   };
   emitChange();
 
+  // Fallback cleanup safety timer in case transitionend doesn't fire (kept comfortably above 260ms)
   clearTimers();
   cleanupTimerId = window.setTimeout(() => {
     if (activeTransition && activeTransition.id === transitionId) {
@@ -145,7 +146,7 @@ export function triggerCategoryHeroCrossfade(transitionId) {
       cleanupTimerId = null;
       emitChange();
     }
-  }, CROSSFADE_DURATION_MS + 40);
+  }, CROSSFADE_DURATION_MS + 180);
 }
 
 export function completeCategoryHeroTransitionOnEnd(transitionId) {

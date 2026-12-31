@@ -16,6 +16,163 @@ import { getSafeErrorMessage } from '../utils/securityUtils.js';
 const LAUNCH_SALE_PRODUCT_FIELDS =
   '_id title handle category subCategory fit badge price images thumbnail availableSizes isObject inventoryMode hasColorVariants sizeVariants colorVariants stock reservedStock availableStock inStock isDeleted isActive publishStatus scheduledPublishAt optionalAccessories';
 
+let priorityMutationChain = Promise.resolve();
+
+/**
+ * Serializes Launch Sale priority writes in-process so rapid edits do not interleave.
+ */
+const runSerializedPriorityMutation = (task) => {
+  const next = priorityMutationChain.then(task, task);
+  priorityMutationChain = next.catch(() => {});
+  return next;
+};
+
+const isTransactionUnsupportedError = (err) => {
+  const code = err?.code;
+  const msg = String(err?.message || '');
+  return (
+    code === 20 ||
+    code === 263 ||
+    /Transaction numbers are only allowed on a replica set member|does not support transactions/i.test(
+      msg
+    )
+  );
+};
+
+/**
+ * Executes priority-mutating reads/writes inside a MongoDB transaction when supported (Atlas),
+ * falling back cleanly to a session-less write when running against standalone MongoDB.
+ */
+const executeWithOptionalTransaction = async (work) => {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await work(session);
+    });
+    return result;
+  } catch (err) {
+    if (isTransactionUnsupportedError(err)) {
+      return work(null);
+    }
+    throw err;
+  } finally {
+    await session.endSession();
+  }
+};
+
+/**
+ * Canonical comparator: positive integer priorities (1, 2, 3...) first in ascending order,
+ * followed deterministically by any legacy unranked (<= 0) items newest-first.
+ */
+const compareLaunchSalesByPriority = (a, b) => {
+  const aRaw = Number(a?.displayPriority);
+  const bRaw = Number(b?.displayPriority);
+  const aValid = Number.isFinite(aRaw) && aRaw >= 1;
+  const bValid = Number.isFinite(bRaw) && bRaw >= 1;
+
+  if (aValid && bValid && aRaw !== bRaw) {
+    return aRaw - bRaw;
+  }
+  if (aValid !== bValid) {
+    return aValid ? -1 : 1;
+  }
+
+  const aCreated = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bCreated = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (aCreated !== bCreated) {
+    return bCreated - aCreated;
+  }
+
+  return String(a?._id || '').localeCompare(String(b?._id || ''));
+};
+
+/**
+ * Validates requested displayPriority input.
+ * Rejects 0, negatives, decimals, NaN/Infinity, and non-numeric strings.
+ */
+const parsePositivePriority = (rawValue, { allowEmpty = false } = {}) => {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    if (allowEmpty) {
+      return { valid: true, value: null };
+    }
+    return {
+      valid: false,
+      message: 'Display priority must be a positive whole number (1 or higher).',
+    };
+  }
+
+  const trimmed = String(rawValue).trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {
+      valid: false,
+      message: 'Display priority must be a positive whole number (1 or higher).',
+    };
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return {
+      valid: false,
+      message: 'Display priority must be a positive whole number (1 or higher).',
+    };
+  }
+
+  return { valid: true, value: parsed };
+};
+
+/**
+ * Rebuilds strict sequential priorities (1..N) across all LaunchSale documents.
+ * Inserts/moves targetId to desiredPriority (clamped safely within 1..N) and writes only changed rows.
+ */
+const reorderLaunchSaleCollection = async ({
+  targetId = null,
+  desiredPriority = null,
+  session = null,
+} = {}) => {
+  const query = LaunchSale.find()
+    .select('_id displayPriority createdAt')
+    .sort({ displayPriority: 1, createdAt: -1 });
+  if (session) query.session(session);
+  const allDocs = await query.lean();
+
+  const ordered = [...allDocs].sort(compareLaunchSalesByPriority);
+
+  if (targetId) {
+    const targetStr = String(targetId);
+    const targetIdx = ordered.findIndex((doc) => String(doc._id) === targetStr);
+    if (targetIdx !== -1) {
+      const [targetDoc] = ordered.splice(targetIdx, 1);
+      const fallbackPos = ordered.length + 1;
+      const requestedPos =
+        Number.isInteger(desiredPriority) && desiredPriority >= 1 ? desiredPriority : fallbackPos;
+      const insertIndex = Math.max(0, Math.min(ordered.length, requestedPos - 1));
+      ordered.splice(insertIndex, 0, targetDoc);
+    }
+  }
+
+  const bulkOps = [];
+  for (let i = 0; i < ordered.length; i += 1) {
+    const nextPriority = i + 1;
+    const doc = ordered[i];
+    if (Number(doc.displayPriority) !== nextPriority) {
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: { $set: { displayPriority: nextPriority } },
+        },
+      });
+    }
+  }
+
+  if (bulkOps.length > 0) {
+    await LaunchSale.bulkWrite(bulkOps, {
+      ordered: true,
+      ...(session ? { session } : {}),
+    });
+  }
+};
+
 /**
  * Helper to compute discounted price
  */
@@ -34,10 +191,11 @@ export const calculateDiscountedPrice = (originalPrice, discountPercentage) => {
 export const getAllLaunchSales = async (req, res) => {
   try {
     await connectDB();
-    const sales = await LaunchSale.find()
+    const rawSales = await LaunchSale.find()
       .populate('productId', LAUNCH_SALE_PRODUCT_FIELDS)
       .sort({ displayPriority: 1, createdAt: -1 })
       .lean();
+    const sales = [...rawSales].sort(compareLaunchSalesByPriority);
 
     const now = new Date();
 
@@ -105,7 +263,7 @@ export const getActiveLaunchSales = async (req, res) => {
     } else {
       publishDueScheduledProducts(now).catch(() => {});
 
-      const sales = await LaunchSale.find({
+      const rawSales = await LaunchSale.find({
         status: { $nin: ['paused', 'expired'] },
         startDateTime: { $lte: now },
         endDateTime: { $gt: now },
@@ -113,6 +271,7 @@ export const getActiveLaunchSales = async (req, res) => {
         .populate('productId', LAUNCH_SALE_PRODUCT_FIELDS)
         .sort({ displayPriority: 1, createdAt: -1 })
         .lean();
+      const sales = [...rawSales].sort(compareLaunchSalesByPriority);
 
       const seenProductIds = new Set();
       activeValid = [];
@@ -304,7 +463,7 @@ export const createLaunchSale = async (req, res) => {
       startDateTime,
       endDateTime,
       status = 'scheduled',
-      displayPriority = 0,
+      displayPriority,
     } = req.body;
 
     // 1. Validation
@@ -312,6 +471,14 @@ export const createLaunchSale = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'A valid product ID is required.',
+      });
+    }
+
+    const parsedPriority = parsePositivePriority(displayPriority, { allowEmpty: true });
+    if (!parsedPriority.valid) {
+      return res.status(400).json({
+        success: false,
+        message: parsedPriority.message,
       });
     }
 
@@ -347,57 +514,85 @@ export const createLaunchSale = async (req, res) => {
       });
     }
 
-    // 2. Verify product existence
-    const product = await Product.findById(productId);
-    if (!product) {
-      return res.status(404).json({
+    const mutationResult = await runSerializedPriorityMutation(() =>
+      executeWithOptionalTransaction(async (session) => {
+        const productQuery = Product.findById(productId);
+        if (session) productQuery.session(session);
+        const product = await productQuery;
+        if (!product) {
+          return { statusCode: 404, message: 'Selected product does not exist in the catalog.' };
+        }
+
+        const now = new Date();
+        const conflictQuery = LaunchSale.findOne({
+          productId,
+          status: { $ne: 'expired' },
+          endDateTime: { $gt: now },
+        });
+        if (session) conflictQuery.session(session);
+        const existingConflict = await conflictQuery;
+
+        if (existingConflict) {
+          return {
+            statusCode: 400,
+            message: `Product "${product.title}" is already assigned to an ongoing or scheduled Launch Sale campaign.`,
+          };
+        }
+
+        let initialStatus = status === 'paused' ? 'paused' : 'scheduled';
+        if (status !== 'paused') {
+          if (now >= startDate && now <= endDate) {
+            initialStatus = 'active';
+          } else if (now > endDate) {
+            initialStatus = 'expired';
+          }
+        }
+
+        const countQuery = LaunchSale.countDocuments();
+        if (session) countQuery.session(session);
+        const existingCount = await countQuery;
+        const requestedPosition = parsedPriority.value ?? existingCount + 1;
+
+        // Place new record after existing priorities transiently before atomic sequence normalization
+        const newSale = new LaunchSale({
+          productId,
+          discountPercentage: discountNum,
+          startDateTime: startDate,
+          endDateTime: endDate,
+          status: initialStatus,
+          displayPriority: existingCount + 1000,
+        });
+        await newSale.save(session ? { session } : {});
+
+        await reorderLaunchSaleCollection({
+          targetId: newSale._id,
+          desiredPriority: requestedPosition,
+          session,
+        });
+
+        const popQuery = LaunchSale.findById(newSale._id).populate(
+          'productId',
+          LAUNCH_SALE_PRODUCT_FIELDS
+        );
+        if (session) popQuery.session(session);
+        const populated = await popQuery.lean();
+        return { statusCode: 201, data: populated };
+      })
+    );
+
+    if (mutationResult.statusCode !== 201) {
+      return res.status(mutationResult.statusCode).json({
         success: false,
-        message: 'Selected product does not exist in the catalog.',
+        message: mutationResult.message,
       });
     }
 
-    // 3. Prevent duplicate active/scheduled campaign for the same product
-    const now = new Date();
-    const existingConflict = await LaunchSale.findOne({
-      productId,
-      status: { $ne: 'expired' },
-      endDateTime: { $gt: now },
-    });
-
-    if (existingConflict) {
-      return res.status(400).json({
-        success: false,
-        message: `Product "${product.title}" is already assigned to an ongoing or scheduled Launch Sale campaign.`,
-      });
-    }
-
-    // 4. Determine initial status
-    let initialStatus = status === 'paused' ? 'paused' : 'scheduled';
-    if (status !== 'paused') {
-      if (now >= startDate && now <= endDate) {
-        initialStatus = 'active';
-      } else if (now > endDate) {
-        initialStatus = 'expired';
-      }
-    }
-
-    // 5. Create record
-    const newSale = await LaunchSale.create({
-      productId,
-      discountPercentage: discountNum,
-      startDateTime: startDate,
-      endDateTime: endDate,
-      status: initialStatus,
-      displayPriority: Number(displayPriority) || 0,
-    });
-
-    const populated = await LaunchSale.findById(newSale._id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS).lean();
     invalidateProductRelatedCaches();
 
     return res.status(201).json({
       success: true,
       message: 'Launch sale created successfully.',
-      data: populated,
+      data: mutationResult.data,
     });
   } catch (error) {
     console.error('[LaunchSale Controller] Create error:', error);
@@ -411,7 +606,7 @@ export const createLaunchSale = async (req, res) => {
 
 /**
  * PUT /api/launch-sales/:id
- * Protected admin route: updates an existing launch sale entry
+ * Protected admin route: updates an existing launch sale entry and reorders priorities
  */
 export const updateLaunchSale = async (req, res) => {
   try {
@@ -426,45 +621,16 @@ export const updateLaunchSale = async (req, res) => {
       displayPriority,
     } = req.body;
 
-    const sale = await LaunchSale.findById(id);
-    if (!sale) {
-      return res.status(404).json({
+    const hasPriorityInput = Object.prototype.hasOwnProperty.call(req.body || {}, 'displayPriority');
+    const parsedPriority = hasPriorityInput
+      ? parsePositivePriority(displayPriority, { allowEmpty: true })
+      : { valid: true, value: null };
+
+    if (!parsedPriority.valid) {
+      return res.status(400).json({
         success: false,
-        message: 'Launch sale record not found.',
+        message: parsedPriority.message,
       });
-    }
-
-    // Check conflict if product changed
-    if (productId && String(productId) !== String(sale.productId)) {
-      if (typeof productId !== 'string' || !mongoose.Types.ObjectId.isValid(productId)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid product ID format.',
-        });
-      }
-      const product = await Product.findById(productId);
-      if (!product) {
-        return res.status(404).json({
-          success: false,
-          message: 'Selected product does not exist.',
-        });
-      }
-
-      const now = new Date();
-      const existingConflict = await LaunchSale.findOne({
-        _id: { $ne: id },
-        productId,
-        status: { $ne: 'expired' },
-        endDateTime: { $gt: now },
-      });
-
-      if (existingConflict) {
-        return res.status(400).json({
-          success: false,
-          message: `Product "${product.title}" is already assigned to an ongoing or scheduled Launch Sale campaign.`,
-        });
-      }
-      sale.productId = productId;
     }
 
     if (discountPercentage !== undefined) {
@@ -475,47 +641,119 @@ export const updateLaunchSale = async (req, res) => {
           message: 'Discount percentage must be between 1% and 99%.',
         });
       }
-      sale.discountPercentage = discountNum;
     }
 
-    const startDate = startDateTime ? new Date(startDateTime) : sale.startDateTime;
-    const endDate = endDateTime ? new Date(endDateTime) : sale.endDateTime;
+    const mutationResult = await runSerializedPriorityMutation(() =>
+      executeWithOptionalTransaction(async (session) => {
+        const saleQuery = LaunchSale.findById(id);
+        if (session) saleQuery.session(session);
+        const sale = await saleQuery;
+        if (!sale) {
+          return { statusCode: 404, message: 'Launch sale record not found.' };
+        }
 
-    if (endDate <= startDate) {
-      return res.status(400).json({
+        if (productId && String(productId) !== String(sale.productId)) {
+          if (typeof productId !== 'string' || !mongoose.Types.ObjectId.isValid(productId)) {
+            return { statusCode: 400, message: 'Invalid product ID format.' };
+          }
+          const prodQuery = Product.findById(productId);
+          if (session) prodQuery.session(session);
+          const product = await prodQuery;
+          if (!product) {
+            return { statusCode: 404, message: 'Selected product does not exist.' };
+          }
+
+          const now = new Date();
+          const conflictQuery = LaunchSale.findOne({
+            _id: { $ne: id },
+            productId,
+            status: { $ne: 'expired' },
+            endDateTime: { $gt: now },
+          });
+          if (session) conflictQuery.session(session);
+          const existingConflict = await conflictQuery;
+
+          if (existingConflict) {
+            return {
+              statusCode: 400,
+              message: `Product "${product.title}" is already assigned to an ongoing or scheduled Launch Sale campaign.`,
+            };
+          }
+          sale.productId = productId;
+        }
+
+        if (discountPercentage !== undefined) {
+          sale.discountPercentage = Number(discountPercentage);
+        }
+
+        const startDate = startDateTime ? new Date(startDateTime) : sale.startDateTime;
+        const endDate = endDateTime ? new Date(endDateTime) : sale.endDateTime;
+
+        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+          return { statusCode: 400, message: 'Invalid start or end date format.' };
+        }
+
+        if (endDate <= startDate) {
+          return {
+            statusCode: 400,
+            message: 'End date and time must be later than Start date and time.',
+          };
+        }
+
+        sale.startDateTime = startDate;
+        sale.endDateTime = endDate;
+
+        if (status !== undefined) {
+          sale.status = status;
+        } else if (sale.status !== 'paused') {
+          const now = new Date();
+          if (now < startDate) {
+            sale.status = 'scheduled';
+          } else if (now > endDate) {
+            sale.status = 'expired';
+          } else {
+            sale.status = 'active';
+          }
+        }
+
+        await sale.save(session ? { session } : {});
+
+        // Preserve current sequential position if priority was omitted/blank, otherwise move to parsedPriority.value
+        let desiredPosition = parsedPriority.value;
+        if (desiredPosition === null) {
+          const allQuery = LaunchSale.find().select('_id displayPriority createdAt').sort({ displayPriority: 1, createdAt: -1 });
+          if (session) allQuery.session(session);
+          const currentOrdered = [...(await allQuery.lean())].sort(compareLaunchSalesByPriority);
+          const idx = currentOrdered.findIndex((doc) => String(doc._id) === String(sale._id));
+          desiredPosition = idx !== -1 ? idx + 1 : currentOrdered.length;
+        }
+
+        await reorderLaunchSaleCollection({
+          targetId: sale._id,
+          desiredPriority: desiredPosition,
+          session,
+        });
+
+        const popQuery = LaunchSale.findById(id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS);
+        if (session) popQuery.session(session);
+        const updated = await popQuery.lean();
+        return { statusCode: 200, data: updated };
+      })
+    );
+
+    if (mutationResult.statusCode !== 200) {
+      return res.status(mutationResult.statusCode).json({
         success: false,
-        message: 'End date and time must be later than Start date and time.',
+        message: mutationResult.message,
       });
     }
 
-    sale.startDateTime = startDate;
-    sale.endDateTime = endDate;
-
-    if (displayPriority !== undefined) {
-      sale.displayPriority = Number(displayPriority) || 0;
-    }
-
-    if (status !== undefined) {
-      sale.status = status;
-    } else if (sale.status !== 'paused') {
-      const now = new Date();
-      if (now < startDate) {
-        sale.status = 'scheduled';
-      } else if (now > endDate) {
-        sale.status = 'expired';
-      } else {
-        sale.status = 'active';
-      }
-    }
-
-    await sale.save();
-    const updated = await LaunchSale.findById(id).populate('productId', LAUNCH_SALE_PRODUCT_FIELDS).lean();
     invalidateProductRelatedCaches();
 
     return res.status(200).json({
       success: true,
       message: 'Launch sale updated successfully.',
-      data: updated,
+      data: mutationResult.data,
     });
   } catch (error) {
     console.error('[LaunchSale Controller] Update error:', error);
@@ -588,17 +826,31 @@ export const deleteLaunchSale = async (req, res) => {
   try {
     await connectDB();
     const { id } = req.params;
-    const sale = await LaunchSale.findById(id);
 
-    if (!sale) {
-      return res.status(404).json({
+    const mutationResult = await runSerializedPriorityMutation(() =>
+      executeWithOptionalTransaction(async (session) => {
+        const saleQuery = LaunchSale.findById(id);
+        if (session) saleQuery.session(session);
+        const sale = await saleQuery;
+
+        if (!sale) {
+          return { statusCode: 404, message: 'Launch sale entry not found.' };
+        }
+
+        // Delete only the LaunchSale record, never touching the Product collection
+        await LaunchSale.findByIdAndDelete(id, session ? { session } : {});
+        await reorderLaunchSaleCollection({ session });
+        return { statusCode: 200 };
+      })
+    );
+
+    if (mutationResult.statusCode !== 200) {
+      return res.status(mutationResult.statusCode).json({
         success: false,
-        message: 'Launch sale entry not found.',
+        message: mutationResult.message,
       });
     }
 
-    // Delete only the LaunchSale record, never touching the Product collection
-    await LaunchSale.findByIdAndDelete(id);
     invalidateProductRelatedCaches();
 
     return res.status(200).json({

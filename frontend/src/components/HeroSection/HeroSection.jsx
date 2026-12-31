@@ -15,7 +15,6 @@ import {
 } from '@/lib/siteContentCache';
 import { useHeroTransitionController } from '@/lib/categoryHeroTransition';
 import { useHeroCarouselControls } from '@/lib/useHeroCarouselControls';
-import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
 import HeroNavArrows from '@/components/Common/HeroNavArrows';
 import { sanitizeBannerDestinationPath } from '@/lib/bannerDestinationUtils';
 import './HeroSection.css';
@@ -256,7 +255,6 @@ export default function HeroSection({
               </div>
             </div>
           </div>
-          {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
         </div>
       </section>
     );
@@ -363,7 +361,7 @@ export default function HeroSection({
                             ? 'high'
                             : 'low'
                         }
-                        decoding="async"
+                        decoding={isLCP || isVisibleTransitionTarget ? 'sync' : 'async'}
                         onLoad={
                           isInitialVisibleSlot
                             ? (e) => markVisibleSlotSettled(idx, e.currentTarget)
@@ -417,7 +415,6 @@ export default function HeroSection({
             })}
           </div>
         )}
-        {activeTransition && <HeroTransitionOverlay transition={activeTransition} />}
       </div>
     </section>
   );

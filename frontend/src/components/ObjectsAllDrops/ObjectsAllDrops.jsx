@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -11,7 +11,14 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
-import { isActiveScrollRestorationPending } from '@/lib/ymalScrollNavigation';
+import {
+  isActiveScrollRestorationPending,
+  applyObjectsBackRestoreOnLayout,
+  saveListingUiState,
+  getRestoredListingUiState,
+  isListingHistoryRestoreActive,
+  normalizeFullUrlKey,
+} from '@/lib/ymalScrollNavigation';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -436,25 +443,106 @@ function ObjectsAllDropsContent({
   // Category filter state synced directly with URL ?category=... (eliminates 1-frame stale state & flashing)
   const categoryParam = searchParams ? searchParams.get('category')?.toLowerCase().trim() || '' : '';
   const activeCategoryTab = (categoryParam && categoryParam !== 'all') ? categoryParam : 'all';
+  const searchQueryString = searchParams ? searchParams.toString() : '';
+  const listingUrlKey = normalizeFullUrlKey(
+    searchQueryString ? `/collections/objects-drops?${searchQueryString}` : '/collections/objects-drops'
+  );
+
+  const initialRestoredUiRef = useRef(undefined);
+  if (initialRestoredUiRef.current === undefined) {
+    initialRestoredUiRef.current = isListingHistoryRestoreActive(listingUrlKey)
+      ? getRestoredListingUiState(listingUrlKey)
+      : null;
+  }
+  const initialRestoredUi = initialRestoredUiRef.current;
 
   const [activeDropdown, setActiveDropdown] = useState(null);
-  const [selectedAvailability, setSelectedAvailability] = useState([]);
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState('featured');
+  const [selectedAvailability, setSelectedAvailability] = useState(() =>
+    Array.isArray(initialRestoredUi?.selectedAvailability) ? initialRestoredUi.selectedAvailability : []
+  );
+  const [minPrice, setMinPrice] = useState(() =>
+    typeof initialRestoredUi?.minPrice === 'string' || typeof initialRestoredUi?.minPrice === 'number'
+      ? String(initialRestoredUi.minPrice)
+      : ''
+  );
+  const [maxPrice, setMaxPrice] = useState(() =>
+    typeof initialRestoredUi?.maxPrice === 'string' || typeof initialRestoredUi?.maxPrice === 'number'
+      ? String(initialRestoredUi.maxPrice)
+      : ''
+  );
+  const [sortBy, setSortBy] = useState(() =>
+    typeof initialRestoredUi?.sortBy === 'string' ? initialRestoredUi.sortBy : 'featured'
+  );
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [desktopColumns, setDesktopColumns] = useState('4');
-  const [mobileColumns, setMobileColumns] = useState('2');
-  const [displayCount, setDisplayCount] = useState(60);
+  const [desktopColumns, setDesktopColumns] = useState(() =>
+    initialRestoredUi?.desktopColumns === '2' || initialRestoredUi?.desktopColumns === '4'
+      ? initialRestoredUi.desktopColumns
+      : '4'
+  );
+  const [mobileColumns, setMobileColumns] = useState(() =>
+    initialRestoredUi?.mobileColumns === '1' || initialRestoredUi?.mobileColumns === '2'
+      ? initialRestoredUi.mobileColumns
+      : '2'
+  );
+  const [displayCount, setDisplayCount] = useState(() =>
+    typeof initialRestoredUi?.displayCount === 'number' && initialRestoredUi.displayCount >= 60
+      ? initialRestoredUi.displayCount
+      : 60
+  );
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const prevLayoutUrlKeyRef = useRef(listingUrlKey);
 
-  // Reset pagination count immediately whenever category param changes
-  const prevCategoryRef = useRef(categoryParam);
-  if (prevCategoryRef.current !== categoryParam) {
-    prevCategoryRef.current = categoryParam;
-    setDisplayCount(60);
-  }
+  // Restore saved filters/sort/pagination on Back/Forward same-component category switches,
+  // or reset cleanly on forward category switches.
+  useLayoutEffect(() => {
+    if (prevLayoutUrlKeyRef.current !== listingUrlKey) {
+      prevLayoutUrlKeyRef.current = listingUrlKey;
+      const isRestore = isListingHistoryRestoreActive(listingUrlKey);
+      const restored = isRestore ? getRestoredListingUiState(listingUrlKey) : null;
+      const nextAvail = Array.isArray(restored?.selectedAvailability) ? restored.selectedAvailability : [];
+      const nextMin =
+        typeof restored?.minPrice === 'string' || typeof restored?.minPrice === 'number'
+          ? String(restored.minPrice)
+          : '';
+      const nextMax =
+        typeof restored?.maxPrice === 'string' || typeof restored?.maxPrice === 'number'
+          ? String(restored.maxPrice)
+          : '';
+      const nextSort = typeof restored?.sortBy === 'string' ? restored.sortBy : 'featured';
+      const nextDesktopCols =
+        restored?.desktopColumns === '2' || restored?.desktopColumns === '4' ? restored.desktopColumns : '4';
+      const nextMobileCols =
+        restored?.mobileColumns === '1' || restored?.mobileColumns === '2' ? restored.mobileColumns : '2';
+      const nextDisplayCount =
+        typeof restored?.displayCount === 'number' && restored.displayCount >= 60 ? restored.displayCount : 60;
+
+      setSelectedAvailability(nextAvail);
+      setMinPrice(nextMin);
+      setMaxPrice(nextMax);
+      setSortBy(nextSort);
+      setDesktopColumns(nextDesktopCols);
+      setMobileColumns(nextMobileCols);
+      setDisplayCount(nextDisplayCount);
+    }
+
+    if (isActiveScrollRestorationPending()) {
+      applyObjectsBackRestoreOnLayout(listingUrlKey);
+    }
+  }, [listingUrlKey]);
+
+  // Persist current listing state for accurate Back/Forward restoration
+  useEffect(() => {
+    saveListingUiState(listingUrlKey, {
+      selectedAvailability,
+      minPrice,
+      maxPrice,
+      sortBy,
+      displayCount,
+      desktopColumns,
+      mobileColumns,
+    });
+  }, [listingUrlKey, selectedAvailability, minPrice, maxPrice, sortBy, displayCount, desktopColumns, mobileColumns]);
 
   const dropdownRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -595,8 +683,6 @@ function ObjectsAllDropsContent({
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
 
     if (targetCat !== (activeCategoryTab || 'all')) {
-      setDisplayCount(60);
-
       if (targetCat === 'all') {
         router.push('/collections/objects-drops');
       } else {
@@ -623,7 +709,9 @@ function ObjectsAllDropsContent({
     setMaxPrice('');
     setSortBy('featured');
     setDisplayCount(60);
-    router.replace('/collections/objects-drops', { scroll: false });
+    if (searchParams && searchParams.toString()) {
+      router.push('/collections/objects-drops');
+    }
   };
 
   const hasActiveFilters =

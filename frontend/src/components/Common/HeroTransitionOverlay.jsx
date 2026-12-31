@@ -21,7 +21,7 @@ export default function HeroTransitionOverlay({ transition }) {
       }`}
       aria-hidden="true"
       onTransitionEnd={(e) => {
-        if (e.propertyName === 'opacity' && transition.isCrossfading) {
+        if (e.target === e.currentTarget && e.propertyName === 'opacity' && transition.isCrossfading) {
           completeCategoryHeroTransitionOnEnd(transition.id);
         }
       }}
@@ -33,6 +33,9 @@ export default function HeroTransitionOverlay({ transition }) {
             mobileSources,
             hasIndependentMobile,
           } = getHeroResponsiveImageSources(slide);
+          const resolvedObjectPosition =
+            slide?.objectPosition ||
+            (transition.fromSection === 'VEYN-OBJECTS' ? 'center' : undefined);
           return (
             <div key={`${slide?.id || 'outgoing'}-${idx}`} className="hero-transition-overlay__slide">
               <div className="hero-transition-overlay__frame">
@@ -53,10 +56,12 @@ export default function HeroTransitionOverlay({ transition }) {
                       sizes={desktopSources.sizes}
                       alt=""
                       className="hero-transition-overlay__image"
+                      style={resolvedObjectPosition ? { objectPosition: resolvedObjectPosition } : undefined}
                       width={1920}
                       height={1080}
                       loading="eager"
-                      decoding="async"
+                      fetchPriority="high"
+                      decoding="sync"
                     />
                   </picture>
                 )}

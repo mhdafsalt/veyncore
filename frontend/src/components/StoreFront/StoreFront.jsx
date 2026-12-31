@@ -7,6 +7,7 @@ import MainCategories from '@/components/MainCategories/MainCategories';
 import SubCategories from '@/components/SubCategories/SubCategories';
 import Footer from '@/components/Footer/Footer';
 import VeyncoreLoader from '@/components/VeyncoreLoader/VeyncoreLoader';
+import HeroTransitionOverlay from '@/components/Common/HeroTransitionOverlay';
 import { seedAnnouncementsCache } from '@/components/AnnouncementBar/AnnouncementBar';
 import {
   seedAllHeroSlidesCache,
@@ -514,6 +515,9 @@ export default function StoreFront({
 
         {/* Scroll-synchronized Hero + Sections stage (glides up with MainCategories hide, zero white gap) */}
         <div className="storefront-scroll-stage">
+          {/* Persistent outgoing Hero snapshot overlay across VEYN-SELECTS <-> VEYN-OBJECTS swap */}
+          <HeroTransitionOverlay transition={activeHeroTransition} />
+
           {/* 5. Active Storefront Route Content */}
           <StorefrontProvider value={storefrontContextValue}>
             <div

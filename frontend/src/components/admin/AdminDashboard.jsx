@@ -352,6 +352,7 @@ export default function AdminDashboard() {
     setLoadingLaunchSales(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/launch-sales`, {
+        cache: 'no-store',
         headers: getAuthHeaders(),
       });
       const data = await res.json();
@@ -1175,12 +1176,15 @@ export default function AdminDashboard() {
           data.data?.productId?._id,
         ]).catch(() => {});
         showToast('Launch sale product added successfully.', 'success');
-        fetchLaunchSales();
+        await fetchLaunchSales();
+        return true;
       } else {
         showToast(data.message || 'Failed to create launch sale.', 'error');
+        return false;
       }
     } catch (err) {
       showToast('Network error creating launch sale.', 'error');
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -1205,12 +1209,15 @@ export default function AdminDashboard() {
           data.data?.productId?._id,
         ]).catch(() => {});
         showToast('Launch sale updated successfully.', 'success');
-        fetchLaunchSales();
+        await fetchLaunchSales();
+        return true;
       } else {
         showToast(data.message || 'Failed to update launch sale.', 'error');
+        return false;
       }
     } catch (err) {
       showToast('Network error updating launch sale.', 'error');
+      return false;
     } finally {
       setIsSaving(false);
     }

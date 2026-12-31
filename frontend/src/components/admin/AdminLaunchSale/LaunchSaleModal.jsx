@@ -36,7 +36,7 @@ export default function LaunchSaleModal({
   const [startDateTime, setStartDateTime] = useState('');
   const [endDateTime, setEndDateTime] = useState('');
   const [status, setStatus] = useState('active');
-  const [displayPriority, setDisplayPriority] = useState(0);
+  const [displayPriority, setDisplayPriority] = useState('1');
   const [validationError, setValidationError] = useState('');
 
   // Set initial form state when opened
@@ -53,7 +53,15 @@ export default function LaunchSaleModal({
         setStartDateTime(toDateTimeLocalString(saleData.startDateTime));
         setEndDateTime(toDateTimeLocalString(saleData.endDateTime));
         setStatus(saleData.status === 'paused' ? 'paused' : 'active');
-        setDisplayPriority(saleData.displayPriority || 0);
+        const rawPriority = Number(saleData.displayPriority);
+        if (Number.isInteger(rawPriority) && rawPriority >= 1) {
+          setDisplayPriority(String(rawPriority));
+        } else {
+          const fallbackIdx = (existingSales || []).findIndex(
+            (s) => String(s._id) === String(saleData._id)
+          );
+          setDisplayPriority(String(fallbackIdx >= 0 ? fallbackIdx + 1 : 1));
+        }
       } else {
         setSelectedProduct(null);
         setProductSearch('');
@@ -63,10 +71,10 @@ export default function LaunchSaleModal({
         setStartDateTime(toDateTimeLocalString(now));
         setEndDateTime(toDateTimeLocalString(inThreeDays));
         setStatus('active');
-        setDisplayPriority(0);
+        setDisplayPriority(String((existingSales?.length || 0) + 1));
       }
     }
-  }, [isOpen, isEdit, saleData, products]);
+  }, [isOpen, isEdit, saleData, products, existingSales]);
 
   // Set of product IDs already in active/scheduled campaigns (excluding current one when editing)
   const occupiedProductIds = useMemo(() => {
@@ -138,13 +146,33 @@ export default function LaunchSaleModal({
       return;
     }
 
+    const trimmedPriority = String(displayPriority ?? '').trim();
+    let validatedPriority;
+    if (trimmedPriority === '') {
+      if (isEdit) {
+        setValidationError('Display priority must be a positive whole number (1 or higher).');
+        return;
+      }
+    } else {
+      if (!/^\d+$/.test(trimmedPriority)) {
+        setValidationError('Display priority must be a positive whole number (1 or higher).');
+        return;
+      }
+      const parsedPriority = Number(trimmedPriority);
+      if (!Number.isSafeInteger(parsedPriority) || parsedPriority < 1) {
+        setValidationError('Display priority must be a positive whole number (1 or higher).');
+        return;
+      }
+      validatedPriority = parsedPriority;
+    }
+
     const payload = {
       productId: selectedProduct._id,
       discountPercentage: Number(discountPercentage),
       startDateTime: startDate.toISOString(),
       endDateTime: endDate.toISOString(),
       status: status,
-      displayPriority: Number(displayPriority) || 0,
+      ...(validatedPriority !== undefined ? { displayPriority: validatedPriority } : {}),
     };
 
     onSubmit(payload);
@@ -442,13 +470,16 @@ export default function LaunchSaleModal({
                 </label>
                 <input
                   type="number"
+                  min="1"
+                  step="1"
+                  inputMode="numeric"
                   value={displayPriority}
-                  onChange={(e) => setDisplayPriority(Number(e.target.value))}
-                  placeholder="0 (higher numbers appear first)"
+                  onChange={(e) => setDisplayPriority(e.target.value)}
+                  placeholder="1 (1 appears first)"
                   className="admin-form-input"
                 />
                 <p className="launch-sale-field-hint">
-                  Order priority on storefront (0, 1, 2...).
+                  Order priority on storefront (1 = first, 2 = second...). Other items shift automatically.
                 </p>
               </div>
 

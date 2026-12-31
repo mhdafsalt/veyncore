@@ -2,6 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import {
+  fetchHeroSlides,
+  getVisibleHeroSlideCount,
+  preloadHeroSlideImages,
+} from '@/lib/siteContentCache';
 import './MainCategories.css';
 
 const CATEGORIES = [
@@ -122,6 +127,21 @@ export default function MainCategories({
     return () => window.removeEventListener('scroll', handleScroll);
   }, [isControlled]);
 
+  const warmCategoryTarget = (cat) => {
+    const targetUrl = cat.id === 'VEYN-OBJECTS' ? '/veyn-objects' : '/';
+    if (router && typeof router.prefetch === 'function' && pathname !== targetUrl) {
+      router.prefetch(targetUrl);
+    }
+    fetchHeroSlides({ targetSection: cat.id })
+      .then((slides) => {
+        if (Array.isArray(slides) && slides.length > 0) {
+          return preloadHeroSlideImages(slides, getVisibleHeroSlideCount(), 0);
+        }
+        return undefined;
+      })
+      .catch(() => {});
+  };
+
   const handleClick = (e, cat) => {
     e.preventDefault();
 
@@ -141,7 +161,9 @@ export default function MainCategories({
       if (!onSelectCategory && typeof window !== 'undefined' && window.location.pathname !== targetUrl) {
         router.push(targetUrl);
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (typeof window !== 'undefined' && window.scrollY > 4) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     } else {
       // From PDP, collection pages, or any other page, navigate directly to category homepage
       router.push(targetUrl);
@@ -175,6 +197,9 @@ export default function MainCategories({
                 role="tab"
                 aria-selected={isActive}
                 tabIndex={isHidden ? -1 : undefined}
+                onMouseEnter={() => warmCategoryTarget(cat)}
+                onTouchStart={() => warmCategoryTarget(cat)}
+                onFocus={() => warmCategoryTarget(cat)}
                 onClick={(e) => handleClick(e, cat)}
               >
                 <span className="main-categories__text">{cat.label}</span>

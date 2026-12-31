@@ -150,13 +150,13 @@ export default function AdminLaunchSale({
   };
 
   const handleModalSubmit = async (payload) => {
-    if (editingSale) {
-      await onUpdateSale(editingSale._id, payload);
-    } else {
-      await onCreateSale(payload);
+    const ok = editingSale
+      ? await onUpdateSale(editingSale._id, payload)
+      : await onCreateSale(payload);
+    if (ok !== false) {
+      setIsModalOpen(false);
+      setEditingSale(null);
     }
-    setIsModalOpen(false);
-    setEditingSale(null);
   };
 
   const handleDeleteConfirm = async () => {
@@ -306,11 +306,12 @@ export default function AdminLaunchSale({
                   </td>
                 </tr>
               ) : filteredSales.length > 0 ? (
-                filteredSales.map((sale) => {
+                filteredSales.map((sale, idx) => {
                   const product = sale.product || sale.productId || {};
                   const origPrice = Number(product.price || sale.originalPrice || 0);
                   const discountPct = Number(sale.discountPercentage || 0);
                   const discountedPrice = Math.round(origPrice * (1 - discountPct / 100));
+                  const priorityNum = Number(sale.displayPriority) >= 1 ? Number(sale.displayPriority) : idx + 1;
 
                   return (
                     <tr key={sale._id}>
@@ -327,7 +328,7 @@ export default function AdminLaunchSale({
                               {product.title || 'Unnamed Product'}
                             </span>
                             <span className="admin-sale-product-category">
-                              {product.subCategory || product.category || 'Standard'}
+                              {product.subCategory || product.category || 'Standard'} &bull; Priority #{priorityNum}
                             </span>
                           </div>
                         </div>

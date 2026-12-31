@@ -729,11 +729,11 @@ export function scheduleOtherHeroWarmup(activeSection = 'VEYN-SELECTS') {
 
   const scheduleIdleWarmup = () => {
     if (typeof window.requestIdleCallback === 'function') {
-      window.requestIdleCallback(runWarmup, { timeout: 3000 });
+      window.requestIdleCallback(runWarmup, { timeout: 1000 });
     } else {
-      window.setTimeout(runWarmup, 600);
+      window.setTimeout(runWarmup, 250);
     }
   };
 
-  window.setTimeout(scheduleIdleWarmup, 2000);
+  window.setTimeout(scheduleIdleWarmup, 400);
 }
