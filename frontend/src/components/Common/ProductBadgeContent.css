@@ -13,9 +13,36 @@
   transform: translateY(0.055em);
 }
 
-@media (max-width: 768px) {
+/* Mobile & Tablet: text-only badges cleanly centered with balanced spacing (desktop/laptop preserves icons) */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) and (max-width: 1366px) {
+  .product-badge__new-star,
+  .product-badge__sale-star,
+  .product-gallery__badge-icon {
+    display: none !important;
+    animation: none !important;
+  }
+
+  .all-drops-card__badge,
+  .product-card__badge,
+  .fit-card__badge,
+  .obj-all-card__badge,
+  .obj-drop-card__badge,
+  .product-related-card__badge,
+  .product-gallery__badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    text-align: center;
+  }
+
   .product-badge__label {
-    /* On smaller mobile uppercase badge typography, compensate full cap-height vs descender asymmetry */
-    transform: translateY(0.095em);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    margin: 0;
+    padding: 0;
+    transform: translateY(0.03em);
   }
 }

@@ -1,3 +1,4 @@
+import React, { Suspense } from 'react';
 import './globals.css';
 import { CartProvider } from '@/context/CartContext';
 import { AuthProvider } from '@/context/AuthContext';
@@ -164,7 +165,9 @@ export default function RootLayout({ children }) {
       <body>
         <AuthProvider>
           <CartProvider>
-            <YmalScrollManager />
+            <Suspense fallback={null}>
+              <YmalScrollManager />
+            </Suspense>
             <AnnouncementBar />
             {children}
             <GlobalOverlays />

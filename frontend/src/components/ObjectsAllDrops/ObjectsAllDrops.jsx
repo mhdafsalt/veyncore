@@ -11,6 +11,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { isActiveScrollRestorationPending } from '@/lib/ymalScrollNavigation';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -597,9 +598,9 @@ function ObjectsAllDropsContent({
       setDisplayCount(60);
 
       if (targetCat === 'all') {
-        router.replace('/collections/objects-drops', { scroll: false });
+        router.push('/collections/objects-drops');
       } else {
-        router.replace(`/collections/objects-drops?category=${cleanId}`, { scroll: false });
+        router.push(`/collections/objects-drops?category=${cleanId}`);
       }
     }
   };
@@ -821,7 +822,7 @@ function ObjectsAllDropsContent({
     if (prevSubcategoryScrollKeyRef.current === subcategoryScrollKey) return;
     prevSubcategoryScrollKeyRef.current = subcategoryScrollKey;
 
-    if (typeof window !== 'undefined' && window.scrollY > 0) {
+    if (!isActiveScrollRestorationPending() && typeof window !== 'undefined' && window.scrollY > 0) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   }, [subcategoryScrollKey]);

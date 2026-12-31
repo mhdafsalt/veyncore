@@ -682,7 +682,8 @@
   transition: opacity 0.2s ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine),
+  (any-hover: hover) and (min-width: 769px) {
   .all-drops-card:hover .all-drops-card__dots {
     opacity: 0;
     pointer-events: none;
@@ -726,7 +727,8 @@
   pointer-events: auto;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine),
+  (any-hover: hover) and (min-width: 769px) {
   .all-drops-card:hover .all-drops-card__quick-actions {
     opacity: 1;
     pointer-events: auto;

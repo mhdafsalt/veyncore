@@ -852,11 +852,7 @@ function SubCategoriesInner({
     ) {
       const dropsUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
       if (isSameCurrentUrl(dropsUrl)) return;
-      if (pathname === dropsUrl) {
-        router.replace(dropsUrl, { scroll: false });
-      } else {
-        router.push(dropsUrl);
-      }
+      router.push(dropsUrl);
       return;
     }
 
@@ -865,11 +861,7 @@ function SubCategoriesInner({
       const dropsUrl = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
       const targetUrl = `${dropsUrl}?badge=new`;
       if (isSameCurrentUrl(targetUrl)) return;
-      if (pathname === dropsUrl) {
-        router.replace(targetUrl, { scroll: false });
-      } else {
-        router.push(targetUrl);
-      }
+      router.push(targetUrl);
       return;
     }
 
@@ -879,11 +871,7 @@ function SubCategoriesInner({
     // 7. Configured direct route with query parameter (e.g. /collections/all-drops?category=xyz)
     if (subHref && (subHref.startsWith('/collections/') || subHref.startsWith('/products/'))) {
       if (isSameCurrentUrl(subHref)) return;
-      if (pathname && subHref.startsWith(pathname)) {
-        router.replace(subHref, { scroll: false });
-      } else {
-        router.push(subHref);
-      }
+      router.push(subHref);
       return;
     }
 
@@ -891,11 +879,7 @@ function SubCategoriesInner({
     const targetDropsPage = activeMainCategory === 'VEYN-OBJECTS' ? '/collections/objects-drops' : '/collections/all-drops';
     const targetUrl = `${targetDropsPage}?category=${encodeURIComponent(categoryKey)}`;
     if (isSameCurrentUrl(targetUrl)) return;
-    if (pathname === targetDropsPage) {
-      router.replace(targetUrl, { scroll: false });
-    } else {
-      router.push(targetUrl);
-    }
+    router.push(targetUrl);
   };
 
   return (

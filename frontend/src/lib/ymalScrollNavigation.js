@@ -1,92 +1,38 @@
 /**
- * Client-side history-entry scroll controller for "You May Also Like" (YMAL) navigation.
+ * Client-side history-entry scroll controller for all storefront & PDP routes.
  *
- * Ensures that navigating Forward via a YMAL product card and then using browser Back
- * always lands at scrollY = 0 on the parent Product Details Page across Chrome, Edge,
- * Android Chrome, and iOS Safari — including chained YMAL hops, Back/Forward repeats,
- * BFCache restores, and async force-dynamic Next.js RSC transitions — without altering
- * normal Category/Listing Back-button scroll restoration.
+ * 1. Guarantees that every forward navigation (All Drops -> Product, Category -> Product,
+ *    Category -> Category, Search -> Product, Product -> YMAL -> Product) lands cleanly
+ *    at scrollY = 0 before browser paint and stays pinned across sticky headers,
+ *    Suspense fallbacks, and async RSC commits.
+ * 2. Preserves accurate Browser Back / Forward scroll restoration for listing and category
+ *    pages (All Drops, VEYN-SELECTS categories, VEYN-OBJECTS, Launch Sale, Home),
+ *    while preserving YMAL parent-Back landing cleanly at scrollY = 0.
  */
 
 const EDGES_STORAGE_KEY = 'vc_ymal_edges_v1';
 const LAST_ENTRY_STORAGE_KEY = 'vc_ymal_last_entry_v1';
 const PENDING_FORWARD_STORAGE_KEY = 'vc_ymal_pending_forward_v1';
-const OBJECTS_SCROLL_STORAGE_KEY = 'vc_objects_scroll_v1';
+const PAGE_SCROLL_STORAGE_KEY = 'vc_page_scroll_v1';
+const LEGACY_OBJECTS_SCROLL_KEY = 'vc_objects_scroll_v1';
+
 const PENDING_FORWARD_TTL_MS = 15000;
-const COMMIT_FALLBACK_TIMEOUT_MS = 4500;
-const OBJECTS_RESTORE_FALLBACK_MS = 3000;
-const OBJECTS_POST_COMMIT_SETTLE_MS = 420;
+const POPSTATE_MARKER_TTL_MS = 5000;
+const COMMIT_FALLBACK_TIMEOUT_MS = 3500;
+const BACK_RESTORE_FALLBACK_MS = 2500;
+const BACK_POST_COMMIT_SETTLE_MS = 450;
 const POST_COMMIT_SETTLE_MS = 520;
-const MAX_STORED_EDGES = 32;
+const MAX_STORED_EDGES = 48;
 
 let initialized = false;
 let idSequence = 0;
 let lastActiveEntry = null;
 let inMemoryPendingForward = null;
+let pendingPopStateTransition = null;
 let activePinState = null;
-let activeObjectsRestore = null;
-let inMemoryObjectsScroll = {};
-
-const isVeynObjectsListingPath = (rawPath) => {
-  const p = normalizeRoutePathname(rawPath);
-  return p === '/veyn-objects' || p === '/collections/objects' || p === '/collections/objects-drops';
-};
-
-const isProductDetailPath = (rawPath) => {
-  const p = normalizeRoutePathname(rawPath);
-  return p.startsWith('/products/');
-};
-
-const getCurrentFullUrlKey = () => {
-  if (typeof window === 'undefined') return '';
-  return `${normalizeRoutePathname(window.location.pathname)}${window.location.search || ''}`;
-};
-
-const readObjectsScrollMap = () => {
-  const stored = readSessionJson(OBJECTS_SCROLL_STORAGE_KEY, {});
-  const base = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
-  return { ...base, ...inMemoryObjectsScroll };
-};
-
-const saveObjectsScrollPosition = (entryId, fullUrlKey, scrollY) => {
-  if (typeof scrollY !== 'number' || !Number.isFinite(scrollY)) return;
-  const cleanY = Math.max(0, Math.round(scrollY));
-  const map = readObjectsScrollMap();
-  const ts = Date.now();
-  if (entryId) {
-    map[`id:${entryId}`] = { y: cleanY, ts };
-    inMemoryObjectsScroll[`id:${entryId}`] = { y: cleanY, ts };
-  }
-  if (fullUrlKey) {
-    map[`url:${fullUrlKey}`] = { y: cleanY, ts };
-    inMemoryObjectsScroll[`url:${fullUrlKey}`] = { y: cleanY, ts };
-  }
-  const keys = Object.keys(map);
-  if (keys.length > MAX_STORED_EDGES * 2) {
-    keys
-      .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
-      .slice(0, keys.length - MAX_STORED_EDGES * 2)
-      .forEach((oldKey) => {
-        delete map[oldKey];
-        delete inMemoryObjectsScroll[oldKey];
-      });
-  }
-  writeSessionJson(OBJECTS_SCROLL_STORAGE_KEY, map);
-};
-
-const lookupObjectsSavedScrollY = (targetEntry, fullUrlKey) => {
-  if (typeof targetEntry?.objectsScrollY === 'number' && Number.isFinite(targetEntry.objectsScrollY)) {
-    return Math.max(0, Math.round(targetEntry.objectsScrollY));
-  }
-  const map = readObjectsScrollMap();
-  if (targetEntry?.id && typeof map[`id:${targetEntry.id}`]?.y === 'number') {
-    return Math.max(0, Math.round(map[`id:${targetEntry.id}`].y));
-  }
-  if (fullUrlKey && typeof map[`url:${fullUrlKey}`]?.y === 'number') {
-    return Math.max(0, Math.round(map[`url:${fullUrlKey}`].y));
-  }
-  return null;
-};
+let activeBackRestore = null;
+let inMemoryPageScroll = {};
+let scrollPersistTimer = null;
 
 export const normalizeRoutePathname = (rawPath) => {
   if (!rawPath || typeof rawPath !== 'string') return '';
@@ -97,6 +43,27 @@ export const normalizeRoutePathname = (rawPath) => {
   } catch (_) {}
   const trimmed = decoded.replace(/\/+$/, '');
   return trimmed || '/';
+};
+
+export const normalizeFullUrlKey = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const hashless = rawUrl.split('#')[0];
+  const qIdx = hashless.indexOf('?');
+  const pathPart = normalizeRoutePathname(qIdx >= 0 ? hashless.slice(0, qIdx) : hashless);
+  const queryPart = qIdx >= 0 ? hashless.slice(qIdx + 1) : '';
+  return queryPart ? `${pathPart}?${queryPart}` : pathPart;
+};
+
+const isProductDetailPath = (rawPath) => {
+  const p = normalizeRoutePathname(rawPath);
+  return p.startsWith('/products/');
+};
+
+const getCurrentFullUrlKey = () => {
+  if (typeof window === 'undefined') return '';
+  const p = normalizeRoutePathname(window.location.pathname);
+  const s = window.location.search || '';
+  return `${p}${s}`;
 };
 
 const createNavId = () => {
@@ -125,6 +92,64 @@ const writeSessionJson = (key, value) => {
   } catch (_) {}
 };
 
+const readPageScrollMap = () => {
+  const stored = readSessionJson(PAGE_SCROLL_STORAGE_KEY, null);
+  const legacy = stored ? null : readSessionJson(LEGACY_OBJECTS_SCROLL_KEY, {});
+  const base =
+    stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? stored
+      : legacy && typeof legacy === 'object' && !Array.isArray(legacy)
+      ? legacy
+      : {};
+  return { ...base, ...inMemoryPageScroll };
+};
+
+const savePageScrollPosition = (entryId, fullUrlKey, scrollY, { persistToStorage = true } = {}) => {
+  if (typeof scrollY !== 'number' || !Number.isFinite(scrollY)) return;
+  const cleanY = Math.max(0, Math.round(scrollY));
+  const ts = Date.now();
+  if (entryId) {
+    inMemoryPageScroll[`id:${entryId}`] = { y: cleanY, ts };
+  }
+  if (fullUrlKey) {
+    inMemoryPageScroll[`url:${fullUrlKey}`] = { y: cleanY, ts };
+  }
+  if (!persistToStorage) return;
+
+  const map = readPageScrollMap();
+  if (entryId) map[`id:${entryId}`] = { y: cleanY, ts };
+  if (fullUrlKey) map[`url:${fullUrlKey}`] = { y: cleanY, ts };
+
+  const keys = Object.keys(map);
+  if (keys.length > MAX_STORED_EDGES * 2) {
+    keys
+      .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+      .slice(0, keys.length - MAX_STORED_EDGES * 2)
+      .forEach((oldKey) => {
+        delete map[oldKey];
+        delete inMemoryPageScroll[oldKey];
+      });
+  }
+  writeSessionJson(PAGE_SCROLL_STORAGE_KEY, map);
+};
+
+const lookupSavedPageScrollY = (targetEntry, fullUrlKey) => {
+  const map = readPageScrollMap();
+  if (targetEntry?.id && typeof map[`id:${targetEntry.id}`]?.y === 'number') {
+    return Math.max(0, Math.round(map[`id:${targetEntry.id}`].y));
+  }
+  if (typeof targetEntry?.pageScrollY === 'number' && Number.isFinite(targetEntry.pageScrollY)) {
+    return Math.max(0, Math.round(targetEntry.pageScrollY));
+  }
+  if (typeof targetEntry?.objectsScrollY === 'number' && Number.isFinite(targetEntry.objectsScrollY)) {
+    return Math.max(0, Math.round(targetEntry.objectsScrollY));
+  }
+  if (fullUrlKey && typeof map[`url:${fullUrlKey}`]?.y === 'number') {
+    return Math.max(0, Math.round(map[`url:${fullUrlKey}`].y));
+  }
+  return null;
+};
+
 const readStoredEdges = () => {
   const data = readSessionJson(EDGES_STORAGE_KEY, {});
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
@@ -136,6 +161,7 @@ const persistEdgeEntry = (entry) => {
   edges[entry.id] = {
     id: entry.id,
     path: entry.path,
+    fullUrl: entry.fullUrl || entry.path,
     fromYmal: Boolean(entry.fromYmal),
     parentId: entry.parentId || null,
     parentPath: entry.parentPath || null,
@@ -226,6 +252,7 @@ const resolveCurrentHistoryEntryMeta = () => {
 const writeCurrentHistoryEntryMeta = (metaPatch, { forceNewId = false } = {}) => {
   if (typeof window === 'undefined' || !window.history?.replaceState) return null;
   const currentPath = normalizeRoutePathname(window.location.pathname);
+  const currentFullUrl = getCurrentFullUrlKey();
   const currentState =
     window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
   const existingNav =
@@ -239,6 +266,7 @@ const writeCurrentHistoryEntryMeta = (metaPatch, { forceNewId = false } = {}) =>
   const nextNav = {
     id: existingNav?.id || createNavId(),
     path: currentPath,
+    fullUrl: existingNav?.fullUrl || currentFullUrl,
     fromYmal: Boolean(existingNav?.fromYmal),
     parentId: existingNav?.parentId || null,
     parentPath: existingNav?.parentPath || null,
@@ -274,7 +302,7 @@ const forceInstantScrollTo = (targetY) => {
     htmlEl.scrollTop = cleanY;
   }
   if (htmlEl) {
-    if (activePinState || activeObjectsRestore) {
+    if (activePinState || activeBackRestore) {
       htmlEl.style.scrollBehavior = 'auto';
     } else {
       htmlEl.style.scrollBehavior = prevScrollBehavior;
@@ -286,10 +314,12 @@ export const forceInstantScrollTop = () => {
   forceInstantScrollTo(0);
 };
 
-const clearObjectsBackRestore = ({ restoreAuto = true } = {}) => {
-  const restore = activeObjectsRestore;
+export const isActiveScrollRestorationPending = () => Boolean(activeBackRestore);
+
+const clearBackRestore = ({ restoreAuto = true } = {}) => {
+  const restore = activeBackRestore;
   if (!restore) return;
-  activeObjectsRestore = null;
+  activeBackRestore = null;
 
   if (restore.fallbackTimer) window.clearTimeout(restore.fallbackTimer);
   if (restore.settleTimer) window.clearTimeout(restore.settleTimer);
@@ -319,17 +349,24 @@ const clearObjectsBackRestore = ({ restoreAuto = true } = {}) => {
   }
 };
 
-const snapObjectsRestoreIfPossible = (restore) => {
-  if (!restore || activeObjectsRestore !== restore || restore.userScrolled) return false;
+const snapBackRestoreIfPossible = (restore, { clampToMax = false } = {}) => {
+  if (!restore || activeBackRestore !== restore || restore.userScrolled) return false;
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  if (normalizeRoutePathname(window.location.pathname) !== restore.targetPath) return false;
+  if (getCurrentFullUrlKey() !== restore.targetFullUrl && normalizeRoutePathname(window.location.pathname) !== restore.targetPath) {
+    return false;
+  }
 
   const htmlEl = document.documentElement;
   const maxReachableY = htmlEl
     ? Math.max(0, htmlEl.scrollHeight - window.innerHeight)
     : 0;
   if (restore.targetY > 0 && maxReachableY < restore.targetY - 2) {
-    return false;
+    if (!clampToMax) return false;
+    const clampedY = maxReachableY;
+    if (Math.abs(window.scrollY - clampedY) > 1) {
+      forceInstantScrollTo(clampedY);
+    }
+    return true;
   }
 
   if (Math.abs(window.scrollY - restore.targetY) > 1) {
@@ -338,8 +375,8 @@ const snapObjectsRestoreIfPossible = (restore) => {
   return true;
 };
 
-const commitObjectsBackRestore = (restore) => {
-  if (!restore || activeObjectsRestore !== restore || restore.committed) return;
+const commitBackRestore = (restore) => {
+  if (!restore || activeBackRestore !== restore || restore.committed) return;
   restore.committed = true;
 
   if (restore.fallbackTimer) {
@@ -353,48 +390,49 @@ const commitObjectsBackRestore = (restore) => {
   window.addEventListener('touchmove', restore.onTouchMove, { passive: true });
   window.addEventListener('keydown', restore.onKeyDown, { passive: true });
 
-  snapObjectsRestoreIfPossible(restore);
+  snapBackRestoreIfPossible(restore);
 
   if (typeof ResizeObserver !== 'undefined' && document.body) {
     restore.resizeObserver = new ResizeObserver(() => {
-      if (activeObjectsRestore !== restore || restore.userScrolled) return;
-      snapObjectsRestoreIfPossible(restore);
+      if (activeBackRestore !== restore || restore.userScrolled) return;
+      snapBackRestoreIfPossible(restore);
     });
     restore.resizeObserver.observe(document.body);
   }
 
   restore.raf1 = window.requestAnimationFrame(() => {
-    if (activeObjectsRestore !== restore || restore.userScrolled) return;
-    snapObjectsRestoreIfPossible(restore);
+    if (activeBackRestore !== restore || restore.userScrolled) return;
+    snapBackRestoreIfPossible(restore);
     restore.raf2 = window.requestAnimationFrame(() => {
-      if (activeObjectsRestore !== restore || restore.userScrolled) return;
-      snapObjectsRestoreIfPossible(restore);
+      if (activeBackRestore !== restore || restore.userScrolled) return;
+      snapBackRestoreIfPossible(restore);
     });
   });
 
   [40, 120, 260].forEach((ms) => {
     restore.extraTimers.push(
       window.setTimeout(() => {
-        if (activeObjectsRestore !== restore || restore.userScrolled) return;
-        snapObjectsRestoreIfPossible(restore);
+        if (activeBackRestore !== restore || restore.userScrolled) return;
+        snapBackRestoreIfPossible(restore);
       }, ms)
     );
   });
 
   restore.settleTimer = window.setTimeout(() => {
-    if (activeObjectsRestore !== restore) return;
-    snapObjectsRestoreIfPossible(restore);
-    clearObjectsBackRestore({ restoreAuto: true });
-  }, OBJECTS_POST_COMMIT_SETTLE_MS);
+    if (activeBackRestore !== restore) return;
+    snapBackRestoreIfPossible(restore, { clampToMax: true });
+    clearBackRestore({ restoreAuto: true });
+  }, BACK_POST_COMMIT_SETTLE_MS);
 };
 
-const startObjectsBackRestore = (targetPath, targetY) => {
+const startBackRestore = (targetFullUrl, targetY) => {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const normalizedTarget = normalizeRoutePathname(targetPath);
-  if (!normalizedTarget || !isVeynObjectsListingPath(normalizedTarget)) return;
+  const cleanFullUrl = normalizeFullUrlKey(targetFullUrl);
+  const normalizedTarget = normalizeRoutePathname(cleanFullUrl);
+  if (!normalizedTarget) return;
 
   clearActivePinState({ applyAutoRestorationIfPending: false });
-  clearObjectsBackRestore({ restoreAuto: false });
+  clearBackRestore({ restoreAuto: false });
 
   setScrollRestorationMode('manual');
 
@@ -411,6 +449,7 @@ const startObjectsBackRestore = (targetPath, targetY) => {
 
   const restore = {
     targetPath: normalizedTarget,
+    targetFullUrl: cleanFullUrl,
     targetY: cleanTargetY,
     committed: false,
     userScrolled: false,
@@ -423,14 +462,14 @@ const startObjectsBackRestore = (targetPath, targetY) => {
     extraTimers: [],
     resizeObserver: null,
     onScroll: () => {
-      if (activeObjectsRestore !== restore || restore.userScrolled) return;
-      snapObjectsRestoreIfPossible(restore);
+      if (activeBackRestore !== restore || restore.userScrolled) return;
+      snapBackRestoreIfPossible(restore);
     },
     onUserIntent: (e) => {
-      if (activeObjectsRestore !== restore || !restore.committed) return;
+      if (activeBackRestore !== restore || !restore.committed) return;
       if (Math.abs(e.deltaY || 0) > 2) {
         restore.userScrolled = true;
-        clearObjectsBackRestore({ restoreAuto: true });
+        clearBackRestore({ restoreAuto: true });
       }
     },
     onTouchStart: (e) => {
@@ -439,25 +478,24 @@ const startObjectsBackRestore = (targetPath, targetY) => {
       }
     },
     onTouchMove: (e) => {
-      if (activeObjectsRestore !== restore || !restore.committed || touchStartY === null) return;
+      if (activeBackRestore !== restore || !restore.committed || touchStartY === null) return;
       const currentY = e.touches?.[0]?.clientY;
       if (typeof currentY === 'number' && Math.abs(currentY - touchStartY) > 12) {
         restore.userScrolled = true;
-        clearObjectsBackRestore({ restoreAuto: true });
+        clearBackRestore({ restoreAuto: true });
       }
     },
     onKeyDown: (e) => {
-      if (activeObjectsRestore !== restore || !restore.committed) return;
+      if (activeBackRestore !== restore || !restore.committed) return;
       if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'End', 'Home'].includes(e.key)) {
         restore.userScrolled = true;
-        clearObjectsBackRestore({ restoreAuto: true });
+        clearBackRestore({ restoreAuto: true });
       }
     },
   };
 
-  activeObjectsRestore = restore;
+  activeBackRestore = restore;
 
-  // If listing is already mounted synchronously on popstate, commit immediately
   if (normalizeRoutePathname(window.location.pathname) === normalizedTarget) {
     const htmlReady = htmlEl && htmlEl.scrollHeight - window.innerHeight >= cleanTargetY - 2;
     if (htmlReady) {
@@ -466,21 +504,21 @@ const startObjectsBackRestore = (targetPath, targetY) => {
   }
 
   restore.fallbackTimer = window.setTimeout(() => {
-    if (activeObjectsRestore === restore) {
+    if (activeBackRestore === restore) {
       if (!restore.committed) {
-        commitObjectsBackRestore(restore);
+        commitBackRestore(restore);
       } else {
-        clearObjectsBackRestore({ restoreAuto: true });
+        clearBackRestore({ restoreAuto: true });
       }
     }
-  }, OBJECTS_RESTORE_FALLBACK_MS);
+  }, BACK_RESTORE_FALLBACK_MS);
 };
 
-export const applyObjectsBackRestoreOnLayout = (rawPathname) => {
-  if (typeof window === 'undefined' || !activeObjectsRestore) return;
-  const currentPath = normalizeRoutePathname(rawPathname || window.location.pathname);
-  if (currentPath && activeObjectsRestore.targetPath === currentPath) {
-    commitObjectsBackRestore(activeObjectsRestore);
+export const applyObjectsBackRestoreOnLayout = (rawRouteKey) => {
+  if (typeof window === 'undefined' || !activeBackRestore) return;
+  const currentPath = normalizeRoutePathname(rawRouteKey || window.location.pathname);
+  if (currentPath && activeBackRestore.targetPath === currentPath) {
+    commitBackRestore(activeBackRestore);
   }
 };
 
@@ -502,13 +540,13 @@ const clearActivePinState = ({ applyAutoRestorationIfPending = false } = {}) => 
     window.removeEventListener('keydown', pin.onKeyDown);
   }
 
-  if (typeof document !== 'undefined' && document.documentElement) {
+  if (typeof document !== 'undefined' && document.documentElement && !activeBackRestore) {
     const htmlEl = document.documentElement;
     htmlEl.style.scrollBehavior = pin.prevScrollBehavior;
     htmlEl.style.overflowAnchor = pin.prevOverflowAnchor;
   }
 
-  if (applyAutoRestorationIfPending && pin.restoreAutoAfterSettle) {
+  if (applyAutoRestorationIfPending && pin.restoreAutoAfterSettle && !activeBackRestore) {
     setScrollRestorationMode('auto');
   }
 };
@@ -525,7 +563,6 @@ const attachPostCommitStabilizers = (pin) => {
 
   forceInstantScrollTop();
 
-  // Attach explicit downward/manual scroll intent detection (never cancel on plain touchstart!)
   window.addEventListener('wheel', pin.onWheel, { passive: true });
   window.addEventListener('touchstart', pin.onTouchStart, { passive: true });
   window.addEventListener('touchmove', pin.onTouchMove, { passive: true });
@@ -558,11 +595,13 @@ const attachPostCommitStabilizers = (pin) => {
   pin.settleTimers.push(finalTimer);
 };
 
-const startPinToTop = (targetPath, { restoreAutoAfterSettle = true } = {}) => {
+const startPinToTop = (targetUrl, { restoreAutoAfterSettle = true, commitImmediately = false } = {}) => {
   if (typeof window === 'undefined') return;
-  const normalizedTarget = normalizeRoutePathname(targetPath);
+  const cleanFullUrl = normalizeFullUrlKey(targetUrl);
+  const normalizedTarget = normalizeRoutePathname(cleanFullUrl);
   if (!normalizedTarget) return;
 
+  clearBackRestore({ restoreAuto: false });
   clearActivePinState({ applyAutoRestorationIfPending: false });
   setScrollRestorationMode('manual');
 
@@ -578,6 +617,7 @@ const startPinToTop = (targetPath, { restoreAutoAfterSettle = true } = {}) => {
 
   const pin = {
     targetPath: normalizedTarget,
+    targetFullUrl: cleanFullUrl,
     committed: false,
     userScrolled: false,
     restoreAutoAfterSettle,
@@ -627,12 +667,15 @@ const startPinToTop = (targetPath, { restoreAutoAfterSettle = true } = {}) => {
   window.addEventListener('scroll', pin.onScroll, { passive: true });
   forceInstantScrollTop();
 
-  // Safety timeout in case dynamic RSC navigation aborts or stalls
-  pin.fallbackTimer = window.setTimeout(() => {
-    if (activePinState === pin && !pin.committed) {
-      attachPostCommitStabilizers(pin);
-    }
-  }, COMMIT_FALLBACK_TIMEOUT_MS);
+  if (commitImmediately) {
+    attachPostCommitStabilizers(pin);
+  } else {
+    pin.fallbackTimer = window.setTimeout(() => {
+      if (activePinState === pin && !pin.committed) {
+        attachPostCommitStabilizers(pin);
+      }
+    }, COMMIT_FALLBACK_TIMEOUT_MS);
+  }
 };
 
 /**
@@ -641,30 +684,36 @@ const startPinToTop = (targetPath, { restoreAutoAfterSettle = true } = {}) => {
 export const prepareYmalForwardNavigation = (targetHandle) => {
   if (typeof window === 'undefined' || !targetHandle) return;
   const fromPath = normalizeRoutePathname(window.location.pathname);
+  const fromFullUrl = getCurrentFullUrlKey();
   const toPath = normalizeRoutePathname(`/products/${targetHandle}`);
   if (!fromPath || !toPath || fromPath === toPath) return;
 
   clearActivePinState({ applyAutoRestorationIfPending: false });
+  clearBackRestore({ restoreAuto: false });
 
-  // Proactively switch to manual BEFORE Next.js executes pushState so the browser does not
-  // associate YMAL scroll offset restoration with a subsequent Back navigation.
   setScrollRestorationMode('manual');
 
-  const currentMeta = writeCurrentHistoryEntryMeta({});
+  const currentY = Math.max(0, Math.round(window.scrollY || 0));
+  const currentMeta = writeCurrentHistoryEntryMeta({ pageScrollY: currentY });
   const entryId = currentMeta?.id || createNavId();
+  savePageScrollPosition(entryId, fromFullUrl, currentY);
 
   setLastActiveEntry({
     id: entryId,
     path: fromPath,
+    fullUrl: fromFullUrl,
     fromYmal: Boolean(currentMeta?.fromYmal),
     parentId: currentMeta?.parentId || null,
     parentPath: currentMeta?.parentPath || null,
   });
 
   setPendingForward({
+    kind: 'ymal',
     parentId: entryId,
     parentPath: fromPath,
+    parentFullUrl: fromFullUrl,
     targetPath: toPath,
+    targetFullUrl: toPath,
     ts: Date.now(),
   });
 };
@@ -675,21 +724,88 @@ export const prepareYmalForwardNavigation = (targetHandle) => {
  */
 export const notifyProductDetailCommitted = (productHandle) => {
   if (typeof window === 'undefined' || !productHandle) return;
-  if (!activePinState) return;
-
   const productPath = normalizeRoutePathname(`/products/${productHandle}`);
   const currentPath = normalizeRoutePathname(window.location.pathname);
+
+  // If Next.js replaced window.history.state after Suspense/loading.jsx settled,
+  // re-attach the tracked entry metadata onto history.state cleanly.
+  if (productPath === currentPath) {
+    const activeEntry = getLastActiveEntry();
+    const stateMeta = resolveCurrentHistoryEntryMeta();
+    if (!stateMeta && activeEntry && activeEntry.path === currentPath) {
+      writeCurrentHistoryEntryMeta({
+        id: activeEntry.id,
+        path: activeEntry.path,
+        fullUrl: activeEntry.fullUrl || getCurrentFullUrlKey(),
+        fromYmal: Boolean(activeEntry.fromYmal),
+        parentId: activeEntry.parentId || null,
+        parentPath: activeEntry.parentPath || null,
+      });
+      if (activeEntry.fromYmal) {
+        setScrollRestorationMode('manual');
+      }
+    }
+  }
+
+  if (!activePinState) return;
   if (productPath === activePinState.targetPath && currentPath === activePinState.targetPath) {
     attachPostCommitStabilizers(activePinState);
   }
 };
 
 /**
- * Synchronizes route changes committed by Next.js AppRouter with the YMAL entry ledger.
+ * Runs synchronously inside YmalScrollManager's useLayoutEffect BEFORE paint whenever
+ * Next.js commits a route or category query change.
  */
-export const syncRouteChangeWithYmalLedger = (rawPathname) => {
+export const handleRouteTransitionBeforePaint = (rawRouteKey, { isInitialMount = false } = {}) => {
   if (typeof window === 'undefined') return;
-  const currentPath = normalizeRoutePathname(rawPathname || window.location.pathname);
+  const currentFullUrl = normalizeFullUrlKey(rawRouteKey || getCurrentFullUrlKey());
+  const currentPath = normalizeRoutePathname(currentFullUrl);
+  if (!currentPath) return;
+
+  if (isInitialMount) {
+    // Hard load / direct URL / F5 reload: let browser handle initial hash or reload scroll
+    return;
+  }
+
+  // 1. If a popstate (Browser Back / Forward) triggered this route transition, apply Back/Forward rules
+  const pop = pendingPopStateTransition;
+  if (pop && Date.now() - pop.ts < POPSTATE_MARKER_TTL_MS && pop.path === currentPath) {
+    pendingPopStateTransition = null;
+    if (pop.mode === 'back-restore' && activeBackRestore) {
+      commitBackRestore(activeBackRestore);
+    }
+    return;
+  }
+  pendingPopStateTransition = null;
+
+  // 2. Anchor hash links (e.g., /#flash-sale, /veyn-objects#object-drops) jump to their target
+  if (window.location.hash) {
+    clearActivePinState({ applyAutoRestorationIfPending: true });
+    clearBackRestore({ restoreAuto: true });
+    return;
+  }
+
+  // 3. Forward navigation -> always start at scrollY = 0 cleanly before paint
+  const pendingForward = getPendingForward();
+  const isYmalForward =
+    Boolean(pendingForward && pendingForward.kind === 'ymal' && pendingForward.targetPath === currentPath);
+
+  startPinToTop(currentFullUrl, {
+    restoreAutoAfterSettle: !isYmalForward,
+    // For ProductDetail routes, wait for ProductDetail's useLayoutEffect (or fallback timer) so
+    // scroll stays pinned cleanly if loading.jsx skeleton streams before the actual product mounts.
+    commitImmediately: !isProductDetailPath(currentPath),
+  });
+};
+
+/**
+ * Synchronizes route changes committed by Next.js AppRouter with the history entry ledger.
+ */
+export const syncRouteChangeWithYmalLedger = (rawRouteKey) => {
+  if (typeof window === 'undefined') return;
+  const currentFullUrl = normalizeFullUrlKey(rawRouteKey || getCurrentFullUrlKey());
+  const currentPath = normalizeRoutePathname(currentFullUrl);
   if (!currentPath) return;
 
   const pendingForward = getPendingForward();
@@ -698,12 +814,14 @@ export const syncRouteChangeWithYmalLedger = (rawPathname) => {
   // 1. Arrived on the target product of a YMAL card click
   if (
     pendingForward &&
+    pendingForward.kind === 'ymal' &&
     pendingForward.targetPath === currentPath &&
     (!existingMeta || existingMeta.id !== pendingForward.parentId)
   ) {
     const childMeta = writeCurrentHistoryEntryMeta(
       {
         path: currentPath,
+        fullUrl: currentFullUrl,
         fromYmal: true,
         parentId: pendingForward.parentId,
         parentPath: pendingForward.parentPath,
@@ -713,14 +831,15 @@ export const syncRouteChangeWithYmalLedger = (rawPathname) => {
     clearPendingForward();
     setLastActiveEntry(childMeta);
     setScrollRestorationMode('manual');
-    if (window.scrollY > 0) {
+    if (window.scrollY > 0 && !window.location.hash) {
       forceInstantScrollTop();
     }
     return;
   }
 
-  // Clear stale pending forward if user clicked elsewhere
   if (pendingForward && pendingForward.targetPath !== currentPath && pendingForward.parentPath !== currentPath) {
+    clearPendingForward();
+  } else if (pendingForward && pendingForward.kind !== 'ymal') {
     clearPendingForward();
   }
 
@@ -732,20 +851,54 @@ export const syncRouteChangeWithYmalLedger = (rawPathname) => {
     return;
   }
 
-  // 3. Normal entry (Category, Home, initial Product from Category, or returned root Product A)
-  const settledMeta = existingMeta || writeCurrentHistoryEntryMeta({ fromYmal: false, parentId: null, parentPath: null });
+  // 3. Normal entry (All Drops, Category, Home, initial Product, or returned root Product A)
+  const previousEntry = getLastActiveEntry();
+  if (!pendingPopStateTransition && isReturningFromYmalChild(previousEntry, existingMeta, currentPath, pendingForward)) {
+    const nextEntry = {
+      ...(existingMeta || {
+        id: previousEntry?.parentId || createNavId(),
+        path: currentPath,
+        fullUrl: currentFullUrl,
+        fromYmal: false,
+        parentId: null,
+        parentPath: null,
+      }),
+      pageScrollY: 0,
+    };
+    clearPendingForward();
+    setLastActiveEntry(nextEntry);
+    savePageScrollPosition(nextEntry.id, currentFullUrl, 0, { persistToStorage: true });
+    writeCurrentHistoryEntryMeta(nextEntry);
+    startPinToTop(currentFullUrl, {
+      restoreAutoAfterSettle: !nextEntry.fromYmal,
+    });
+    return;
+  }
+
+  const settledMeta =
+    existingMeta && existingMeta.fullUrl === currentFullUrl
+      ? existingMeta
+      : writeCurrentHistoryEntryMeta(
+          {
+            path: currentPath,
+            fullUrl: currentFullUrl,
+            fromYmal: false,
+            parentId: null,
+            parentPath: null,
+          },
+          { forceNewId: existingMeta ? existingMeta.fullUrl !== currentFullUrl : false }
+        );
   setLastActiveEntry(settledMeta);
 
-  if (activeObjectsRestore) {
-    if (activeObjectsRestore.targetPath === currentPath) {
-      commitObjectsBackRestore(activeObjectsRestore);
+  if (activeBackRestore) {
+    if (activeBackRestore.targetPath === currentPath) {
+      commitBackRestore(activeBackRestore);
     } else {
-      clearObjectsBackRestore({ restoreAuto: true });
+      clearBackRestore({ restoreAuto: true });
     }
   }
 
-  // Only revert to 'auto' if we are NOT actively pinning or restoring an Objects listing Back
-  if ((!activePinState || activePinState.targetPath !== currentPath) && (!activeObjectsRestore || activeObjectsRestore.targetPath !== currentPath)) {
+  if ((!activePinState || activePinState.targetPath !== currentPath) && (!activeBackRestore || activeBackRestore.targetPath !== currentPath)) {
     setScrollRestorationMode('auto');
   }
 };
@@ -760,8 +913,7 @@ const isReturningFromYmalChild = (previousEntry, targetEntry, destinationPath, p
     }
   }
 
-  // Fast Back before child ProductDetail finished useEffect
-  if (pendingForward && pendingForward.parentPath === destinationPath) {
+  if (pendingForward && pendingForward.kind === 'ymal' && pendingForward.parentPath === destinationPath) {
     if (!targetEntry?.id || targetEntry.id === pendingForward.parentId) {
       return true;
     }
@@ -774,22 +926,29 @@ const handleWindowPopState = () => {
   if (typeof window === 'undefined') return;
   const previousEntry = getLastActiveEntry();
   const destinationPath = normalizeRoutePathname(window.location.pathname);
+  const destinationFullUrl = getCurrentFullUrlKey();
   const targetEntry = resolveCurrentHistoryEntryMeta();
   const pendingForward = getPendingForward();
 
-  // Case A: Browser Back from a YMAL child product -> Parent product
+  // Case A: Browser Back from a YMAL child product -> Parent product always starts at top
   if (isReturningFromYmalChild(previousEntry, targetEntry, destinationPath, pendingForward)) {
     clearPendingForward();
-    const nextEntry =
-      targetEntry || {
+    const nextEntry = {
+      ...(targetEntry || {
         id: previousEntry?.parentId || createNavId(),
         path: destinationPath,
+        fullUrl: destinationFullUrl,
         fromYmal: false,
         parentId: null,
         parentPath: null,
-      };
+      }),
+      pageScrollY: 0,
+    };
     setLastActiveEntry(nextEntry);
-    startPinToTop(destinationPath, {
+    savePageScrollPosition(nextEntry.id, destinationFullUrl, 0, { persistToStorage: true });
+    writeCurrentHistoryEntryMeta(nextEntry);
+    pendingPopStateTransition = { path: destinationPath, fullUrl: destinationFullUrl, mode: 'pin-top', ts: Date.now() };
+    startPinToTop(destinationFullUrl, {
       restoreAutoAfterSettle: !nextEntry.fromYmal,
     });
     return;
@@ -797,66 +956,63 @@ const handleWindowPopState = () => {
 
   clearPendingForward();
 
-  // Case B: Browser Forward onto a YMAL child product (or navigating back to a YMAL child from cart/etc.)
+  // Case B: Browser Forward onto a YMAL child product
   if (targetEntry?.fromYmal) {
     setScrollRestorationMode('manual');
     setLastActiveEntry(targetEntry);
+    pendingPopStateTransition = { path: destinationPath, fullUrl: destinationFullUrl, mode: 'pin-top', ts: Date.now() };
     if (previousEntry?.id && targetEntry.parentId === previousEntry.id) {
-      startPinToTop(destinationPath, { restoreAutoAfterSettle: false });
+      startPinToTop(destinationFullUrl, { restoreAutoAfterSettle: false });
     } else {
       clearActivePinState({ applyAutoRestorationIfPending: false });
     }
     return;
   }
 
-  // Case C: Non-YMAL Back/Forward — check targeted VEYN-OBJECTS listing Back from Product Detail
+  // Case C: Non-YMAL Back/Forward across listings, categories, home, or normal product pages
   clearActivePinState({ applyAutoRestorationIfPending: false });
-  if (
-    isVeynObjectsListingPath(destinationPath) &&
-    isProductDetailPath(previousEntry?.path) &&
-    !previousEntry?.fromYmal
-  ) {
-    const savedY = lookupObjectsSavedScrollY(targetEntry, getCurrentFullUrlKey());
-    if (savedY !== null) {
-      setLastActiveEntry(
-        targetEntry || {
-          id: null,
-          path: destinationPath,
-          fromYmal: false,
-          parentId: null,
-          parentPath: null,
-          objectsScrollY: savedY,
-        }
-      );
-      startObjectsBackRestore(destinationPath, savedY);
-      return;
-    }
+  const savedY = lookupSavedPageScrollY(targetEntry, destinationFullUrl);
+  if (savedY !== null && !window.location.hash) {
+    const nextEntry =
+      targetEntry || {
+        id: null,
+        path: destinationPath,
+        fullUrl: destinationFullUrl,
+        fromYmal: false,
+        parentId: null,
+        parentPath: null,
+        pageScrollY: savedY,
+      };
+    setLastActiveEntry(nextEntry);
+    pendingPopStateTransition = { path: destinationPath, fullUrl: destinationFullUrl, mode: 'back-restore', ts: Date.now() };
+    startBackRestore(destinationFullUrl, savedY);
+    return;
   }
 
-  // Default for all other routes (VEYN-SELECTS, Homepage, etc.)
-  clearObjectsBackRestore({ restoreAuto: false });
+  // Default fallback
+  clearBackRestore({ restoreAuto: false });
+  pendingPopStateTransition = { path: destinationPath, fullUrl: destinationFullUrl, mode: 'auto', ts: Date.now() };
   setScrollRestorationMode('auto');
-  if (targetEntry) {
-    setLastActiveEntry(targetEntry);
-  } else {
-    setLastActiveEntry({
+  setLastActiveEntry(
+    targetEntry || {
       id: null,
       path: destinationPath,
+      fullUrl: destinationFullUrl,
       fromYmal: false,
       parentId: null,
       parentPath: null,
-    });
-  }
+    }
+  );
 };
 
 const handleWindowPageShow = (event) => {
   if (typeof window === 'undefined' || !event?.persisted) return;
   const currentPath = normalizeRoutePathname(window.location.pathname);
+  const currentFullUrl = getCurrentFullUrlKey();
   const previousEntry = getLastActiveEntry();
   const targetEntry = resolveCurrentHistoryEntryMeta();
   const pendingForward = getPendingForward();
 
-  // Ensure BFCache restoration on iOS/Android Safari cannot preserve YMAL scroll on parent Back
   if (
     activePinState?.targetPath === currentPath ||
     isReturningFromYmalChild(previousEntry, targetEntry, currentPath, pendingForward)
@@ -865,12 +1021,13 @@ const handleWindowPageShow = (event) => {
     const nextEntry = targetEntry || {
       id: previousEntry?.parentId || createNavId(),
       path: currentPath,
+      fullUrl: currentFullUrl,
       fromYmal: false,
       parentId: null,
       parentPath: null,
     };
     setLastActiveEntry(nextEntry);
-    startPinToTop(currentPath, {
+    startPinToTop(currentFullUrl, {
       restoreAutoAfterSettle: !nextEntry.fromYmal,
     });
   } else if (targetEntry?.fromYmal) {
@@ -879,21 +1036,41 @@ const handleWindowPageShow = (event) => {
   }
 };
 
-const handleCaptureObjectsListingClick = (e) => {
+const snapshotCurrentScroll = ({ persistToStorage = true } = {}) => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (activePinState || activeBackRestore) return;
+  if (document.body && document.body.style.overflow === 'hidden') return;
+
+  const currentY = Math.max(0, Math.round(window.scrollY || 0));
+  const currentFullUrl = getCurrentFullUrlKey();
+  const existingMeta = resolveCurrentHistoryEntryMeta();
+  const entryId = existingMeta?.id || getLastActiveEntry()?.id || null;
+  savePageScrollPosition(entryId, currentFullUrl, currentY, { persistToStorage });
+};
+
+const handleCaptureDocumentClick = (e) => {
   if (typeof window === 'undefined' || !e) return;
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (!isVeynObjectsListingPath(window.location.pathname)) return;
 
-  const anchor = e.target && typeof e.target.closest === 'function' ? e.target.closest('a[href]') : null;
-  if (!anchor) return;
+  // Snapshot outgoing scroll position before any <Link> or programmatic router.push runs
+  const currentY = Math.max(0, Math.round(window.scrollY || 0));
+  const currentFullUrl = getCurrentFullUrlKey();
+  const currentMeta = writeCurrentHistoryEntryMeta({ pageScrollY: currentY });
+  savePageScrollPosition(currentMeta?.id, currentFullUrl, currentY);
+};
 
-  const href = anchor.getAttribute('href') || '';
-  if (!isProductDetailPath(href)) return;
+const handlePassiveScrollRecord = () => {
+  if (scrollPersistTimer !== null) {
+    window.clearTimeout(scrollPersistTimer);
+  }
+  scrollPersistTimer = window.setTimeout(() => {
+    scrollPersistTimer = null;
+    snapshotCurrentScroll({ persistToStorage: false });
+  }, 120);
+};
 
-  const currentY = Math.max(0, Math.round(window.scrollY));
-  const fullUrlKey = getCurrentFullUrlKey();
-  const updatedMeta = writeCurrentHistoryEntryMeta({ objectsScrollY: currentY });
-  saveObjectsScrollPosition(updatedMeta?.id, fullUrlKey, currentY);
+const handlePageHideSnapshot = () => {
+  snapshotCurrentScroll({ persistToStorage: true });
 };
 
 export const initializeYmalScrollController = () => {
@@ -901,16 +1078,17 @@ export const initializeYmalScrollController = () => {
   if (initialized) return () => {};
   initialized = true;
 
-  window.addEventListener('popstate', handleWindowPopState);
+  // Register capture-phase popstate BEFORE Next.js AppRouter mounts its bubble listener so Back/Forward
+  // scroll decisions execute before React renders and never get re-ordered behind AppRouter on StrictMode remounts.
+  window.addEventListener('popstate', handleWindowPopState, true);
   window.addEventListener('pageshow', handleWindowPageShow);
-  document.addEventListener('click', handleCaptureObjectsListingClick, true);
+  window.addEventListener('pagehide', handlePageHideSnapshot);
+  window.addEventListener('scroll', handlePassiveScrollRecord, { passive: true });
+  document.addEventListener('click', handleCaptureDocumentClick, true);
 
-  return () => {
-    initialized = false;
-    window.removeEventListener('popstate', handleWindowPopState);
-    window.removeEventListener('pageshow', handleWindowPageShow);
-    document.removeEventListener('click', handleCaptureObjectsListingClick, true);
-    clearActivePinState({ applyAutoRestorationIfPending: false });
-    clearObjectsBackRestore({ restoreAuto: false });
-  };
+  return () => {};
 };
+
+if (typeof window !== 'undefined') {
+  initializeYmalScrollController();
+}

@@ -12,6 +12,7 @@ import { matchProductCategory } from '@/lib/categoryFilterUtils';
 import { optimizeImageUrl } from '@/lib/imageUtils';
 import { fetchProductsWithRetry, invalidateProductsCache, getCachedProducts, seedProductsCache } from '@/lib/productsApi';
 import { useTouchSafeCardGallery, warmProductNavigation } from '@/lib/cardInteractionUtils';
+import { isActiveScrollRestorationPending } from '@/lib/ymalScrollNavigation';
 import { prefetchProductRouteShell } from '@/lib/routePrefetch';
 import { fetchSubcategoriesCached, getCachedSubcategoriesList, seedSubcategoriesCache } from '@/lib/siteContentCache';
 import ProductGridSkeleton from '@/components/ProductCardSkeleton/ProductCardSkeleton';
@@ -634,16 +635,16 @@ function AllDropsContent({
       });
   }, [productsList, dynamicSubcategories, selectedCategory]);
 
-  // Handle category change and reflect in URL query params immediately without artificial delay
+  // Handle category change and reflect in URL query params cleanly so browser history & scroll work
   const handleCategoryChange = (catId) => {
     const cleanId = (catId || '').toLowerCase().trim();
     const targetCat = (!cleanId || cleanId === 'all') ? 'all' : cleanId;
     if (targetCat !== (selectedCategory || 'all')) {
       setDisplayCount(60);
       if (targetCat === 'all') {
-        router.replace('/collections/all-drops', { scroll: false });
+        router.push('/collections/all-drops');
       } else {
-        router.replace(`/collections/all-drops?category=${encodeURIComponent(cleanId)}`, { scroll: false });
+        router.push(`/collections/all-drops?category=${encodeURIComponent(cleanId)}`);
       }
     }
   };
@@ -809,7 +810,7 @@ function AllDropsContent({
     if (prevSubcategoryScrollKeyRef.current === subcategoryScrollKey) return;
     prevSubcategoryScrollKeyRef.current = subcategoryScrollKey;
 
-    if (typeof window !== 'undefined' && window.scrollY > 0) {
+    if (!isActiveScrollRestorationPending() && typeof window !== 'undefined' && window.scrollY > 0) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   }, [subcategoryScrollKey]);

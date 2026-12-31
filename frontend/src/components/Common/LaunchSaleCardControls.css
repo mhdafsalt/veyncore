@@ -48,12 +48,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Desktop-only compact button timer (hidden on mobile/touch) */
+/* Hide bottom countdown bar on tablet, laptop, and desktop (mobile already hides below 769px) */
+@media (min-width: 769px) {
+  .launch-card__timer-bar {
+    display: none !important;
+  }
+}
+
+/* Desktop, laptop & hover-capable tablet compact button timer (hidden on mobile/touch-only) */
 .launch-card__choose-timer {
   display: none;
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+@media (hover: hover) and (pointer: fine) and (min-width: 769px),
+  (any-hover: hover) and (min-width: 769px) {
   .launch-card__timer-bar {
     display: none !important;
   }
@@ -139,27 +147,12 @@
     width: 44px;
     height: 44px;
     flex-shrink: 0;
-  }
-
-  .launch-card__progress-ring {
-    display: block;
-    position: absolute;
-    inset: 0;
-    width: 44px;
-    height: 44px;
-    transform: rotate(-90deg);
     pointer-events: none;
-    z-index: 1;
   }
 
-  .launch-card__progress-ring-track {
-    stroke: rgba(220, 38, 38, 0.16);
-  }
-
-  .launch-card__progress-ring-fill {
-    stroke: #dc2626;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.35s linear;
+  /* Hide external countdown progress ring around mobile quick-add button */
+  .launch-card__progress-ring {
+    display: none !important;
   }
 
   .launch-card__choose-ring-wrap > button {
@@ -168,6 +161,13 @@
     width: 38px !important;
     height: 38px !important;
     min-width: 38px !important;
+    pointer-events: auto;
+  }
+
+  /* Change only the cart/plus icon color to Launch Sale red on mobile */
+  .launch-card__quick-actions .launch-card__choose-bag-icon--sale,
+  .launch-card__quick-actions .launch-card__choose-ring-wrap > button:not([class*='--added']) > svg {
+    color: #dc2626 !important;
   }
 }
 

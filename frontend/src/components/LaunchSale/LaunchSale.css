@@ -69,7 +69,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+@media (min-width: 769px) {
   .launch-card__timer-bar {
     display: none !important;
   }
@@ -116,32 +116,22 @@
     width: 44px;
     height: 44px;
     flex-shrink: 0;
+    pointer-events: none;
   }
 
   .launch-card__progress-ring {
-    display: block;
-    position: absolute;
-    inset: 0;
-    width: 44px;
-    height: 44px;
-    transform: rotate(-90deg);
-    pointer-events: none;
-    z-index: 1;
-  }
-
-  .launch-card__progress-ring-track {
-    stroke: rgba(220, 38, 38, 0.16);
-  }
-
-  .launch-card__progress-ring-fill {
-    stroke: #dc2626;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.35s linear;
+    display: none !important;
   }
 
   .launch-card__choose-ring-wrap .all-drops-card__choose-btn {
     position: relative;
     z-index: 2;
+    pointer-events: auto;
+  }
+
+  .launch-card__quick-actions .launch-card__choose-bag-icon--sale,
+  .launch-card__quick-actions .launch-card__choose-ring-wrap > button:not([class*='--added']) > svg {
+    color: #dc2626 !important;
   }
 }
 
