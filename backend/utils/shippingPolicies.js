@@ -13,7 +13,7 @@ export const VEYN_OBJECTS_SHIPPING_POLICY = Object.freeze([
 ]);
 
 export const VEYN_SELECTS_SHIPPING_POLICY = Object.freeze([
-  'DELIVERY IN 2–5 WORKING DAYS.',
+  'DELIVERY IN 3–7 WORKING DAYS.',
   'FREE SHIPPING IN SELECTED LOCATIONS.',
   'RETURNS ACCEPTED ONLY FOR DAMAGED OR DEFECTIVE ITEMS.',
   'COMPLETE UNBOXING VIDEO REQUIRED AS PROOF FOR DAMAGE OR DEFECT CLAIMS.',
@@ -52,6 +52,10 @@ const SYSTEM_DEFAULT_BULLET_SET = new Set([
   'delivery in 2–5 working days.',
   'delivery in 2-5 working days',
   'delivery in 2-5 working days.',
+  'delivery in 3–7 working days',
+  'delivery in 3–7 working days.',
+  'delivery in 3-7 working days',
+  'delivery in 3-7 working days.',
   'free shipping in selected locations',
   'free shipping in selected locations.',
   'returns accepted only for damaged or defective items',
